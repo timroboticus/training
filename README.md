@@ -90,3 +90,7 @@ Everything other modules and users may rely on. If it's not listed here, it's in
 ```sh
 task check   # ruff, pyright, pytest
 ```
+
+## License
+
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

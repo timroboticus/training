@@ -7,6 +7,11 @@ vars:
   RUN: uv run --extra {{.EXTRA}}
 
 tasks:
+  setup:
+    desc: Install dependencies
+    cmds:
+      - task: sync
+
   sync:
     desc: Install dependencies (EXTRA=cpu|cuda, detected by default)
     cmds:
