@@ -1,21 +1,52 @@
 version: "3"
 
+vars:
+  # GPU build of PyTorch where there is an NVIDIA driver, otherwise the CPU build.
+  EXTRA:
+    sh: command -v nvidia-smi >/dev/null && echo cuda || echo cpu
+  RUN: uv run --extra {{.EXTRA}}
+
 tasks:
   sync:
-    desc: Install dependencies (add EXTRAS=--extra cuda for GPU torch)
+    desc: Install dependencies (EXTRA=cpu|cuda, detected by default)
     cmds:
-      - uv sync {{.EXTRAS}}
+      - uv sync --extra {{.EXTRA}}
 
   check:
     desc: Lint, format check, type check, test
     cmds:
-      - uv run ruff check .
-      - uv run ruff format --check .
-      - uv run pyright
-      - uv run pytest -q
+      - "{{.RUN}} ruff check ."
+      - "{{.RUN}} ruff format --check ."
+      - "{{.RUN}} pyright"
+      - "{{.RUN}} pytest -q"
 
   fmt:
     desc: Format and autofix
     cmds:
-      - uv run ruff format .
-      - uv run ruff check --fix .
+      - "{{.RUN}} ruff format ."
+      - "{{.RUN}} ruff check --fix ."
+
+  train:
+    desc: "Train a policy (pass -- configs/goal.toml [--name x] [--resume])"
+    cmds:
+      - "{{.RUN}} train {{.CLI_ARGS}}"
+
+  eval:
+    desc: "Evaluate on unseen arenas (pass -- runs/<name> [--macs 1e9] [--ambient 45])"
+    cmds:
+      - "{{.RUN}} evaluate {{.CLI_ARGS}}"
+
+  watch:
+    desc: "Watch a trained policy (pass -- runs/<name>)"
+    cmds:
+      - "{{.RUN}} watch {{.CLI_ARGS}}"
+
+  bench:
+    desc: Measure simulation and training speed on this computer
+    cmds:
+      - "{{.RUN}} bench {{.CLI_ARGS}}"
+
+  tensorboard:
+    desc: Learning curves of every run
+    cmds:
+      - "{{.RUN}} tensorboard --logdir runs"
