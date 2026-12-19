@@ -15,7 +15,11 @@ import numpy as np
 import torch
 from rsl_rl.runners import OnPolicyRunner
 
-TASKS = {"getup": "training.gpu.getup:GetUp", "roam": "training.gpu.roam:Roam"}
+TASKS = {
+    "getup": "training.gpu.getup:GetUp",
+    "roam": "training.gpu.roam:Roam",
+    "stairs": "training.gpu.stairs:Stairs",
+}
 
 
 def make_env(config: dict[str, Any], robot: dict[str, Any], **changes: Any) -> Any:
@@ -59,6 +63,19 @@ def save_network(policy: Any, file: Path) -> None:
             out.write(weights.astype("<f4").tobytes() + biases.astype("<f4").tobytes())
 
 
+def widened(saved: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
+    """A saved model for a network that has got more inputs since, at the end. It ignores them at
+    first."""
+    for part in ("actor_state_dict", "critic_state_dict"):
+        old, new = saved[part], now[part]
+        for name in ("mlp.0.weight", *(f"obs_normalizer.{k}" for k in ("_mean", "_var", "_std"))):
+            more = new[name].shape[1] - old[name].shape[1]
+            filler = 0.0 if name.endswith(("weight", "mean")) else 1.0
+            old[name] = torch.nn.functional.pad(old[name], (0, more), value=filler)
+    saved["optimizer_state_dict"] = now["optimizer_state_dict"]
+    return saved
+
+
 def train(
     config_path: Path, robot_path: Path, run: Path, minutes: float | None, resume: Path | None
 ) -> None:
@@ -71,10 +88,19 @@ def train(
     env = make_env(config, json.loads(robot_path.read_text()))
     runner = OnPolicyRunner(env, runner_config(config), str(run), device="cuda")
     critic_s = 30 if resume else 0
+    if config.get("quiet_start") and not resume:
+        last = [p for n, p in runner.alg.get_policy().named_parameters() if n.startswith("mlp")]
+        for value in last[-2:]:
+            value.data.mul_(0.01)
     if resume:
-        runner.load(str(resume))
+        saved = widened(torch.load(resume, weights_only=False), runner.alg.save())
+        torch.save(saved, run / "resumed.pt")
+        runner.load(str(run / "resumed.pt"))
+        runner.alg.get_policy().distribution.std_param.data.fill_(config["init_std"])
         for value in runner.alg.get_policy().parameters():
             value.requires_grad_(False)
+        if hasattr(env, "resumed"):
+            env.resumed()
     limit_s = 60 * (minutes or config["minutes"])
     began = time.monotonic()
 

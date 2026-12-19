@@ -1,6 +1,6 @@
-"""Finding a way through rooms with a depth camera, on top of the policy that walks."""
+"""Finding a way through rooms with a depth camera on a head that turns, on top of the policy that
+walks. The teacher of `stairs.py` takes the robot over steps."""
 
-import struct
 from pathlib import Path
 from typing import Any
 
@@ -9,101 +9,108 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
-from training.gpu.robots import DECISION_HZ, Robots, Spread, ahead_left_up, rotation
+from training.gpu.robots import (
+    DECISION_HZ,
+    Network,
+    Robots,
+    Spread,
+    ahead_left_up,
+    camera_rays,
+    rotation,
+)
+from training.gpu.stairs import LOOK_RAD, MOST, teacher_row
 
 PILOT_HZ = 5
 FRAMES = 3
 WIDTH, HEIGHT = 16, 9
 FOV_DEG = (87.0, 58.0)
 NEAR_M, FAR_M = 0.3, 3.0
-ROW = WIDTH * HEIGHT + 6
+REST = 10
+"""Beside the picture: up, turning, the last wish with that of the head, and the head's angles."""
+ROW = WIDTH * HEIGHT + REST
 
 # How `walker.rs` in robots-gym turns a wish into what the walking policy gets.
 AHEAD_MPS, TURN_RAD_S, TURNING_MPS = 0.5, 1.5, 0.35
 WALK_RAD = 0.25
+PAN_RAD, TILT_RAD = 1.5708, (-1.0472, 0.5236)
+CLIMB_S = 2.0
+"""It goes on climbing for this long after the last step."""
 
 CELL_M = 0.2
 CELLS = 40
 BODY_M = 0.3
 WALLS, TABLES, BLOCKS, THINGS = 4, 2, 6, 6
-BOXES = WALLS + 5 * TABLES + BLOCKS + THINGS
+STEPS, RAILS = 4, 2
+FURNITURE = WALLS + 5 * TABLES + BLOCKS + THINGS
+BOXES = FURNITURE + STEPS + RAILS
+STEPS_CLEAR_M = 0.9
 AWAY = -9.0
 """Height of a box that this room doesn't have."""
 MAP = 9
 FALLEN_UP = 0.6
 
 
-class Network(torch.nn.Module):
-    """Reads what `train.save_network` and `robots_gym.get` write."""
-
-    def __init__(self, file: Path, device: torch.device) -> None:
-        super().__init__()
-        data, at = file.read_bytes(), 4
-        self.layers = []
-        for _ in range(struct.unpack_from("<I", data)[0]):
-            rows, columns = struct.unpack_from("<II", data, at)
-            values = np.frombuffer(data, "<f4", rows * (columns + 1), at + 8).copy()
-            values = torch.tensor(values, device=device)
-            self.layers.append((values[: rows * columns].view(rows, columns), values[-rows:]))
-            at += 8 + 4 * len(values)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        for i, (weights, biases) in enumerate(self.layers):
-            x = (torch.nn.functional.elu(x) if i else x) @ weights.T + biases
-        return x
-
-
 class Roam:
-    """An environment for rsl-rl. An action is a wish: ahead and turning right, from -1 to 1."""
+    """An environment for rsl-rl. An action is a wish, from -1 to 1: ahead, turning right, and the
+    head to the right and up."""
 
     def __init__(
         self,
         robot: dict[str, Any],
         num_envs: int,
+        climber: str = "",
+        torque_limits_nm: dict[str, float] | None = None,
+        platforms: float = 0.5,
         episode_s: float = 40.0,
         room_m: tuple[float, float] = (4.0, 7.0),
         spread: bool = True,
         seed: int = 0,
     ) -> None:
         torch.manual_seed(seed)
-        self.robots = r = Robots(robot, num_envs, None, Spread() if spread else None, BOXES)
-        self.num_envs, self.num_actions = num_envs, 2
+        strong = torque_limits_nm or {}
+        body = [j for j in robot["joints"] if not j["name"].startswith("head_")]
+        limits = [strong.get(j["motor"], j["torque_limit_nm"]) for j in body]
+        spread_by = Spread() if spread else None
+        self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES, contacts=60)
+        usual = torch.tensor([j["torque_limit_nm"] for j in body], device=r.device)
+        self._usual = (usual / r.limits).clamp(max=1.0)
+        r.bumps = torch.cat([r.boxes[:FURNITURE], r.boxes[-RAILS:]])
+        self.num_envs, self.num_actions = num_envs, 4
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * PILOT_HZ)
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long, device=r.device)
         self.noise = 1.0 if spread else 0.0
         self.room_m = room_m
         self.walking = Network(Path(robot["walking"]), r.device)
+        self.climber = Network(Path(climber), r.device) if climber else None
+        self.platforms = platforms if climber else 0.0
 
         def per_env(*shape: int, dtype: torch.dtype = torch.float32) -> torch.Tensor:
             return torch.zeros(num_envs, *shape, device=r.device, dtype=dtype)
 
         self._last_joints = per_env(len(r.joints))
-        self._wish = per_env(2)
+        self._wish = per_env(4)
+        self._been_high = per_env(dtype=torch.bool)
+        self._platform, self._climbs_s = per_env(7), per_env()
         self._box_at, self._box_half = per_env(BOXES, 3), per_env(BOXES, 3)
         self._box_yaw, self._half_room = per_env(BOXES), per_env()
         self._seen_floor = per_env(CELLS, CELLS, dtype=torch.bool)
-        self._poses = per_env(DECISION_HZ // PILOT_HZ, 7)
+        steps = range(FURNITURE, FURNITURE + STEPS)
+        self._solid = [i for i in range(BOXES) if i not in steps]
+        self._near = per_env(WIDTH * HEIGHT)
 
-        camera = r.host.body("camera")
-        self._camera_at = torch.tensor(camera.pos, device=r.device, dtype=torch.float32)
-        self._camera_turn = rotation(
-            torch.tensor(camera.quat, device=r.device, dtype=torch.float32)
-        )
-        wide, high = np.tan(np.radians(FOV_DEG) / 2)
-        x = (2 * torch.arange(WIDTH, device=r.device) + 1) / WIDTH - 1
-        y = (2 * torch.arange(HEIGHT, device=r.device) + 1) / HEIGHT - 1
-        rows, columns = torch.meshgrid(y, x, indexing="ij")
-        # One metre along the camera's axis; the model's y is ahead.
-        rays = [columns * wide, torch.ones_like(rows), -rows * high]
-        self._rays = torch.stack(rays, -1).reshape(-1, 3)
+        self._rays = camera_rays(WIDTH, HEIGHT, FOV_DEG)
         centres = (torch.arange(CELLS, device=r.device) + 0.5 - CELLS / 2) * CELL_M
         self._cells = torch.stack(torch.meshgrid(centres, centres, indexing="ij"), -1)
         self._stand = r.qpos[0].clone()
-        self._stand[:3] = torch.tensor([0.0, 0.0, self._standing_height()], device=r.device)
+        self._stand_m = self._standing_height()
+        self._stand[:3] = torch.tensor([0.0, 0.0, self._stand_m], device=r.device)
         self._stand[r._q] = r.start
 
-        self._restart(torch.ones(num_envs, dtype=torch.bool, device=r.device))
+        everyone = torch.ones(num_envs, dtype=torch.bool, device=r.device)
+        self._restart(everyone)
+        r.forward()
+        self._look(everyone)
         self._frames = self._row()[:, None].repeat(1, FRAMES, 1)
 
     def _standing_height(self) -> float:
@@ -118,9 +125,9 @@ class Roam:
             lowest = min(lowest, data.geom_xpos[foot][2] - reach - data.qpos[2])
         return 0.002 - lowest
 
-    def _rooms(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    def _rooms(self) -> tuple[torch.Tensor, ...]:
         """Walls, tables, blocks along them or anywhere, and things on the floor: places, half
-        sizes and turns of the boxes, and half the width of the rooms."""
+        sizes and turns of the boxes, half the width of the rooms, and the platforms."""
         n, device = self.num_envs, self.device
 
         def between(low: float, high: float, *shape: int) -> torch.Tensor:
@@ -156,7 +163,7 @@ class Roam:
             at[:, first : first + 5, 2].masked_fill_(~here[:, None], AWAY)
 
         first = WALLS + 5 * TABLES
-        for i in range(first, BOXES):
+        for i in range(first, FURNITURE):
             if i < first + BLOCKS:
                 size, height = between(0.15, 0.6, 2), between(0.15, 0.7)
                 at_wall, here = torch.rand(2, n, device=device) < 0.75
@@ -172,20 +179,83 @@ class Roam:
             at[:, i, 2] = torch.where(here, height, AWAY)
             half[:, i] = torch.cat([size, height[:, None]], 1)
             yaw[:, i] = torch.where(at_wall, 0.0, between(-torch.pi, torch.pi))
-        return at, half, yaw, room
+        return at, half, yaw, room, self._put_platforms(at, half, yaw, room)
+
+    def _put_platforms(
+        self, at: torch.Tensor, half: torch.Tensor, yaw: torch.Tensor, room: torch.Tensor
+    ) -> torch.Tensor:
+        """Steps up to a platform against a wall, as in `room.rs` in objects, with no furniture in
+        front of them. Returns turn, side, front, width, depth of a step, length and rise: in a
+        frame that is turned so that the steps go up along y."""
+        n, device = self.num_envs, self.device
+
+        def between(low: float, high: float) -> torch.Tensor:
+            return low + (high - low) * torch.rand(n, device=device)
+
+        here = torch.rand(n, device=device) < self.platforms
+        turn = torch.randint(4, (n,), device=device) * torch.pi / 2
+        tread, width = between(0.26, 0.32), between(1.2, 1.5)
+        rise = between(0.04, 0.12)
+        length = (STEPS - 1) * tread + between(1.0, 1.3)
+        side = between(-1, 1) * (room - width / 2 - 0.08)
+        front = room - length
+
+        def put(i: int, x: torch.Tensor, y: torch.Tensor, *sizes: torch.Tensor) -> None:
+            at[:, i, :2] = _turned(torch.stack([x, y], -1), turn)
+            at[:, i, 2] = torch.where(here, sizes[2], AWAY)
+            half[:, i], yaw[:, i] = torch.stack(sizes, -1), turn
+
+        clear = torch.stack([side, front + (length - STEPS_CLEAR_M) / 2], -1)
+        reach = torch.stack([width / 2 + 0.04, (length + STEPS_CLEAR_M) / 2], -1)
+        off = _turned(at[:, WALLS:FURNITURE, :2] - _turned(clear, turn)[:, None], -turn[:, None])
+        gap = (off.abs() - reach[:, None]).clamp(0).norm(dim=-1)
+        blocks = gap < half[:, WALLS:FURNITURE, :2].norm(dim=-1)
+        # A table goes as a whole.
+        tables = blocks[:, : 5 * TABLES].unflatten(1, (TABLES, 5))
+        blocks[:, : 5 * TABLES] = tables.any(2, keepdim=True).expand(-1, -1, 5).flatten(1)
+        at[:, WALLS:FURNITURE, 2].masked_fill_(blocks & here[:, None], AWAY)
+
+        for i in range(STEPS):
+            start = front + i * tread
+            deep = (tread if i < STEPS - 1 else room - start) / 2
+            put(FURNITURE + i, side, start + deep, width / 2, deep, rise * (i + 1) / 2)
+        thin = torch.full_like(side, 0.02)
+        for i, way in enumerate((-1, 1), FURNITURE + STEPS):
+            x = side + way * (width / 2 + 0.02)
+            put(i, x, front + length / 2, thin, length / 2, (STEPS * rise + 0.6) / 2)
+        return torch.stack([turn, side, front, width, tread, length, rise * here], -1)
+
+    def _ground(self, points: torch.Tensor) -> torch.Tensor:
+        """Height of the floor or step at some places of each robot."""
+        turn, side, front, width, tread, length, rise = self._platform[:, :, None].unbind(1)
+        own = _turned(points, -turn.expand(points.shape[:2]))
+        along = own[..., 1] - front
+        on = ((own[..., 0] - side).abs() < width / 2) & (along >= 0) & (along < length)
+        return on * rise * ((along / tread).floor().clamp(0, STEPS - 1) + 1)
 
     def _restart(self, mask: torch.Tensor) -> None:
         r, n = self.robots, self.num_envs
-        at, half, yaw, room = self._rooms()
+        at, half, yaw, room, platform = self._rooms()
         # The freest of some places, where half a metre around it is enough.
         places = (2 * torch.rand(n, 48, 2, device=self.device) - 1) * (room[:, None, None] - 0.4)
         space = _distance(places, at, half, yaw).amin(-1).clamp(max=0.5)
         best = (space + 1e-3 * torch.rand_like(space)).argmax(1)
         start = places[torch.arange(n, device=self.device), best]
         heading = 2 * torch.pi * torch.rand(n, device=self.device)
+        # It would hardly ever come across the steps by chance: some start in front of them, or up.
+        turn, side, front, _, _, length, rise = platform.unbind(1)
+        pick = torch.rand(n, device=self.device)
+        before, above = (rise > 0) & (pick < 0.4), (rise > 0) & (pick > 0.9)
+        out = -0.4 - 0.5 * torch.rand(n, device=self.device)
+        along = front + torch.where(above, length - 0.5, out)
+        sideways = side + 0.4 * torch.rand(n, device=self.device) - 0.2
+        there = _turned(torch.stack([sideways, along], -1), turn)
+        start = torch.where((before | above)[:, None], there, start)
+        heading = torch.where(before, turn + torch.rand_like(turn) - 0.5, heading)
 
         qpos = self._stand.repeat(n, 1)
         qpos[:, :2] = start
+        qpos[:, 2] += above * STEPS * rise
         qpos[:, 3], qpos[:, 6] = torch.cos(heading / 2), torch.sin(heading / 2)
         quat = torch.zeros(n, BOXES, 4, device=self.device)
         quat[..., 0], quat[..., 3] = torch.cos(yaw / 2), torch.sin(yaw / 2)
@@ -200,9 +270,10 @@ class Roam:
         replace(self._box_half, half)
         replace(self._box_yaw, yaw)
         replace(self._half_room, room)
+        replace(self._platform, platform)
+        replace(self._climbs_s, 0.0)
         replace(self._last_joints, 0.0)
         replace(self._wish, 0.0)
-        replace(self._poses, qpos[:, None, :7])
         self._seen_floor &= ~mask[:, None, None]
         self._seen_floor |= self._under() & mask[:, None, None]
         self.episode_length_buf.masked_fill_(mask, 0)
@@ -212,39 +283,21 @@ class Roam:
         off = self._cells - self.robots.qpos[:, None, None, :2]
         return off.square().sum(-1) < BODY_M**2
 
-    def _depth(self) -> torch.Tensor:
-        """Distances along the camera's axis, from a moment ago, as in the engine's sensor."""
-        n = self.num_envs
-        ago = torch.randint(1, 4, (n,), device=self.device)
-        pose = self._poses[torch.arange(n, device=self.device), -ago]
-        turn = rotation(pose[:, 3:7])
-        eye = pose[:, :3] + turn @ self._camera_at
-        rays = self._rays @ (turn @ self._camera_turn).transpose(1, 2)
-
-        floor = torch.where(rays[..., 2] < -1e-4, -eye[:, None, 2] / rays[..., 2], torch.inf)
-        # Into each box's own frame, where it is a slab per axis.
-        off = eye[:, None] - self._box_at
-        off = torch.cat([_turned(off[..., :2], -self._box_yaw), off[..., 2:]], -1)[:, None]
-        yaw = -self._box_yaw[:, None].expand(-1, rays.shape[1], -1)
-        way = rays[:, :, None].expand(-1, -1, BOXES, -1)
-        way = torch.cat([_turned(way[..., :2], yaw), way[..., 2:]], -1)
-        way = torch.where(way.abs() < 1e-6, 1e-6, way)
-        half = self._box_half[:, None]
-        one, other = (-half - off) / way, (half - off) / way
-        enter = torch.minimum(one, other).amax(-1)
-        leave = torch.maximum(one, other).amin(-1)
-        hit = torch.where((leave > enter) & (enter > 0), enter, torch.inf).amin(-1)
-        depth = torch.minimum(floor, hit)
+    def _look(self, fresh: torch.Tensor) -> None:
+        """Takes a picture. The camera and the robot's own body have to be from the same moment."""
+        r = self.robots
+        depth = r.sight(*r.camera, self._rays)
         noisy = depth * (1 + self.noise * 0.01 * depth * torch.randn_like(depth))
-        return torch.where((depth >= NEAR_M) & (depth <= FAR_M), noisy, torch.nan)
+        near = torch.where((depth >= NEAR_M) & (depth <= FAR_M), 1 - noisy / FAR_M, 0.0)
+        self._near = torch.where(fresh[:, None], near, self._near)
 
     def _row(self) -> torch.Tensor:
         """What the pilot gets. `walker.rs` in robots-gym builds the same row."""
         r = self.robots
-        near = (1 - self._depth() / FAR_M).nan_to_num(0.0)
         up = r.up + self.noise * 0.02 * torch.randn_like(r.up)
         turning = r.gyro[:, 2:] + self.noise * 0.05 * torch.randn_like(r.gyro[:, 2:])
-        return torch.cat([near, up, turning, self._wish], 1)
+        head = r.qpos[:, r.head_q]
+        return torch.cat([self._near, up, turning, self._wish, head], 1)
 
     def _around(self) -> torch.Tensor:
         """For the critic only: where around it the floor is done, and where things stand."""
@@ -263,8 +316,10 @@ class Roam:
         env = torch.arange(self.num_envs, device=self.device)[:, None]
         done = self._seen_floor[env, cell[..., 0], cell[..., 1]]
         outside = points.abs().amax(-1) > self._half_room[:, None]
-        space = _distance(points, self._box_at, self._box_half, self._box_yaw).amin(-1)
-        return torch.cat([(done | outside).float(), space.clamp(0, 1)], 1)
+        space = _distance(points, self._box_at, self._box_half, self._box_yaw)
+        space = space[..., self._solid].amin(-1)
+        high = 2 * self._ground(points)
+        return torch.cat([(done | outside).float(), space.clamp(0, 1), high], 1)
 
     def get_observations(self) -> TensorDict:
         r = self.robots
@@ -294,20 +349,51 @@ class Roam:
             rough(r.speeds, 0.2),
             self._last_joints,
         ]
+        own = torch.cat(seen, 1)
         with torch.no_grad():
-            self._last_joints = self.walking(torch.cat(seen, 1))
-        r.target.copy_(r.start + WALK_RAD * self._last_joints)
+            raw = self.walking(own)
+            whole, pan, tilt = raw, -PAN_RAD * wish[:, 2], self._tilt(wish[:, 3])
+            if self.climber:
+                climbs = self._climbs()
+                truth = teacher_row(r, own, self._stand_m, self._ground)
+                raw = torch.where(climbs[:, None], raw + self.climber(truth), raw)
+                whole = torch.where(climbs[:, None], raw.clamp(-MOST, MOST), raw)
+                pan = torch.where(climbs, 0.0, pan)
+                tilt = torch.where(climbs, LOOK_RAD, tilt)
+                r.use(torch.where(climbs[:, None], 1.0, self._usual))
+        self._last_joints = raw
+        r.target.copy_(r.start + WALK_RAD * whole)
+        r.head_target.copy_(torch.stack([pan, tilt], 1))
         r.step()
-        self._poses = torch.cat([self._poses[:, 1:], r.qpos[:, None, :7]], 1)
+
+    def _tilt(self, up: torch.Tensor) -> torch.Tensor:
+        rest = self.robots.head_start[1]
+        return rest + torch.where(up > 0, up * (TILT_RAD[1] - rest), up * (rest - TILT_RAD[0]))
+
+    def _climbs(self) -> torch.Tensor:
+        """As the real one, which looks out for steps up or down a little ahead of it."""
+        r = self.robots
+        front = torch.nn.functional.normalize(rotation(r.qpos[:, 3:7])[:, :2, 1], dim=1)
+        out = torch.linspace(0, 0.7, 8, device=self.device)[:, None]
+        high = self._ground(r.qpos[:, None, :2] + out * front[:, None])
+        step = high.amax(1) - high.amin(1) > 0.02
+        self._climbs_s = torch.where(step, CLIMB_S, self._climbs_s - 1 / DECISION_HZ)
+        return self._climbs_s > 0
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         r = self.robots
-        low = torch.tensor([-0.5, -1.0], device=self.device)
+        low = torch.tensor([-0.5, -1.0, -1.0, -1.0], device=self.device)
         wish = torch.maximum(actions, low).clamp(max=1.0)
         touching = torch.zeros(self.num_envs, device=self.device)
         steps = DECISION_HZ // PILOT_HZ
-        for _ in range(steps):
+        # It gets a picture from a moment ago.
+        ago = int(torch.randint(1, 4, ()))
+        everyone = torch.ones(self.num_envs, dtype=torch.bool, device=self.device)
+        for step in range(steps):
             self._walk(wish)
+            if step == steps - ago:
+                r.forward()
+                self._look(everyone)
             touching += (r.touches(boxes=True) > 0) / steps
         self.episode_length_buf += 1
 
@@ -315,18 +401,22 @@ class Roam:
         fallen = broken | (r.up[:, 2] < FALLEN_UP)
         under = self._under()
         new = (under & ~self._seen_floor).flatten(1).sum(1) * CELL_M**2
+        high = self._ground(r.qpos[:, None, :2])[:, 0] > 0
         self._seen_floor |= under
         swath = 2 * BODY_M * AHEAD_MPS / PILOT_HZ
         parts = {
-            "new floor": new / swath,
+            # A platform takes longer to get to.
+            "new floor": new / swath * (1 + 2 * high),
             "touching": -4.0 * touching,
-            "steering": -0.3 * (wish - self._wish).square().sum(1),
+            "steering": -0.3 * (wish - self._wish)[:, :2].square().sum(1),
+            "head": -0.05 * (wish - self._wish)[:, 2:].square().sum(1),
             "fallen": -40.0 * fallen,
         }
         rewards = sum(parts.values())
         assert isinstance(rewards, torch.Tensor)
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         log["/touching"] = touching.mean()
+        self._been_high |= high
         log["/falls per minute"] = fallen.float().mean() * 60 * PILOT_HZ
         self._wish = wish.clone()
 
@@ -335,8 +425,13 @@ class Roam:
         if late.any():
             floor = self._seen_floor[late].flatten(1).sum(1) * CELL_M**2
             log["/floor m2 at the end"] = floor.float().mean()
+            with_platform = late & (self._platform[:, 6] > 0)
+            high_share = self._been_high[with_platform].float().mean()
+            log["/been on the platform"] = high_share.nan_to_num()
+        self._been_high &= ~done
         self._restart(done)
         r.forward()
+        self._look(done)
         row = self._row()
         frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
         self._frames = torch.where(done[:, None, None], row[:, None], frames)
@@ -368,22 +463,22 @@ def mirrored(
     env: Roam, obs: TensorDict | None, actions: torch.Tensor | None
 ) -> tuple[TensorDict | None, torch.Tensor | None]:
     """Everything again as seen in a mirror."""
-    signs = torch.tensor([1.0, -1, 1, -1, 1, -1], device=env.device)
+    signs = torch.tensor([1.0, -1, 1, -1, 1, -1, -1, 1, -1, 1], device=env.device)
 
     def row(values: torch.Tensor) -> torch.Tensor:
-        picture, rest = values.split([WIDTH * HEIGHT, 6], -1)
+        picture, rest = values.split([WIDTH * HEIGHT, REST], -1)
         picture = picture.unflatten(-1, (HEIGHT, WIDTH)).flip(-1).flatten(-2)
         return torch.cat([picture, rest * signs], -1)
 
     if obs is not None:
         policy, critic = obs["policy"], obs["critic"]
         frames = row(policy.reshape(len(policy), FRAMES, ROW)).flatten(1)
-        seen, speed, left, around = critic.split([ROW, 3, 1, 2 * MAP * MAP], 1)
+        seen, speed, left, around = critic.split([ROW, 3, 1, 3 * MAP * MAP], 1)
         speed = speed * torch.tensor([1.0, -1, 1], device=env.device)
-        around = around.unflatten(1, (2, MAP, MAP)).flip(-1).flatten(1)
+        around = around.unflatten(1, (3, MAP, MAP)).flip(-1).flatten(1)
         both = {"policy": frames, "critic": torch.cat([row(seen), speed, left, around], 1)}
         obs = TensorDict.cat([obs, TensorDict(both, obs.batch_size).to(obs.device)], 0)
     if actions is not None:
-        turn = torch.tensor([1.0, -1], device=env.device)
+        turn = torch.tensor([1.0, -1, -1, 1], device=env.device)
         actions = torch.cat([actions, actions * turn], 0)
     return obs, actions

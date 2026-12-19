@@ -71,8 +71,14 @@ tasks:
     cmds:
       - "{{.WARP}} python -m training.gpu.imitate --robot runs/robot.json {{.CLI_ARGS}}"
 
+  humanoid:copy-stairs:
+    desc: "Copy the stairs teacher (pass -- configs/humanoid-stairs.toml --teacher runs/x/policy.bin --name y)"
+    deps: ["humanoid:robot"]
+    cmds:
+      - "{{.WARP}} python -m training.gpu.copy_stairs --robot runs/robot.json {{.CLI_ARGS}}"
+
   humanoid:eval:
-    desc: "Examine the humanoid in the simulator (pass -- getup|roam [--robot ROBOT.ron])"
+    desc: "Examine the humanoid in the simulator (pass -- getup|stairs|roam [--robot ROBOT.ron])"
     cmds:
       - "{{.RUN}} humanoid {{.CLI_ARGS}}"
 

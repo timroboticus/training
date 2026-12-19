@@ -1,4 +1,5 @@
-"""Getting up from any fall, until the robot stands as its walking policy starts."""
+"""Getting up from any fall, in the open or between things, until the robot stands as its walking
+policy starts. It knows several ways, and is told which one to use."""
 
 import json
 import math
@@ -10,7 +11,8 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
-from training.gpu.robots import DECISION_HZ, Robots, Spread
+from training.gpu.places import BOXES, PLACES, Things, around, drop, nothing
+from training.gpu.robots import DECISION_HZ, Robots, Spread, cast, rotation
 
 FRAMES = 5
 ACTION_RAD = 0.5
@@ -18,7 +20,11 @@ HEAD_M = 0.28
 """Top of the trunk, above its origin."""
 SIT_M = 0.1
 """Height of the trunk's origin when it sits."""
-KINDS = ("back", "belly", "side", "tumble", "roll", "rise", "crouch")
+KINDS = ("back", "belly", "side", "tumble", "roll", "rise", "crouch", *PLACES[1:])
+WAYS = ("open", "beside", "table", "steps")
+"""Each is practised mostly where it belongs."""
+WAY_OF = [0, 1, 1, 1, 2, 3]
+"""For each of `PLACES`."""
 
 
 def observe(robots: Robots, last: torch.Tensor, noise: float = 1.0) -> torch.Tensor:
@@ -39,8 +45,8 @@ def observe(robots: Robots, last: torch.Tensor, noise: float = 1.0) -> torch.Ten
     )
 
 
-Group = tuple[str, torch.Tensor, torch.Tensor]
-"""A kind of start, its poses and speeds."""
+Group = tuple[str, torch.Tensor, torch.Tensor, Things | None]
+"""A kind of start, its poses and speeds, and what is around the robot."""
 
 
 class Starts:
@@ -54,20 +60,31 @@ class Starts:
             torch.cat([g[2] for g in groups]),
         )
         device = self.poses.device
+        things = [g[3] or nothing(len(g[1]), device) for g in groups]
+        self.things = Things(
+            *(
+                torch.cat([getattr(t, name) for t in things])
+                for name in ("at", "quat", "half", "place")
+            )
+        )
         self.sizes = torch.tensor([len(g[1]) for g in groups], device=device)
         self.first = self.sizes.cumsum(0) - self.sizes
         # Crouches can be learned from the start.
         hopes = [0.5 if name == "crouch" else 0.0 for name in self.names]
         self.success = torch.tensor(hopes, device=device)
 
-    def draw(self, count: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def draw(self, count: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, Things]:
         odds = self.success * (1 - self.success) + 0.3 / len(self.names)
         # The groups are in order, so the first that mostly fails is the next to learn.
         odds[(self.success < 0.5).int().argmax()] += 0.5
+        for place in PLACES[1:]:
+            fails = [i for i, n in enumerate(self.names) if n == place and self.success[i] < 0.5]
+            if fails:
+                odds[fails[0]] += 0.4
         group = torch.multinomial(odds, count, replacement=True)
         within = torch.rand(count, device=group.device) * self.sizes[group]
         pick = self.first[group] + within.long().clamp(max=self.sizes[group] - 1)
-        return group, self.poses[pick], self.speeds[pick]
+        return group, self.poses[pick], self.speeds[pick], self.things[pick]
 
     def learn(self, group: torch.Tensor, success: torch.Tensor) -> None:
         ended = torch.bincount(group, minlength=len(self.names))
@@ -101,6 +118,7 @@ def lying(robots: Robots, on_back: bool) -> torch.Tensor:
     qpos[:, 2] = 0.2
     qpos[:, 3], qpos[:, 4] = 0.5**0.5, 0.5**0.5 * (1 if on_back else -1)
     qpos[:, r._q] = r.start
+    qpos[:, r.head_q] = r.head_start
     everyone = torch.ones(r.count, dtype=torch.bool, device=r.device)
     r.place(everyone, qpos, 0 * r.qvel, r.start.repeat(r.count, 1))
     for _ in range(40):
@@ -108,12 +126,14 @@ def lying(robots: Robots, on_back: bool) -> torch.Tensor:
     return r.qpos.clone()
 
 
-def feet_under(robots: Robots, foot_up: torch.Tensor) -> torch.Tensor:
+def feet_under(
+    robots: Robots, foot_up: torch.Tensor, ground: torch.Tensor | float = 0.0
+) -> torch.Tensor:
     """1 with both feet flat on the floor below the body."""
     r = robots
     flat = torch.einsum("nfij,fj->nfi", r.geom_rotation(r.feet), foot_up)[..., 2]
     foot = r.geom_pos[:, r.feet]
-    flat = flat.clamp(0, 1).mean(1) * (foot[..., 2] < 0.06).float().mean(1)
+    flat = flat.clamp(0, 1).mean(1) * (foot[..., 2] - ground < 0.06).float().mean(1)
     away = (foot[..., :2].mean(1) - r.qpos[:, :2]).square().sum(1)
     return flat * torch.exp(-away / 0.12)
 
@@ -132,8 +152,10 @@ class GetUp:
         seed: int = 0,
     ) -> None:
         torch.manual_seed(seed)
-        limits = [torque_limits_nm[j["motor"]] for j in robot["joints"]]
-        self.robots = r = Robots(robot, num_envs, limits, Spread() if spread else None)
+        body = [j for j in robot["joints"] if not j["name"].startswith("head_")]
+        limits = [torque_limits_nm[j["motor"]] for j in body]
+        spread_by = Spread() if spread else None
+        self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES, contacts=60)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)
@@ -142,6 +164,14 @@ class GetUp:
         self._last = torch.zeros(num_envs, self.num_actions, device=r.device)
         self._group = torch.zeros(num_envs, dtype=torch.long, device=r.device)
         self._still = torch.zeros(num_envs, device=r.device)
+        self.things = nothing(num_envs, r.device)
+        self.way = torch.zeros(num_envs, dtype=torch.long, device=r.device)
+        sides = torch.tensor([-1.0, 0, 1], device=r.device)
+        around_it = torch.cartesian_prod(sides, sides, sides)
+        around_it = around_it[around_it.abs().sum(1) > 0]
+        self._feelers = torch.nn.functional.normalize(around_it, dim=1)
+        flipped = self._feelers * torch.tensor([-1.0, 1, 1], device=r.device)
+        self.feeler_mirror = (flipped @ self._feelers.T).argmax(1)
         # Reaches a little past the joint's end, to push against it with full torque.
         reach = r.limits / r.stiffness
         self._low, self._high = r.low - reach, r.high + reach
@@ -156,9 +186,16 @@ class GetUp:
             roll = self._along("roll", found["roll"], on_back=True)
         back, belly, side = self._fall()
         tumble = self._tumble(crouches)
-        self._starts = Starts([*self._squats(crouches), *rise, belly, *roll, back, *tumble, side])
+        places = [g for p in ("wall", "corner", "steps", "gap", "table") for g in self._fall_at(p)]
+        self._starts = Starts(
+            [*self._squats(crouches), *rise, belly, *roll, back, *tumble, side, *places]
+        )
         self._restart(torch.ones(num_envs, dtype=torch.bool, device=r.device))
         self._frames = self._row()[:, None].repeat(1, FRAMES, 1)
+
+    def resumed(self) -> None:
+        """A network that can do most of it already begins everywhere."""
+        self._starts.success.fill_(0.5)
 
     def _crouches(self, count: int = 2048) -> torch.Tensor:
         """Balanced poses on flat feet, from standing (the first) to a deep squat."""
@@ -190,6 +227,7 @@ class GetUp:
                 angles = np.clip(angles, low, high)
             data.qpos[:7] = [0, 0, 0, 1, 0, 0, 0]
             data.qpos[r._q.cpu().numpy()] = angles
+            data.qpos[r.head_q.cpu().numpy()] = r.head_start.cpu().numpy()
             mj.mj_forward(r.host, data)
             # Turn the robot until its foot is flat.
             turn = flat @ data.geom_xmat[foot].reshape(3, 3).T
@@ -207,7 +245,7 @@ class GetUp:
 
     def _squats(self, crouches: torch.Tensor) -> list[Group]:
         ordered = crouches[crouches[:, 2].argsort(descending=True)]
-        return [("crouch", part, 0 * part[:, 1:]) for part in ordered.chunk(4)]
+        return [("crouch", part, 0 * part[:, 1:], None) for part in ordered.chunk(4)]
 
     def _fall(self) -> list[Group]:
         """Robots that were dropped and lie still."""
@@ -219,6 +257,7 @@ class GetUp:
             qpos[:, 2] = 0.6
             quat = torch.randn(n, 4, device=r.device)
             qpos[:, 3:7] = quat / quat.norm(dim=1, keepdim=True)
+            qpos[:, r.head_q] = r.head_start
             span = r.high - r.low
             qpos[:, r._q] = r.low + span * torch.rand(n, self.num_actions, device=r.device)
             # It goes for its stance while it waits until it lies still.
@@ -233,7 +272,43 @@ class GetUp:
         qpos, kind = torch.cat(poses), torch.cat(kinds)
         fine = torch.isfinite(qpos).all(1) & (qpos[:, 2] < 0.6)
         groups = [(name, qpos[fine & (kind == i)]) for i, name in enumerate(KINDS[:3])]
-        return [(name, poses, 0 * poses[:, 1:]) for name, poses in groups]
+        return [(name, poses, 0 * poses[:, 1:], None) for name, poses in groups]
+
+    def _fall_at(self, place: str) -> list[Group]:
+        """Robots that were dropped between things and lie still, the easiest first."""
+        r = self.robots
+        everyone = torch.ones(r.count, dtype=torch.bool, device=r.device)
+        stand = r.qpos[0].clone()
+        stand[r._q], stand[r.head_q] = r.start, r.head_start
+        poses, things = [], []
+        for _ in range(max(1, math.ceil(4096 / r.count))):
+            near, toss = around(place, r.count, r.device)
+            r.furnish(everyone, near.at, near.quat, near.half)
+            qpos = drop(toss, stand, r._q, r.low, r.high)
+            r.place(everyone, qpos, 0 * r.qvel, r.start.repeat(r.count, 1))
+            for _ in range(3 * DECISION_HZ):
+                r.step()
+            height = r.qpos[:, 2] - near.ground(r.qpos[:, None, :2])[:, 0]
+            # Some end up on top of a thing instead, or were thrown out of one.
+            fine = torch.isfinite(r.qpos).all(1) & (height > 0) & (height < 0.35)
+            fine &= r.qpos[:, :2].norm(dim=1) < 0.8
+            poses.append(r.qpos[fine].clone())
+            things.append(near[fine])
+        none = nothing(r.count, r.device)
+        r.furnish(everyone, none.at, none.quat, none.half)
+        joined = [
+            torch.cat([getattr(t, k) for t in things]) for k in ("at", "quat", "half", "place")
+        ]
+        qpos = torch.cat(poses)
+        near = Things(*joined)
+        if place == "gap":
+            height = 2 * near.half[:, 1, 2]
+            hard = height.clamp(max=0.5) - 2 * (near.at[:, 1, 0] - near.half[:, 1, 0])
+        elif place == "table":
+            hard = near.below_table(qpos[:, None, :2])[:, 0] - 0.5 * near.at[:, 0, 2]
+        else:
+            return [(place, qpos, 0 * qpos[:, 1:], near)]
+        return [(place, qpos[i], 0 * qpos[i, 1:], near[i]) for i in hard.argsort().chunk(8)]
 
     def _along(self, kind: str, movement: dict[str, Any], on_back: bool) -> list[Group]:
         """Moments of a movement that `search.py` found, the last ones first: from there the end is
@@ -251,7 +326,7 @@ class GetUp:
             r.step()
             if step % 5 == 4:
                 fine = torch.isfinite(r.qpos).all(1) & torch.isfinite(r.qvel).all(1)
-                groups.append((kind, r.qpos[fine].clone(), r.qvel[fine].clone()))
+                groups.append((kind, r.qpos[fine].clone(), r.qvel[fine].clone(), None))
         return groups[::-1]
 
     def _tumble(self, crouches: torch.Tensor) -> list[Group]:
@@ -268,12 +343,18 @@ class GetUp:
             r.step()
             if moment % 4 == 0:
                 fine = torch.isfinite(r.qpos).all(1) & torch.isfinite(r.qvel).all(1)
-                groups.append(("tumble", r.qpos[fine].clone(), r.qvel[fine].clone()))
+                groups.append(("tumble", r.qpos[fine].clone(), r.qvel[fine].clone(), None))
         return groups
 
     def _restart(self, mask: torch.Tensor) -> None:
         r, n = self.robots, self.num_envs
-        group, qpos, qvel = self._starts.draw(n)
+        group, qpos, qvel, things = self._starts.draw(n)
+        self.things.put(mask, things)
+        r.furnish(mask, things.at, things.quat, things.half)
+        own = torch.tensor(WAY_OF, device=r.device)[things.place]
+        other = torch.randint(len(WAYS), (n,), device=r.device)
+        way = torch.where(torch.rand(n, device=r.device) < 0.75, own, other)
+        self.way = torch.where(mask, way, self.way)
         qvel = qvel + 0.05 * torch.randn_like(qvel)
         r.place(mask, qpos, qvel, qpos[:, r._q].clone())
         self._group = torch.where(mask, group, self._group)
@@ -287,14 +368,24 @@ class GetUp:
     def get_observations(self) -> TensorDict:
         r = self.robots
         feet = r.geom_pos[:, r.feet] - r.qpos[:, None, :3]
-        truth = [r.qpos[:, 2:3], r.qvel[:, :3], feet.flatten(1), r.torques * 0.1]
+        height = r.qpos[:, 2:3] - self.things.ground(r.qpos[:, None, :2])
+        truth = [height, r.qvel[:, :3], feet.flatten(1), r.torques * 0.1]
+        way = torch.nn.functional.one_hot(self.way, len(WAYS)).float()
         row = observe(r, self._last, 0.0)
         left = (self.episode_length_buf / self.max_episode_length)[:, None]
         groups = {
-            "policy": self._frames.flatten(1).clone(),
-            "critic": torch.cat([row, *truth, left], 1),
+            "policy": torch.cat([self._frames.flatten(1), way], 1),
+            "critic": torch.cat([row, *truth, left, way, self._feel()], 1),
         }
         return TensorDict(groups, batch_size=self.num_envs, device=self.device)
+
+    def _feel(self) -> torch.Tensor:
+        """For the critic only: how near things are, in every direction of its trunk."""
+        r = self.robots
+        rays = self._feelers @ rotation(r.qpos[:, 3:7]).transpose(1, 2)
+        boxes = r.geom_rotation(r.boxes)
+        far = cast(r.qpos[:, :3], rays, r.geom_pos[:, r.boxes], boxes, r.box_half())
+        return 1 - far.clamp(0, 1)
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         r = self.robots
@@ -324,17 +415,22 @@ class GetUp:
     def _judge(self, actions: torch.Tensor, broken: torch.Tensor) -> tuple[torch.Tensor, dict]:
         r = self.robots
         up = r.up[:, 2]
-        head = ((r.qpos[:, 2] + HEAD_M * up) / (self.stand_m + HEAD_M)).clamp(0, 1.02)
+        feet = r.geom_pos[:, r.feet]
+        ground = self.things.ground(torch.cat([r.qpos[:, None, :2], feet[..., :2]], 1))
+        # On steps it stands as high as the lower of its feet.
+        height = r.qpos[:, 2] - ground[:, 1:].amin(1)
+        head = ((height + HEAD_M * up) / (self.stand_m + HEAD_M)).clamp(0, 1.02)
         off = (r.angles - r.start).square().mean(1)
         # Sitting up is easy and leads nowhere: what counts is feet under the body, then hips.
-        under = feet_under(r, self._foot_up)
-        hips = ((r.qpos[:, 2] - SIT_M) / (self.stand_m - SIT_M)).clamp(0, 1.02)
+        under = feet_under(r, self._foot_up, ground[:, 1:])
+        hips = ((height - SIT_M) / (self.stand_m - SIT_M)).clamp(0, 1.02)
         stance = hips.square() * under * torch.exp(-off / 0.1) * up.clamp(0, 1)
         calm = torch.exp(-(r.qvel[:, :6].square().sum(1) + 0.05 * r.speeds.square().sum(1)))
 
         beyond = (r.low + 0.02 - r.angles).clamp(0) + (r.angles - r.high + 0.02).clamp(0)
         parts = {
             "head": 0.3 * head,
+            "below": -2.0 * self.things.below_table(r.qpos[:, None, :2])[:, 0],
             "upright": 0.1 * up,
             "under": 0.5 * under,
             "hips": 1.5 * hips * (0.2 + 0.8 * under),
@@ -348,7 +444,7 @@ class GetUp:
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
-        standing = (up > 0.95) & (r.qpos[:, 2] > 0.9 * self.stand_m) & (off < 0.04)
+        standing = (up > 0.95) & (height > 0.9 * self.stand_m) & (off < 0.04)
         self._still = torch.where(standing, self._still + 1 / DECISION_HZ, 0.0)
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         return torch.where(broken, -10.0, 0.1 * total).nan_to_num(), log
@@ -372,13 +468,18 @@ def mirrored(
 
     if obs is not None:
         policy, critic = obs["policy"], obs["critic"]
-        frames = row(policy.reshape(len(policy), FRAMES, -1)).flatten(1)
+        own, way = policy[:, : -len(WAYS)], policy[:, -len(WAYS) :]
+        frames = row(own.reshape(len(policy), FRAMES, -1)).flatten(1)
         width = 6 + 3 * joints
-        height, speed, feet, torques, left = critic[:, width:].split([1, 3, 6, joints, 1], 1)
+        sizes = [1, 3, 6, joints, 1, len(WAYS), len(env.feeler_mirror)]
+        height, speed, feet, torques, left, _, felt = critic[:, width:].split(sizes, 1)
         across = torch.tensor([-1.0, 1, 1], device=env.device)
         feet = (feet.reshape(-1, 2, 3).flip(1) * across).flatten(1)
         truth = [row(critic[:, :width]), height, speed * across, feet, swap(torques), left]
-        other = TensorDict({"policy": frames, "critic": torch.cat(truth, 1)}, obs.batch_size)
+        truth += [way, felt[:, env.feeler_mirror]]
+        other = TensorDict(
+            {"policy": torch.cat([frames, way], 1), "critic": torch.cat(truth, 1)}, obs.batch_size
+        )
         obs = TensorDict.cat([obs, other.to(obs.device)], 0)
     if actions is not None:
         actions = torch.cat([actions, swap(actions)], 0)

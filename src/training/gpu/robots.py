@@ -1,10 +1,13 @@
-"""Many copies of one robot in MuJoCo Warp, with the drives of the simulated real one.
+"""Many copies of one robot in MuJoCo Warp, with the drives of the simulated real one. Its
+joints are those of the body; a head has its own.
 
 Vectors are in the robot's frame: ahead, left, up.
 """
 
+import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import mujoco as mj
@@ -59,6 +62,52 @@ def ahead_left_up(v: torch.Tensor) -> torch.Tensor:
     return torch.stack([v[..., 1], -v[..., 0], v[..., 2]], -1)
 
 
+class Network(torch.nn.Module):
+    """Reads what `train.save_network` and `robots_gym.get` write."""
+
+    def __init__(self, file: Path, device: torch.device) -> None:
+        super().__init__()
+        data, at = file.read_bytes(), 4
+        self.layers = []
+        for _ in range(struct.unpack_from("<I", data)[0]):
+            rows, columns = struct.unpack_from("<II", data, at)
+            values = np.frombuffer(data, "<f4", rows * (columns + 1), at + 8).copy()
+            values = torch.tensor(values, device=device)
+            self.layers.append((values[: rows * columns].view(rows, columns), values[-rows:]))
+            at += 8 + 4 * len(values)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        for i, (weights, biases) in enumerate(self.layers):
+            x = (torch.nn.functional.elu(x) if i else x) @ weights.T + biases
+        return x
+
+
+def camera_rays(width: int, height: int, fov_deg: tuple[float, float]) -> torch.Tensor:
+    """One per pixel from the top left, each a metre long along the camera's axis."""
+    wide, high = np.tan(np.radians(fov_deg) / 2)
+    x = (2 * torch.arange(width, device="cuda") + 1) / width - 1
+    y = (2 * torch.arange(height, device="cuda") + 1) / height - 1
+    rows, columns = torch.meshgrid(y, x, indexing="ij")
+    rays = torch.stack([columns * wide, torch.ones_like(rows), -rows * high], -1)
+    return rays.reshape(-1, 3)
+
+
+def cast(
+    eye: torch.Tensor, rays: torch.Tensor, at: torch.Tensor, turn: torch.Tensor, half: torch.Tensor
+) -> torch.Tensor:
+    """How far each robot's rays get before they hit the floor or one of its boxes."""
+    floor = torch.where(rays[..., 2] < -1e-4, -eye[:, None, 2] / rays[..., 2], torch.inf)
+    # In each box's own frame it is a slab per axis.
+    off = torch.einsum("nbij,nbi->nbj", turn, eye[:, None] - at)[:, None]
+    way = torch.einsum("nbij,nri->nrbj", turn, rays)
+    way = torch.where(way.abs() < 1e-6, 1e-6, way)
+    one, other = (-half[:, None] - off) / way, (half[:, None] - off) / way
+    enter = torch.minimum(one, other).amax(-1)
+    leave = torch.maximum(one, other).amin(-1)
+    hit = torch.where((leave > enter) & (enter > 0), enter, torch.inf).amin(-1)
+    return torch.minimum(floor, hit)
+
+
 class Robots:
     """`robot` is what `robots_gym.SimConfig.practice()` returns."""
 
@@ -72,9 +121,12 @@ class Robots:
         contacts: int = 40,
     ) -> None:
         self.count = count
-        self.joints = robot["joints"]
-        limits = torque_limits_nm or [j["torque_limit_nm"] for j in self.joints]
-        self.host = self._model(robot["mjcf"], limits, boxes)
+        everything = robot["joints"]
+        self.joints = [j for j in everything if not j["name"].startswith("head_")]
+        head = everything[len(self.joints) :]
+        limits = list(torque_limits_nm or [j["torque_limit_nm"] for j in self.joints])
+        every_limit = limits + [j["torque_limit_nm"] for j in head]
+        self.host = self._model(robot["mjcf"], everything, every_limit, boxes)
         names = [j["name"] for j in self.joints]
         self.device = torch.device("cuda")
 
@@ -85,6 +137,8 @@ class Robots:
         self._v = ids([self.host.joint(n).dofadr[0] for n in names])
         ranges = np.array([self.host.joint(n).range for n in names], np.float32)
         self.low, self.high = torch.tensor(ranges.T, device=self.device)
+        self.head_q = ids([self.host.joint(j["name"]).qposadr[0] for j in head])
+        self.head_start = torch.tensor([j["start_rad"] for j in head], device=self.device)
         self.start = torch.tensor([j["start_rad"] for j in self.joints], device=self.device)
         self.limits = torch.tensor(limits, device=self.device, dtype=torch.float32)
         self.stiffness = torch.tensor(
@@ -92,7 +146,18 @@ class Robots:
         )
         self.feet = ids([g for g in range(self.host.ngeom) if "ankle_roll" in self._geom(g)])
         self.boxes = ids([self.host.geom(f"box {i}").id for i in range(boxes)])
+        self.bumps = self.boxes
+        """The boxes that it shouldn't touch."""
         self.mirror, self.mirror_sign = self._mirrored(names)
+        # What the camera sees of the robot. A box stands in for a cylinder.
+        # Not what it is mounted on.
+        others = (0, self.host.body("camera").id, self.host.body("head_tilt").id)
+        limbs = [g for g in range(self.host.ngeom) if self.host.geom_bodyid[g] not in others]
+        size = self.host.geom_size[limbs].copy()
+        tube = self.host.geom_type[limbs] == mj.mjtGeom.mjGEOM_CYLINDER
+        size[tube] = np.stack([0.9 * size[tube, 0], 0.9 * size[tube, 0], size[tube, 1]], 1)
+        self._limbs = ids(limbs)
+        self._limb_half = torch.tensor(size, device=self.device, dtype=torch.float32)
 
         self.model = mjw.put_model(self.host)
         self.model.opt.warn_overflow = False
@@ -102,15 +167,20 @@ class Robots:
         self.qpos = wp.to_torch(self.data.qpos)
         self.qvel = wp.to_torch(self.data.qvel)
         self.qpos[:, 3:7] = torch.tensor([1.0, 0, 0, 0], device=self.device)
-        self._old = wp.zeros((count, len(names)), dtype=float)
-        self._new = wp.zeros((count, len(names)), dtype=float)
+        self._old = wp.zeros((count, len(everything)), dtype=float)
+        self._new = wp.zeros((count, len(everything)), dtype=float)
         self._delay = wp.zeros(count, dtype=int)
-        self.target = wp.to_torch(self._new)
+        self.target = wp.to_torch(self._new)[:, : len(names)]
+        self.head_target = wp.to_torch(self._new)[:, len(names) :]
+        self.head_target.copy_(self.head_start.expand_as(self.head_target))
+        self.qpos[:, self.head_q] = self.head_start
+        self._camera = self.host.body("camera").id
         self.spread = spread
         if spread:
             self._differ(spread)
         if boxes:
             self._own_boxes()
+        self._own_strength()
         with wp.ScopedCapture() as capture:
             for substep in range(SUBSTEPS):
                 inputs = [substep, self._delay, self._old, self._new]
@@ -124,7 +194,9 @@ class Robots:
     def _geom(self, i: int) -> str:
         return self.host.geom(i).name
 
-    def _model(self, mjcf: str, limits: Sequence[float], boxes: int) -> mj.MjModel:
+    def _model(
+        self, mjcf: str, joints: list[dict[str, Any]], limits: Sequence[float], boxes: int
+    ) -> mj.MjModel:
         spec = mj.MjSpec.from_string(mjcf)
         floor, *walls = [g for g in spec.worldbody.geoms if g.name.startswith("static/")]
         floor.name, floor.type = "floor", mj.mjtGeom.mjGEOM_PLANE
@@ -142,7 +214,7 @@ class Robots:
         for old in list(spec.actuators):
             spec.delete(old)
         # MuJoCo's own position servo, which it can integrate at a lower rate than the drives'.
-        for joint, limit in zip(self.joints, limits, strict=True):
+        for joint, limit in zip(joints, limits, strict=True):
             gears = joint["gear_efficiency"]
             servo = spec.add_actuator(name=joint["name"], target=joint["name"])
             servo.trntype = mj.mjtTrn.mjTRN_JOINT
@@ -197,6 +269,19 @@ class Robots:
             values = values.repeat(self.count, *[1] * (values.dim() - 1)).contiguous()
             setattr(self.model, name, wp.from_torch(values, dtype=field.dtype))
 
+    def _own_strength(self) -> None:
+        field = self.model.actuator_forcerange
+        values = wp.to_torch(field)
+        values = values.expand(self.count, -1, -1).clone().contiguous()
+        self.model.actuator_forcerange = wp.from_torch(values, dtype=field.dtype)
+        self._most = values.clone()
+
+    def use(self, share: torch.Tensor) -> None:
+        """Lets every joint of each robot use only this share of its torque limit."""
+        own = len(self.joints)
+        now = wp.to_torch(self.model.actuator_forcerange)
+        now[:, :own] = self._most[:, :own] * share[..., None]
+
     def furnish(
         self, mask: torch.Tensor, at: torch.Tensor, quat: torch.Tensor, half: torch.Tensor
     ) -> None:
@@ -211,6 +296,9 @@ class Robots:
         size[which, self.boxes] = half[mask]
         bound[which, self.boxes] = half[mask].norm(dim=-1)
         span[which, self.boxes, 1] = half[mask]
+
+    def box_half(self) -> torch.Tensor:
+        return wp.to_torch(self.model.geom_size)[:, self.boxes]
 
     def step(self) -> None:
         """One decision: the drives go for `target`, after each robot's own delay."""
@@ -229,8 +317,11 @@ class Robots:
         self.qvel.copy_(torch.where(mask, qvel, self.qvel))
         for values in (wp.to_torch(self.data.qacc_warmstart), wp.to_torch(self.data.qacc)):
             values.masked_fill_(mask, 0.0)
-        for values in (wp.to_torch(self._old), self.target):
-            values.copy_(torch.where(mask, target, values))
+        self.target.copy_(torch.where(mask, target, self.target))
+        head = torch.where(mask, qpos[:, self.head_q], self.head_target)
+        self.head_target.copy_(head)
+        old = wp.to_torch(self._old)
+        old.copy_(torch.where(mask, wp.to_torch(self._new), old))
 
     def forward(self) -> None:
         """Brings everything that follows from the state up to date."""
@@ -254,7 +345,20 @@ class Robots:
 
     @property
     def torques(self) -> torch.Tensor:
-        return wp.to_torch(self.data.actuator_force)
+        return wp.to_torch(self.data.actuator_force)[:, : len(self.joints)]
+
+    @property
+    def camera(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Where it is, and how it is turned."""
+        at = wp.to_torch(self.data.xpos)[:, self._camera]
+        return at, rotation(wp.to_torch(self.data.xquat)[:, self._camera])
+
+    def sight(self, eye: torch.Tensor, turn: torch.Tensor, rays: torch.Tensor) -> torch.Tensor:
+        """Distances that a camera at `eye` measures along `camera_rays`."""
+        which = torch.cat([self.boxes, self._limbs])
+        half = torch.cat([self.box_half(), self._limb_half.expand(self.count, -1, -1)], 1)
+        rays = rays @ turn.transpose(1, 2)
+        return cast(eye, rays, self.geom_pos[:, which], self.geom_rotation(which), half)
 
     @property
     def geom_pos(self) -> torch.Tensor:
@@ -269,7 +373,7 @@ class Robots:
         used = int(self.data.nacon.numpy()[0])
         pair = wp.to_torch(contact.geom)[:used].long()
         body = torch.as_tensor(self.host.geom_bodyid, device=self.device)[pair] != 0
-        box = (pair[..., None] == self.boxes).any(-1)
+        box = (pair[..., None] == self.bumps).any(-1)
         wanted = (body.any(1) & box.any(1)) if boxes else body.all(1)
         wanted &= wp.to_torch(contact.dist)[:used] < 0
         world = wp.to_torch(contact.worldid)[:used].long()
