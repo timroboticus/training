@@ -37,7 +37,9 @@ class Sb3VecEnv(VecEnv):
             infos[i] = {
                 "terminal_observation": info["final_obs"][i],
                 "TimeLimit.truncated": bool(truncated[i]),
-                "outcome": next(name for name, mask in info["outcome"].items() if mask[i]),
+                "outcome": next(
+                    (name for name, mask in info["outcome"].items() if mask[i]), "other"
+                ),
             }
         return observations, rewards, done, infos
 

@@ -1,14 +1,17 @@
+import re
+import shutil
 from pathlib import Path
 
 import pytest
 from gymnasium import spaces
+from robots_gym import ROVER_PI
 from stable_baselines3.common.policies import ActorCriticPolicy
 
 from training import train as train_module
 from training.config import RunConfig
 from training.cost import count_macs
 from training.envs import world_for_policy
-from training.evaluate import evaluate
+from training.evaluate import evaluate, evaluate_run
 from training.policies import ScriptedDriver, TrainedPolicy
 
 CONFIG = """
@@ -24,6 +27,31 @@ net_arch = [16]
 n_steps = 32
 batch_size = 64
 n_epochs = 1
+"""
+
+TASK = """
+import numpy as np
+from robots_gym import StepResult, Task
+
+
+class Wait(Task):
+    def __init__(self, steps):
+        self.steps = steps
+
+    def bind(self, config, num_envs):
+        self.observation_size = 1
+        self.age = np.zeros(num_envs)
+
+    def reset(self, signals, mask):
+        self.age[mask] = 0
+
+    def observe(self, signals):
+        return signals["time_s"].astype(np.float32)
+
+    def step(self, signals, actions):
+        self.age += 1
+        done = self.age >= self.steps
+        return StepResult(np.ones(len(done), np.float32), done, done & False, {"waited": done})
 """
 
 
@@ -49,3 +77,36 @@ def test_train_evaluate_and_resume(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     (run / "model.zip").unlink()
     train_module.train(path, "tiny", resume=True)
     assert (run / "model.zip").exists()
+
+
+def test_run_folder_keeps_a_robot_with_one_range_sensor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(train_module, "RUNS", tmp_path / "runs")
+    mine = tmp_path / "mine"
+    (mine / "my-parts" / "parts").mkdir(parents=True)
+    robot = re.sub(r".*(left_sonar|right_sonar).*\n", "", ROVER_PI.read_text())
+    (mine / "robot_1.ron").write_text(robot)
+    world = (
+        '[world]\n# robot = "old.ron"\nrobot = "robot_1.ron"  # mine\nparts_dirs = ["my-parts"]\n'
+    )
+    (mine / "tiny.toml").write_text(CONFIG + world)
+    run = train_module.train(mine / "tiny.toml", "one")
+    shutil.rmtree(mine)
+
+    assert '# robot = "old.ron"\nrobot = "robot.ron"  # mine\n' in (run / "config.toml").read_text()
+    assert evaluate_run(run, episodes=4).keys() == {"trained"}
+    assert (run / "evaluation.json").exists()
+
+
+def test_custom_task_next_to_the_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(train_module, "RUNS", tmp_path / "runs")
+    (tmp_path / "waiting.py").write_text(TASK)
+    path = tmp_path / "tiny.toml"
+    path.write_text(CONFIG.replace("time_limit_s = 2.0", 'type = "waiting:Wait"\nsteps = 5'))
+    run = train_module.train(path, "wait")
+
+    assert (run / "waiting.py").exists()
+    result = evaluate_run(run, episodes=4)["trained"]
+    assert result["waited"] == 1.0
+    assert "median_seconds_to_goal" not in result

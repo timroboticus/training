@@ -36,7 +36,11 @@ build-backend = "uv_build"
 conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]
 
 [tool.uv.sources]
-robots-gym = { git = "https://github.com/timroboticus/robots-gym", tag = "v0.1.0" }
+# Prebuilt where there is a wheel; elsewhere it is compiled, which needs Rust.
+robots-gym = [
+    { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.1.0/robots_gym-0.1.0-cp312-abi3-linux_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+    { git = "https://github.com/timroboticus/robots-gym", tag = "v0.1.0", marker = "sys_platform != 'linux' or platform_machine != 'x86_64'" },
+]
 torch = [
     { index = "pytorch-cpu", extra = "cpu" },
     { index = "pytorch-cuda", extra = "cuda" },

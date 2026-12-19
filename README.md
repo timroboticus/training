@@ -7,17 +7,17 @@ are on arenas they have never seen.
 ## Use it
 
 ```sh
-task sync                                 # CUDA PyTorch with an NVIDIA driver, otherwise CPU
-task train -- configs/goal.toml --name goal
-task eval -- runs/goal                    # 200 unseen arenas, next to a scripted driver
-task watch -- runs/goal                   # see it drive
-task tensorboard                          # learning curves
-task bench                                # simulation and training speed of this computer
+go-task sync                                 # CUDA PyTorch with an NVIDIA driver, otherwise CPU
+go-task train -- configs/goal.toml --name goal
+go-task eval -- runs/goal                    # 200 unseen arenas, next to a scripted driver
+go-task watch -- runs/goal                   # see it drive
+go-task tensorboard                          # learning curves
+go-task bench                                # simulation and training speed of this computer
 ```
 
-`task train -- --name goal --resume` continues from the last checkpoint. `task` is
-[go-task](https://taskfile.dev) (`go-task` on some systems). Building robots-gym needs a Rust
-toolchain and
+`go-task train -- --name goal --resume` continues from the last checkpoint. `go-task` is
+[go-task](https://taskfile.dev), which some systems call `task`. On Linux x86_64 the simulator is
+installed prebuilt; elsewhere it is compiled, which needs a Rust toolchain and
 [Bevy's Linux packages](https://github.com/bevyengine/bevy/blob/main/docs/linux_dependencies.md).
 
 ## Configs
@@ -28,11 +28,24 @@ One TOML file describes a run; see [`configs/goal.toml`](configs/goal.toml).
 | --- | --- |
 | top level | `seed`, `total_steps`, `num_envs`, `frame_stack` (how many recent observations the policy sees), `device` |
 | `[world]` | robots-gym's `WorldConfig`: robot file, your parts, arena, temperature, battery |
-| `[task]` | robots-gym's `GoalTask`: rewards, time limit |
+| `[task]` | arguments of robots-gym's `GoalTask` (rewards, time limit), or of your own task with `type = "package.module:Class"` |
 | `[policy]` | the network, such as `net_arch` |
 | `[ppo]` | any argument of Stable-Baselines3's `PPO` |
 
-To train your own robot, set `robot = "my_robot.ron"` and `parts_dirs = ["my-parts"]` under `[world]`.
+To train your own robot, set `robot = "my_robot.ron"` and `parts_dirs = ["my-parts"]` under
+`[world]`. Relative paths start at the config file's folder.
+
+To train on your own task, subclass robots-gym's `Task` in a module or package next to the config
+file (or in an installed package):
+
+```toml
+[task]
+type = "my_task:FollowWall"
+distance_m = 0.3      # an argument of FollowWall
+```
+
+`go-task eval` adds the scripted driver only for `GoalTask` and a robot with three range sensors, listed
+as front, left, right in the robot file.
 
 ## The network is part of the robot
 
@@ -41,7 +54,7 @@ The network's multiply-accumulates are counted and given to the robot's onboard 
 throttles or shuts down. To see what a given size would do without training it:
 
 ```sh
-task eval -- runs/goal --macs 1e9 --ambient 40
+go-task eval -- runs/goal --macs 1e9 --ambient 40
 ```
 
 ## Results
@@ -50,9 +63,9 @@ task eval -- runs/goal --macs 1e9 --ambient 40
 
 | | Trained | Scripted driver |
 | --- | --- | --- |
-| Reached the goal | 97.9% | 92.6% |
-| Collided | 2.0% | 7.0% |
-| Median time to the goal | 2.4 s | 4.5 s |
+| Reached the goal | 98.3% | 92.8% |
+| Collided | 1.7% | 6.8% |
+| Median time to the goal | 2.4 s | 4.6 s |
 
 The same policy, pretending its network is larger (200 arenas, 15–35 °C air):
 
@@ -68,13 +81,16 @@ The same policy, pretending its network is larger (200 arenas, 15–35 °C air):
 It was trained with the small network's delay; one trained with a longer delay would learn to
 allow for it.
 
-A Ryzen 7 7800X3D simulates about 8000 steps/s and trains at about 6000 steps/s, with or without
-the GPU (RTX 4070 Ti), so this config takes about 17 minutes.
+A Ryzen 7 7800X3D simulates about 8000 steps/s with 128 environments of which 1 in 50 restarts per
+step, and `go-task bench` trains at about the same speed, with or without the GPU (RTX 4070 Ti).
 
 ## Run folders
 
 `runs/<name>/` holds `config.toml`, `run.json` (network cost, package versions), `model.zip`,
-`checkpoints/`, `tensorboard/` and, after `task eval`, `evaluation.json`.
+`checkpoints/`, `tensorboard/` and, after `go-task eval`, `evaluation.json`. If the config names them, it
+also holds copies of your robot (`robot.ron`), parts (`parts_dirs/`) and task module, and its
+`config.toml` points at those: later changes to your originals don't affect the run. Other files that
+your task module imports or reads are not copied, so keep them in the same package.
 
 ## Public API
 
@@ -88,7 +104,7 @@ Everything other modules and users may rely on. If it's not listed here, it's in
 ## Development
 
 ```sh
-task check   # ruff, pyright, pytest
+go-task check   # ruff, pyright, pytest
 ```
 
 ## License

@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import shutil
 import time
 from collections import Counter, deque
 from importlib.metadata import version
@@ -13,7 +12,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.vec_env import VecFrameStack, VecNormalize
 
-from training.config import RunConfig
+from training.config import RunConfig, copy_inputs
 from training.envs import Sb3VecEnv, world_for_policy
 
 RUNS = Path("runs")
@@ -25,6 +24,7 @@ class OutcomeLogger(BaseCallback):
     def __init__(self) -> None:
         super().__init__()
         self.outcomes: deque[str] = deque(maxlen=1000)
+        self.names: set[str] = set()
 
     def _on_step(self) -> bool:
         self.outcomes.extend(i["outcome"] for i in self.locals["infos"] if "outcome" in i)
@@ -32,8 +32,9 @@ class OutcomeLogger(BaseCallback):
 
     def _on_rollout_end(self) -> None:
         counts = Counter(self.outcomes)
-        for name in ("success", "collision", "timeout", "tipped", "power_lost"):
-            self.logger.record(f"outcome/{name}", counts[name] / max(1, len(self.outcomes)))
+        self.names |= counts.keys()
+        for name in sorted(self.names):
+            self.logger.record(f"outcome/{name}", counts[name] / len(self.outcomes))
 
 
 def train(config_path: Path, name: str | None = None, resume: bool = False) -> Path:
@@ -57,8 +58,7 @@ def train(config_path: Path, name: str | None = None, resume: bool = False) -> P
         model = PPO.load(latest, env=normalized, device=config.device)
         print(f"resuming from {latest}")
     else:
-        checkpoints.mkdir(parents=True)
-        shutil.copy(config_path, run / "config.toml")
+        copy_inputs(config_path, run)
         modules = ("robots-gym", "training", "stable-baselines3", "torch")
         details = {"macs": world.macs, "versions": {m: version(m) for m in modules}}
         (run / "run.json").write_text(json.dumps(details, indent=2) + "\n")

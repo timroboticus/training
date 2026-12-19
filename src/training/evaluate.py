@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from robots_gym import RobotVectorEnv, WorldConfig
+from robots_gym import GoalTask, RobotVectorEnv, WorldConfig
 
 from training.config import RunConfig
 from training.envs import episode_seeds
@@ -40,15 +40,49 @@ def evaluate(driver: Driver, config: RunConfig, world: WorldConfig, episodes: in
         for name, mask in info["outcome"].items():
             ended[name] = ended.get(name, np.zeros(episodes, bool)) | (mask & done)
         running &= ~done
-    success = ended["success"]
+    to_goal = {}
+    if (success := ended.get("success")) is not None:
+        median = float(np.median(seconds[success])) if success.any() else None
+        to_goal = {"median_seconds_to_goal": median}
     return {
         "episodes": episodes,
         **{name: float(mask.mean()) for name, mask in ended.items()},
-        "median_seconds_to_goal": float(np.median(seconds[success])) if success.any() else None,
+        **to_goal,
         "peak_computer_c": float(hottest.max()),
         "throttled": float((slowest < 1.0).mean()),
         "max_latency_ms": float(1000 * latency.max()),
     }
+
+
+def no_baseline_reason(config: RunConfig, world: WorldConfig) -> str | None:
+    """Why the scripted driver can't drive this run's robot and task, if it can't."""
+    if not isinstance(config.make_task(), GoalTask):
+        return "it only knows GoalTask"
+    sensors = len(world.build().range_max_m)
+    if sensors != 3:
+        return f"it needs 3 range sensors (front, left, right), this robot has {sensors}"
+    return None
+
+
+def evaluate_run(
+    run: Path, episodes: int = 200, macs: float | None = None, ambient_c: float | None = None
+) -> dict[str, dict[str, Any]]:
+    """Prints the results, and saves them unless `macs` or `ambient_c` changes the conditions."""
+    config = RunConfig.load(run / "config.toml")
+    real_macs = json.loads((run / "run.json").read_text())["macs"]
+    world = replace(config.world_config(), macs=real_macs if macs is None else macs)
+    if ambient_c is not None:
+        world = replace(world, ambient_c=(ambient_c, ambient_c))
+    trained = TrainedPolicy(run, config.frame_stack)
+    results = {"trained": evaluate(trained, config, world, episodes)}
+    if reason := no_baseline_reason(config, world):
+        print(f"no scripted driver to compare with: {reason}")
+    else:
+        results["scripted"] = evaluate(ScriptedDriver(), config, world, episodes)
+    print(table(results))
+    if macs is None and ambient_c is None:
+        (run / "evaluation.json").write_text(json.dumps(results, indent=2) + "\n")
+    return results
 
 
 def table(results: dict[str, dict[str, Any]]) -> str:
@@ -78,21 +112,7 @@ def main() -> None:
     parser.add_argument("--macs", type=float, help="pretend the network is this big")
     parser.add_argument("--ambient", type=float, help="air temperature, °C")
     args = parser.parse_args()
-
-    config = RunConfig.load(args.run / "config.toml")
-    macs = args.macs or json.loads((args.run / "run.json").read_text())["macs"]
-    world = replace(config.world_config(), macs=macs)
-    if args.ambient is not None:
-        world = replace(world, ambient_c=(args.ambient, args.ambient))
-    results = {
-        "trained": evaluate(
-            TrainedPolicy(args.run, config.frame_stack), config, world, args.episodes
-        ),
-        "scripted": evaluate(ScriptedDriver(), config, world, args.episodes),
-    }
-    print(table(results))
-    if args.macs is None and args.ambient is None:
-        (args.run / "evaluation.json").write_text(json.dumps(results, indent=2) + "\n")
+    evaluate_run(args.run, args.episodes, args.macs, args.ambient)
 
 
 if __name__ == "__main__":

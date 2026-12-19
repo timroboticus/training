@@ -25,7 +25,7 @@ class TrainedPolicy:
 
 class ScriptedDriver:
     """Turn towards the goal and drive; turn away from what the range sensors see. The baseline a
-    trained policy has to beat."""
+    trained policy has to beat. Needs three range sensors in the robot file: front, left, right."""
 
     def __init__(self, avoid_below_m: float = 0.35) -> None:
         self.avoid_below_m = avoid_below_m
