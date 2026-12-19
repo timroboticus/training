@@ -13,7 +13,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import VecFrameStack
 
 from training.config import RunConfig
-from training.envs import Sb3VecEnv
+from training.envs import Sb3VecEnv, numbers
 
 RESTART_EVERY = 50
 
@@ -33,7 +33,7 @@ class FixedRestarts(Task):
         self.task.reset(signals, mask)
 
     def observe(self, signals: Signals) -> np.ndarray:
-        return self.task.observe(signals)
+        return numbers(self.task.observe(signals))
 
     def step(self, signals: Signals, actions: np.ndarray) -> StepResult:
         result = self.task.step(signals, actions)

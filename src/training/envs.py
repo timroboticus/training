@@ -14,6 +14,13 @@ from training.config import RunConfig
 from training.cost import count_macs
 
 
+def numbers(observations: Any) -> np.ndarray:
+    """Observations of a task that returns one row of numbers, the only kind trained here so far."""
+    if isinstance(observations, dict):
+        raise NotImplementedError("training on pictures is not supported yet")
+    return observations
+
+
 class Sb3VecEnv(VecEnv):
     """A `RobotVectorEnv` with the interface Stable-Baselines3 expects."""
 
@@ -24,7 +31,7 @@ class Sb3VecEnv(VecEnv):
 
     def reset(self) -> np.ndarray:
         seed, self._first_seed = self._first_seed, None
-        return self.env.reset(seed=seed)[0]
+        return numbers(self.env.reset(seed=seed)[0])
 
     def step_async(self, actions: np.ndarray) -> None:
         self._pending = actions
@@ -41,7 +48,7 @@ class Sb3VecEnv(VecEnv):
                     (name for name, mask in info["outcome"].items() if mask[i]), "other"
                 ),
             }
-        return observations, rewards, done, infos
+        return numbers(observations), rewards, done, infos
 
     def close(self) -> None:
         pass

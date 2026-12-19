@@ -10,7 +10,7 @@ import numpy as np
 from robots_gym import GoalTask, RobotVectorEnv, WorldConfig
 
 from training.config import RunConfig
-from training.envs import episode_seeds
+from training.envs import episode_seeds, numbers
 from training.policies import Driver, ScriptedDriver, TrainedPolicy
 
 
@@ -26,7 +26,7 @@ def evaluate(driver: Driver, config: RunConfig, world: WorldConfig, episodes: in
     ended: dict[str, np.ndarray] = {}
     first = True
     while running.any():
-        actions = driver(observations, info["signals"], first)
+        actions = driver(numbers(observations), info["signals"], first)
         first = False
         observations, _, terminated, truncated, info = env.step(actions)
         signals = info["signals"]

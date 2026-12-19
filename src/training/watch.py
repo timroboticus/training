@@ -4,12 +4,13 @@ import argparse
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from robots_gym import view
 
 from training.config import RunConfig
-from training.envs import episode_seeds
+from training.envs import episode_seeds, numbers
 from training.policies import TrainedPolicy
 
 
@@ -23,8 +24,8 @@ def main() -> None:
     macs = json.loads((args.run / "run.json").read_text())["macs"]
     policy = TrainedPolicy(args.run, config.frame_stack)
 
-    def decide(observations: np.ndarray, first: bool) -> np.ndarray:
-        return policy(observations, {}, first)
+    def decide(observations: Any, first: bool) -> np.ndarray:
+        return policy(numbers(observations), {}, first)
 
     world = replace(config.world_config(), macs=macs)
     view(decide, world, config.make_task(), episode_seeds(args.episodes))
