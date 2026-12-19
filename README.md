@@ -83,6 +83,8 @@ allow for it.
 
 A Ryzen 7 7800X3D simulates about 8000 steps/s with 128 environments of which 1 in 50 restarts per
 step, and `go-task bench` trains at about the same speed, with or without the GPU (RTX 4070 Ti).
+Training `configs/goal.toml` from scratch took 14 minutes; that policy reached the goal in 97.3% of the
+1000 arenas. The table above is for the published one, `rover-goal`.
 
 ## Run folders
 
