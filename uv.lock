@@ -2,13 +2,27 @@ version = 1
 revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
-    "(platform_machine != 'x86_64' or sys_platform != 'linux') and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
-    "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "(platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda')",
-    "sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "(platform_machine != 'x86_64' or sys_platform != 'linux') and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
+    "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version >= '3.14' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version < '3.13' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
 ]
 conflicts = [[
     { package = "training", extra = "cpu" },
@@ -89,8 +103,12 @@ name = "cuda-toolkit"
 version = "13.0.3.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/c7/a79086a62c98befcdb8349656c6f114e2db3b8b2422f6e25c97a7f2a9a3c/cuda_toolkit-13.0.3.0-py2.py3-none-any.whl", hash = "sha256:d693caaa261214ddd7dbb60d68e71cbed884e68c2be7509778f3051da0b91c3f", size = 2512, upload-time = "2026-04-14T00:50:08.173Z" },
@@ -142,8 +160,12 @@ name = "cuda-toolkit"
 version = "13.2.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/3d/62/854e4a141f5e87e5425513bad2a742a6260acfe06ef148001b5362148f31/cuda_toolkit-13.2.2-py2.py3-none-any.whl", hash = "sha256:d12edc1aad1356236a2ee10c0d794b1aff5d3e79bfeca54867c3bb8e5afd87b0", size = 2607, upload-time = "2026-07-16T10:13:01.07Z" },
@@ -178,6 +200,22 @@ nvtx = [
 ]
 
 [[package]]
+name = "etils"
+version = "1.15.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/64/c5/4d5bad0fe45b2b894d8fc8b61f3ea4b8e38abd0aed2386b20393ad12190f/etils-1.15.0.tar.gz", hash = "sha256:7a7e242b299813f454d3c2910b8428fd5758ef3c6df58af4808fd0a511f0a032", size = 111552, upload-time = "2026-11-02T17:42:14.359Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0f/67/95b34e8557551d01e35005dc3059f13d1380bb46867cd580beed8bf95171/etils-1.15.0-py3-none-any.whl", hash = "sha256:b9e7f3d7ab980c564245cd54e2b928e6abcb0521d6042ad3fdb13eea725309f0", size = 177402, upload-time = "2026-11-02T17:42:13.081Z" },
+]
+
+[package.optional-dependencies]
+epath = [
+    { name = "fsspec" },
+    { name = "typing-extensions" },
+    { name = "zipp" },
+]
+
+[[package]]
 name = "farama-notifications"
 version = "0.0.6"
 source = { registry = "https://pypi.org/simple" }
@@ -202,6 +240,30 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/77/cd/9be253869fc42e764de7f3dedd6969af7d44ff9c3375214a3442a6f3fc08/fsspec-2026.9.0.tar.gz", hash = "sha256:0f08147951c8cb31d844c3547d631053b127863b60be04cf06e121333ee0e2fe", size = 333545, upload-time = "2026-09-18T17:50:42.825Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl", hash = "sha256:8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f", size = 221738, upload-time = "2026-09-18T17:50:41.341Z" },
+]
+
+[[package]]
+name = "gitdb"
+version = "4.0.12"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "smmap" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/72/94/63b0fc47eb32792c7ba1fe1b694daec9a63620db1e313033d18140c2320a/gitdb-4.0.12.tar.gz", hash = "sha256:5ef71f855d191a3326fcfbc0d5da835f26b13fbcba60c32c21091c349ffdb571", size = 394684, upload-time = "2025-01-02T07:20:46.413Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a0/61/5c78b91c3143ed5c14207f463aecfc8f9dbb5092fb2869baf37c273b2705/gitdb-4.0.12-py3-none-any.whl", hash = "sha256:67073e15955400952c6565cc3e707c554a4eea2e428946f7a4c162fab9bd9bcf", size = 62794, upload-time = "2025-01-02T07:20:43.624Z" },
+]
+
+[[package]]
+name = "gitpython"
+version = "3.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gitdb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/ff/fee293f1ec3e1b64db6eb270e00964f29c086d769201474cedb8d1608930/gitpython-3.2.1.tar.gz", hash = "sha256:0f1229ec5c057bdabdeeda8bda4f17bda679ab33dbccc00f24e6a480553c8613", size = 241688, upload-time = "2026-10-14T12:20:20.589Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6b/50/2a923c4dc02522ff9567f07c67ed1deca6d5fa9474f4708168b8088dfa37/gitpython-3.2.1-py3-none-any.whl", hash = "sha256:d66b0832aa8755c1a84892937282df0befb16c97e5a64aeebd68be9c5e323f53", size = 231548, upload-time = "2026-10-14T12:20:18.844Z" },
 ]
 
 [[package]]
@@ -414,12 +476,104 @@ wheels = [
 ]
 
 [[package]]
+name = "ml-dtypes"
+version = "0.7.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bc/2d/4ce5532f433dfae6dc96ed4abd7a0e18106a63666bce8eb878d9ffdc0610/ml_dtypes-0.7.0.tar.gz", hash = "sha256:67fd890fb09d1e068cfe1b4dc8e204430ae7632102b4a4f854b093b6f02b3950", size = 4353024, upload-time = "2026-11-16T16:21:26.657Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6c/e4/5c1579cfac55dab603df1870be84fc270df32c1e81b96314976bf5814b26/ml_dtypes-0.7.0-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:3cfe29fc79a00f4555c5319a32c549c10ec075ec888974ab4c0a59598e1f0f48", size = 738779, upload-time = "2026-11-16T16:20:39.543Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/7c/39dd1b5b4458ea1c6d52f5161d92e78e723c05a33c172359dd420ca388be/ml_dtypes-0.7.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:7366e3ac8630e2bb35e67945391889225e2221c581c0831ec01a8cf50de3461a", size = 436741, upload-time = "2026-11-16T16:20:41.443Z" },
+    { url = "https://files.pythonhosted.org/packages/98/cc/d6949ae90ff708e8b9f1889f4e6bdb74c31b2603fa29936a97b52dd784fa/ml_dtypes-0.7.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:3c4e47f553a04d33886160a9600e2313e5bee8c1c3da997baa23c8fecbfab189", size = 463670, upload-time = "2026-11-16T16:20:42.875Z" },
+    { url = "https://files.pythonhosted.org/packages/60/21/3ca0cb91c528d6250d356e62645d868dc3276cb701cc194a2ae40ca99a83/ml_dtypes-0.7.0-cp312-cp312-win_amd64.whl", hash = "sha256:0b1d09c91aaa6f38052521d5377cecb1523f50d4aee7783183a955a6544b8ad6", size = 463335, upload-time = "2026-11-16T16:20:44.317Z" },
+    { url = "https://files.pythonhosted.org/packages/61/e0/6d97837f234b658a4f553b59b95e24799a4bd8e544e536435d8e85e0f005/ml_dtypes-0.7.0-cp312-cp312-win_arm64.whl", hash = "sha256:b29d506d51d994efce5e1f214a6cab77d96b796c5ab59a63f23d9a8c5b20e4dd", size = 587991, upload-time = "2026-11-16T16:20:45.95Z" },
+    { url = "https://files.pythonhosted.org/packages/38/64/e435533e50e407cd7f8cb9570f824c3e0e40463715cc6f4bfccf81632107/ml_dtypes-0.7.0-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:1c442cebb388bbe3bcebda9e3864bdbb719a2611742fdd72687b424b5b3a4080", size = 738753, upload-time = "2026-11-16T16:20:47.393Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/5d/4a429dad9a622aea8135c2bd38b4e8222119b4168292dd030b6df579f0c3/ml_dtypes-0.7.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:9e0f30247d011782286f9f5b8b0a3fad3f4f945d2a92cb9964c68d566ed17878", size = 436745, upload-time = "2026-11-16T16:20:49.01Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/9c/7e9eea3d4ef6739b34f3038b910ea42c8655e4eea372d15d7a5601fc1bc6/ml_dtypes-0.7.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5fb56999e1a03f47af5583af4089e00d04b68f87d4fadd659a5927ecd7687c3d", size = 463634, upload-time = "2026-11-16T16:20:50.49Z" },
+    { url = "https://files.pythonhosted.org/packages/05/57/f26eb770c89dd56fe29d6f4458c1c8e496afde034fe74fda403183f11dbc/ml_dtypes-0.7.0-cp313-cp313-win_amd64.whl", hash = "sha256:8251e1bd8f68ebf9be6b0cad5ff6acee0e1768f2f45d55addda1a727e81503bf", size = 463435, upload-time = "2026-11-16T16:20:52.025Z" },
+    { url = "https://files.pythonhosted.org/packages/36/38/3a390b0a6ef3155fa1ebb8de3aa4d547ccb90d00bb9ecd57af011142df85/ml_dtypes-0.7.0-cp313-cp313-win_arm64.whl", hash = "sha256:4fbce28a66691c56bb48620349df20a157b2c1bc949a6a1ce60a395a2b23293c", size = 587907, upload-time = "2026-11-16T16:20:53.764Z" },
+    { url = "https://files.pythonhosted.org/packages/98/71/51867a1a1bcdcbf15cbe905107c0bcff99844d38fba3e92a3fa19ea45e4d/ml_dtypes-0.7.0-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:364d3b29ef3d06cd7f6bdfd7bd235f8dba104d7aa0de77df31b804d47b7b904f", size = 739397, upload-time = "2026-11-16T16:20:55.174Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/9d/159b18f3e34d778dca919cbd029c569ed25db7909cb4eb94459a9192070a/ml_dtypes-0.7.0-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8be8a421dca82572fd554a026d42f8e7aec6c5c9ddae4bbc118cf04051d13445", size = 436711, upload-time = "2026-11-16T16:20:56.871Z" },
+    { url = "https://files.pythonhosted.org/packages/25/d0/6e0cd52b806a81933e5628834c105147a59f8836e89fe45a29f34d88dca3/ml_dtypes-0.7.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:d0e87fdd2d380fa32f45e117687070b0e312b9f9a431bb0555edcd3a7821cb1d", size = 465164, upload-time = "2026-11-16T16:20:58.28Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/39/9f9ba9765f64465d496370624e3027a6b20bf7cc43989c7007db9c58890b/ml_dtypes-0.7.0-cp314-cp314-win_amd64.whl", hash = "sha256:306a494aee4ec6e1fc88cd9d5ce8b84973edb0f05b884fcf3883cf3d79700ba5", size = 477502, upload-time = "2026-11-16T16:20:59.801Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/b5/4090a863b3ca541533a73183b1d561786ac2d793aa15b75c87996d3abfad/ml_dtypes-0.7.0-cp314-cp314-win_arm64.whl", hash = "sha256:f5472be87d269572fe6afe2daa46870ed86d1129270c52734fe8485b91b697b2", size = 603587, upload-time = "2026-11-16T16:21:01.542Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/80/881830499809b4b98e79a825569511bfda092b52b1ad9a4738ac827c1b4a/ml_dtypes-0.7.0-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:dc7ac1da0f25d6deef1b37d5653e0b7df63e5396738d7da967a4f80a202fd51f", size = 759115, upload-time = "2026-11-16T16:21:02.97Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/3d/f2d7d4eace6493d10c4b302abd2e4552f3a378822cb315394857a75acefc/ml_dtypes-0.7.0-cp314-cp314t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:58828e7a44fdafb8380f98427fdccd418c12af2d875e00647439c832a1be5e14", size = 453112, upload-time = "2026-11-16T16:21:04.744Z" },
+    { url = "https://files.pythonhosted.org/packages/89/78/c358bd8756d1a758f54aa8571776e5aef0eeee4b75a08c0883049890e883/ml_dtypes-0.7.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a34d838528a531724cfcb1ebd201c308176694e5dfa4fcebcfa2590fb96e7e12", size = 472215, upload-time = "2026-11-16T16:21:06.158Z" },
+    { url = "https://files.pythonhosted.org/packages/ea/18/f614916d281090a598b0fa22004588b0e0bde3acf86675285280d69ef1a3/ml_dtypes-0.7.0-cp314-cp314t-win_amd64.whl", hash = "sha256:3a71fe4a4c323e89058ba828f41d3995203c27c09fed64776173de05e4ad28d1", size = 491626, upload-time = "2026-11-16T16:21:07.678Z" },
+    { url = "https://files.pythonhosted.org/packages/39/0b/c47ba04c7113d3b9d13c56041021cbcbed07650ed7718c878843df2fc20e/ml_dtypes-0.7.0-cp314-cp314t-win_arm64.whl", hash = "sha256:69aeab7864e8a2beae8b4765945d44e826f82f8003a96a7c1cf3365b6abbaf2b", size = 608634, upload-time = "2026-11-16T16:21:09.058Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/2e/73636b53e1e50e530f63fdad2e48928e9fcb40d092f688b3ce2e305c5df2/ml_dtypes-0.7.0-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:6cc2f03294ca7fc24f231d6341e1f0afe53067cefa739b8c6d10614eb509c67b", size = 739386, upload-time = "2026-11-16T16:21:10.997Z" },
+    { url = "https://files.pythonhosted.org/packages/36/c2/beb5c38452ea902096410fbe6456512ab31a0116c009f342eee376745981/ml_dtypes-0.7.0-cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:92d06de5c9ffedb5e4c0809e9a3dec02f5457a9be864a89792f071b07d890a10", size = 436710, upload-time = "2026-11-16T16:21:12.684Z" },
+    { url = "https://files.pythonhosted.org/packages/32/05/6d315f784aa5c0a8b54974dbfd5a9b2c995b1ff14aee48a4cfb9d246bdf7/ml_dtypes-0.7.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b24d45184f7508a160d69edf78dd2ed20c9b53f9f1064f52d96f3b800ed98371", size = 465156, upload-time = "2026-11-16T16:21:14.215Z" },
+    { url = "https://files.pythonhosted.org/packages/39/78/bc623555aa81a017167f38449faeb57e945e36d9a8de5b5c36b16c695b1b/ml_dtypes-0.7.0-cp315-cp315-win_amd64.whl", hash = "sha256:9a8befe9c3610745515af48696044366b0e15accfcad12350c457fba5443ed21", size = 477450, upload-time = "2026-11-16T16:21:15.853Z" },
+    { url = "https://files.pythonhosted.org/packages/01/36/66e6ced6f35986a504ab838b6c55d71f1b673a533a4993d64a7d80bcd120/ml_dtypes-0.7.0-cp315-cp315-win_arm64.whl", hash = "sha256:e621dfbc9bc7d75ded2782f58ff22f72eb9deb907e9f0fa09147eb3e6f4ae6aa", size = 603759, upload-time = "2026-11-16T16:21:17.283Z" },
+    { url = "https://files.pythonhosted.org/packages/14/82/a848814ddb7c56eb1c6ca3258526a4c878fc68040416c176dc41dca6c55c/ml_dtypes-0.7.0-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:6b1b2c9d2acef9d47f157d47c9bbbe12df5814dd7642cd649ad08b4b6c29bb62", size = 758617, upload-time = "2026-11-16T16:21:18.908Z" },
+    { url = "https://files.pythonhosted.org/packages/14/12/4ec20304ffe541f4e258ddd2b77349a6ee59fb79b66f231684ebbf2d2e9d/ml_dtypes-0.7.0-cp315-cp315t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:313629f5d5d34f419e9b789aa8c8afb4710126449cb12959be2a2f1980a7598a", size = 452397, upload-time = "2026-11-16T16:21:20.619Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/1d/082e098dd715e453fb4e9dcebaae581f9619f6b56f4cae0957335db50444/ml_dtypes-0.7.0-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0d0e6250683fe6fd30cdd161102c1c5eb8a04715667fba4e42a4690cbc104620", size = 472148, upload-time = "2026-11-16T16:21:22.031Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/81/5c8b4591b503f68122d08c82fffa58a75de14a4c9a3c61ab0d89830a3728/ml_dtypes-0.7.0-cp315-cp315t-win_amd64.whl", hash = "sha256:0f22e5b28370e2e9c5ce88b66a8ebab28009abbe6fdb8a089a7078c657eb2da9", size = 490371, upload-time = "2026-11-16T16:21:23.791Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/7d/0096f45dbfc6cebfd899bfa166aee40b89c8df121a76346a9ee9816704f2/ml_dtypes-0.7.0-cp315-cp315t-win_arm64.whl", hash = "sha256:118495dabbee38719343ce7bcaa7e33f503378c4694311791389375c1854aec8", size = 608942, upload-time = "2026-11-16T16:21:25.217Z" },
+]
+
+[[package]]
 name = "mpmath"
 version = "1.3.0"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e0/47/dd32fa426cc72114383ac549964eecb20ecfd886d1e5ccf5340b55b02f57/mpmath-1.3.0.tar.gz", hash = "sha256:7a28eb2a9774d00c7bc92411c19a89209d5da7c4c9a9e227be8330a23a25b91f", size = 508106, upload-time = "2023-03-07T16:47:11.061Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl", hash = "sha256:a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c", size = 536198, upload-time = "2023-03-07T16:47:09.197Z" },
+]
+
+[[package]]
+name = "mujoco-core"
+version = "4.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/56/97/fba58399446836e53b2a1754cbdfa2aaa7c8754919660ee14106c89c2ff7/mujoco_core-4.2.0.tar.gz", hash = "sha256:63febf2fc1b49be9e664509b6131cf455bc92fe8070fb18bca9c36389409b343", size = 1974458, upload-time = "2026-12-16T20:12:14.745Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/74/27/5e09058d58ac6f796b75d8d145f6f5d5630155ba645421674f38f1df9d3a/mujoco_core-4.2.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:cf0caa39b96aba0fc6b4a0264aecc93153b74f870c915fdafcdc8b81e0b3f914", size = 7772821, upload-time = "2026-12-16T20:11:17.031Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/fd/445c5720311e9841bf49bfb099250f0e9f23cfbc408356eebf34f56d84bf/mujoco_core-4.2.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:563778aa4bf08a3aa6cb544371dc3e8b7c14d1fd2df338fd30198b1ff3308fa6", size = 9274728, upload-time = "2026-12-16T20:11:18.884Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/43/fb3ad13aff92a8915534c9e364eb9847a89a172ea64e8ac243aa03932f09/mujoco_core-4.2.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:01a061366563c2222101f8a8cb72d8b6d121fcf050119eec2358b695f8cd1841", size = 10012725, upload-time = "2026-12-16T20:11:21.507Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/12/4af5cd5ce6cf14218d096616ededde08f309a3082d3324c172cfbe964da8/mujoco_core-4.2.0-cp312-cp312-win_amd64.whl", hash = "sha256:f2515d6eec4bc4bb3c33837abc3224d3cbdb8cdeea92118a66ef706e865592ba", size = 8541608, upload-time = "2026-12-16T20:11:24.276Z" },
+    { url = "https://files.pythonhosted.org/packages/78/f0/5d6b32a4e8f7a2fe143c7f45d261946aab867ef0156033b124b5ed6d9766/mujoco_core-4.2.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:fe4f318f222affbad8f8914fda16b7bd0b30d62fe7194c48bb19095960e05680", size = 7772690, upload-time = "2026-12-16T20:11:26.306Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/27/cff40e0a7d4789269590ea369170cba0ff46381a995b4a52f0e1625aa9fb/mujoco_core-4.2.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:0ad4c7e4db798830afd634d08350ab4c7dd91c1cd9b6ed4107c34ef973cf0033", size = 9274668, upload-time = "2026-12-16T20:11:28.442Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/3c/1c9d42863aadc6fe2781dacb8cf9fec35b6859ba44a88998b2a748f1fb54/mujoco_core-4.2.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:684dd0f317f352575c05653854507f26551efafcda6c96897ad8fe4b96ce720a", size = 10012945, upload-time = "2026-12-16T20:11:31.481Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/97/9aef02144f321960e35bb687afc33dfb1451c331b3be8c03399aab8858c3/mujoco_core-4.2.0-cp313-cp313-win_amd64.whl", hash = "sha256:7bc721557e1a8aa8269462d25a4e263eaf3831a0e87ee551436ceddab1ee4048", size = 8541228, upload-time = "2026-12-16T20:11:33.686Z" },
+    { url = "https://files.pythonhosted.org/packages/84/00/fb1e523ebe722ef9422e2e2cdc20c1256648b4e68dda9ca8a2c3a8710e85/mujoco_core-4.2.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:19ee5701dcbb38893329c229070e6067a3fd13e278898f22b81a1cf6d57f0a25", size = 7790659, upload-time = "2026-12-16T20:11:36.035Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/52/f7cafaaa083e988ab4e9c27c4da230fb10195e2658e3ebe54f87f8f7cbd0/mujoco_core-4.2.0-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:dbda237528ca6f6ab0aa62db846061faa2d71f0b98a31ab803f21a724fd12df2", size = 9282696, upload-time = "2026-12-16T20:11:37.963Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/33/3e57fafa3930990cddf0fc50f2b03f429a852c05bed17c0dc381c6c31ed2/mujoco_core-4.2.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:41323e84f384ada5f2fa753d0ce507611676671d12456a17b1a53e043f90c2f4", size = 10016918, upload-time = "2026-12-16T20:11:40.274Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/17/d8df408407df282374c6e5a874430603ef717f8b2be47fe8e8ef31ccdc40/mujoco_core-4.2.0-cp314-cp314-win_amd64.whl", hash = "sha256:5bb32d1b4b7f26b88598faae370fd557f23f909556e578d0735aabe9e05257ed", size = 9034411, upload-time = "2026-12-16T20:11:42.49Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/21/8cec6ee1f8e9412ce61b232228bc242af8366ec1ddfffb06f2f072407dab/mujoco_core-4.2.0-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:ee162fa9bac5ee860de9c77ef9fb887b349d47a878bc6fe7906e6689a42b86e1", size = 7887460, upload-time = "2026-12-16T20:11:45.111Z" },
+    { url = "https://files.pythonhosted.org/packages/43/b4/0fc15d15b11ac0ad7e69a786dc4bd57c7e76aebb37d726269b3cd4721f4a/mujoco_core-4.2.0-cp314-cp314t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8a871e1361c77f1864e810969f02b75c32eff64c8949ceeaff78777442a3f60f", size = 9488237, upload-time = "2026-12-16T20:11:47.284Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/b8/a3cbf7a09a4c870eaddd37fd7422f2b2157100238c293f2bab04260dde46/mujoco_core-4.2.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:772357482cf95d54ece2723c8819701da59a1e45967a88b7bd3634b63e2252d6", size = 10141836, upload-time = "2026-12-16T20:11:49.727Z" },
+    { url = "https://files.pythonhosted.org/packages/14/38/400049cf068a85e64607c10a21a72ba3173811dcdc7dba656923a72d0062/mujoco_core-4.2.0-cp314-cp314t-win_amd64.whl", hash = "sha256:69075c33524255e7ac55bbd20aad0de99e1cc4c6e6f76af6e1427afd1dabf790", size = 9210292, upload-time = "2026-12-16T20:11:52.535Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/3a/b6075f229273bb802c950de01d36d07424fc356b9fbd1f60e2a3b623a9f0/mujoco_core-4.2.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:ae87b5a291c3e78c0b7dd18f977a0a7afecf93e4ba9dda764b508c3fdb4ef4e9", size = 7790725, upload-time = "2026-12-16T20:11:54.937Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/44/992ec77cf681ecd15f238e20c444169a6c783c8d1d39a8324f399352fdaa/mujoco_core-4.2.0-cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:bfe0b3885ede76c75a7ef1d1152778ad396c2206f59d94a125a6b9ef80224f43", size = 9282721, upload-time = "2026-12-16T20:11:58.077Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/1a/b3bda98bdc9824479e0747d3abe00f5209047daa187eb8f0fc97ef0b7986/mujoco_core-4.2.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:bf707b83922f7ea07bd31fe40d014df9842a62a4f331c16263d7a93b287aa973", size = 10016909, upload-time = "2026-12-16T20:12:00.709Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/cd/7bea176c61e9ada6265058c1a7e38fe5fc8a8832b43b3c6d406f2e8ad85f/mujoco_core-4.2.0-cp315-cp315-win_amd64.whl", hash = "sha256:928c473aa37e4398c8d593dc110ab4c59ef05665a337bf25e2bfa02379cd8980", size = 9034402, upload-time = "2026-12-16T20:12:03.296Z" },
+    { url = "https://files.pythonhosted.org/packages/93/d0/662c901d31514dacbada42d121ded33fb2ed13093cc3d8c5fbb1a288f2ba/mujoco_core-4.2.0-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:5caf24626fa0fe6bc739880057669d9af08a5bda64aa2cf08ba31bc0ab5f622c", size = 7886848, upload-time = "2026-12-16T20:12:05.695Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/91/fa9d33e0004f25055a6ac1e77476a54d373594f162fe2dae7669ac0b15bd/mujoco_core-4.2.0-cp315-cp315t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:aa0d5cd94a575d256da741b29a43bccb20193f43fe72362fd8b4c43c01e9972a", size = 9487594, upload-time = "2026-12-16T20:12:07.615Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/c1/8e4fe5c48a90b78bc02dd732c086bfef88e1f4eb5a501915076b32538d6b/mujoco_core-4.2.0-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:3547bb8146a14eb2ec55af64e316fc3cd7c466800f8bfd5861ce345a16555445", size = 10141225, upload-time = "2026-12-16T20:12:09.916Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/86/354ef1bc6424b974b106c3fe124b6e7a63c2ddfda39cc50ab7b460373d18/mujoco_core-4.2.0-cp315-cp315t-win_amd64.whl", hash = "sha256:d0e3830a0096571f92d67daa5eec7778ac834cf02f7c6d9c4b891f460b0cd8d8", size = 9209637, upload-time = "2026-12-16T20:12:12.35Z" },
+]
+
+[[package]]
+name = "mujoco-warp"
+version = "4.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "absl-py" },
+    { name = "etils", extra = ["epath"] },
+    { name = "mujoco-core" },
+    { name = "numpy" },
+    { name = "warp-lang" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/cc/60/27b833cf36c2c179cc9a7c0ece7d36d5401a525da4c523322122bc4f46c5/mujoco_warp-4.2.0.tar.gz", hash = "sha256:03e6dee20f82992f70bad4dc08e9255c28bbd941330075207f56be4f6ba3aa08", size = 3043106, upload-time = "2026-12-16T20:10:09.196Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/99/8e/afd06d77ba088e3a3af57893d0dc7ce96ae2a46fd0e10cfce64bb96b4f3f/mujoco_warp-4.2.0-py3-none-any.whl", hash = "sha256:ec1b8474f070e9f80f89d8ac430bcab2e008bb5c2238b2631a2be7d5e5fb9810", size = 3138051, upload-time = "2026-12-16T20:10:07.646Z" },
 ]
 
 [[package]]
@@ -518,8 +672,12 @@ name = "nvidia-cublas"
 version = "13.1.1.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-cuda-nvrtc", version = "13.0.88", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-8-training-cuda'" },
@@ -535,8 +693,12 @@ name = "nvidia-cublas"
 version = "13.4.3.11"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-cuda-nvrtc", version = "13.2.86", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -562,8 +724,12 @@ name = "nvidia-cuda-cupti"
 version = "13.0.85"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2a/2a/80353b103fc20ce05ef51e928daed4b6015db4aaa9162ed0997090fe2250/nvidia_cuda_cupti-13.0.85-py3-none-manylinux_2_25_aarch64.whl", hash = "sha256:796bd679890ee55fb14a94629b698b6db54bcfd833d391d5e94017dd9d7d3151", size = 10310827, upload-time = "2025-09-04T08:26:42.012Z" },
@@ -576,8 +742,12 @@ name = "nvidia-cuda-cupti"
 version = "13.2.86"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e1/ab/52414925ea803a5f86b994ae97d951e5943ed27a6f1da4a5c4ac09e308af/nvidia_cuda_cupti-13.2.86-py3-none-manylinux_2_25_aarch64.whl", hash = "sha256:d9a5c133f73fcb9013f3ada0da6fb54d4117618d81f3f5a0419417ea6ee829d4", size = 11760263, upload-time = "2026-07-16T09:35:34.643Z" },
@@ -590,8 +760,12 @@ name = "nvidia-cuda-nvrtc"
 version = "13.0.88"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c3/68/483a78f5e8f31b08fb1bb671559968c0ca3a065ac7acabfc7cee55214fd6/nvidia_cuda_nvrtc-13.0.88-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", hash = "sha256:ad9b6d2ead2435f11cbb6868809d2adeeee302e9bb94bcf0539c7a40d80e8575", size = 90215200, upload-time = "2025-09-04T08:28:44.204Z" },
@@ -604,8 +778,12 @@ name = "nvidia-cuda-nvrtc"
 version = "13.2.86"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1e/39/c58835ec8392a91b8d7bad83760eafc3085f64788b722ec2b44a27b3ca3e/nvidia_cuda_nvrtc-13.2.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", hash = "sha256:8111c5130e967b78222ea2124145f8efe9ce201b752b2579a2513100a53be1c5", size = 47018468, upload-time = "2026-07-16T09:40:35.085Z" },
@@ -618,8 +796,12 @@ name = "nvidia-cuda-runtime"
 version = "13.0.96"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/87/4f/17d7b9b8e285199c58ce28e31b5c5bbaa4d8271af06a89b6405258245de2/nvidia_cuda_runtime-13.0.96-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:ef9bcbe90493a2b9d810e43d249adb3d02e98dd30200d86607d8d02687c43f55", size = 2261060, upload-time = "2025-10-09T08:55:15.78Z" },
@@ -632,8 +814,12 @@ name = "nvidia-cuda-runtime"
 version = "13.2.86"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/89/d4/fa981071e3d9f29158ca16c69ee617831cd6df4dd47024149c16eec717f8/nvidia_cuda_runtime-13.2.86-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:37844957894bfdecf90243568d21a2cb251b66106915b71459a23c8e6ef2da69", size = 2341433, upload-time = "2026-07-16T09:33:00.116Z" },
@@ -646,8 +832,12 @@ name = "nvidia-cudnn-cu13"
 version = "9.24.0.43"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-cublas", version = "13.1.1.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-8-training-cuda'" },
@@ -663,8 +853,12 @@ name = "nvidia-cudnn-cu13"
 version = "9.28.1.4"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-cublas", version = "13.4.3.11", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -681,8 +875,12 @@ name = "nvidia-cufft"
 version = "12.0.0.61"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-nvjitlink", marker = "extra == 'extra-8-training-cuda'" },
@@ -698,8 +896,12 @@ name = "nvidia-cufft"
 version = "12.2.0.57"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-nvjitlink", marker = "(extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -715,8 +917,12 @@ name = "nvidia-cufile"
 version = "1.15.1.6"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/3f/70/4f193de89a48b71714e74602ee14d04e4019ad36a5a9f20c425776e72cd6/nvidia_cufile-1.15.1.6-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:08a3ecefae5a01c7f5117351c64f17c7c62efa5fffdbe24fc7d298da19cd0b44", size = 1223672, upload-time = "2025-09-04T08:32:22.779Z" },
@@ -728,8 +934,12 @@ name = "nvidia-cufile"
 version = "1.17.1.22"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fe/fd/4b4157512a131a51e1514d40d0199b1c5b7b10c6856db274ff22e5fe15be/nvidia_cufile-1.17.1.22-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:bec33d7f1f12691dce330275246587569c2ed90b1ce43b0f94b3e1ce9268744b", size = 1226736, upload-time = "2026-04-13T09:52:40.142Z" },
@@ -751,8 +961,12 @@ name = "nvidia-cusolver"
 version = "12.0.4.66"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-cublas", version = "13.1.1.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-8-training-cuda'" },
@@ -770,8 +984,12 @@ name = "nvidia-cusolver"
 version = "12.2.0.11"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-cublas", version = "13.4.3.11", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -789,8 +1007,12 @@ name = "nvidia-cusparse"
 version = "12.6.3.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-nvjitlink", marker = "extra == 'extra-8-training-cuda'" },
@@ -806,8 +1028,12 @@ name = "nvidia-cusparse"
 version = "12.7.10.12"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-nvjitlink", marker = "(extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -823,8 +1049,12 @@ name = "nvidia-cusparselt-cu13"
 version = "0.8.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/46/e1/cdc1797eadf82d3a9a575a19b33fdc871a97edbec42c00b5b5e914f4aff4/nvidia_cusparselt_cu13-0.8.1-py3-none-manylinux2014_aarch64.whl", hash = "sha256:4dca476c50bf4780d46cd0bfbd82e2bc10a08e4fef7950917ce8d7578d22a23f", size = 221051344, upload-time = "2025-09-05T18:49:51.289Z" },
@@ -837,8 +1067,12 @@ name = "nvidia-cusparselt-cu13"
 version = "0.8.1.post1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/06/e8/ac5f838daf0c563a1ee988a76f0184cf91c87f89fe41de4de297379e8e16/nvidia_cusparselt_cu13-0.8.1.post1-py3-none-manylinux2014_aarch64.whl", hash = "sha256:a09083b10c1290385107431c834d623580ff53df7dd5acd9b25f724e67fba8bf", size = 221051407, upload-time = "2026-10-21T18:26:07.391Z" },
@@ -851,8 +1085,12 @@ name = "nvidia-nccl-cu13"
 version = "2.30.7"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/21/a73174c6157101bdf1ffc22b517f76ff0082613989dd9bc8f43e8034caac/nvidia_nccl_cu13-2.30.7-py3-none-manylinux_2_18_aarch64.whl", hash = "sha256:ca786ffa5a647c75d4d1f5cc72a6c4f537947e2ba8823d7c8aaf768e7a7b9f77", size = 215983881, upload-time = "2026-06-09T03:23:15.633Z" },
@@ -864,8 +1102,12 @@ name = "nvidia-nccl-cu13"
 version = "2.32.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/58/0a/c29c302036a06d27dd732588f3fd8ee89b1f7b0087e38c668ae7be8ff7b2/nvidia_nccl_cu13-2.32.3-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:a5bee92b2f4af218c109f8d221c3c9adcc752b94ae0ffcb0ed5abf9341a7724c", size = 305107282, upload-time = "2026-09-22T08:30:28.048Z" },
@@ -888,8 +1130,12 @@ name = "nvidia-nvshmem-cu13"
 version = "3.4.5"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/dc/0f/05cc9c720236dcd2db9c1ab97fff629e96821be2e63103569da0c9b72f19/nvidia_nvshmem_cu13-3.4.5-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:6dc2a197f38e5d0376ad52cd1a2a3617d3cdc150fd5966f4aee9bcebb1d68fe9", size = 60215947, upload-time = "2025-09-06T00:32:20.022Z" },
@@ -901,8 +1147,12 @@ name = "nvidia-nvshmem-cu13"
 version = "3.8.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "nvidia-cuda-cccl", marker = "(extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -917,8 +1167,12 @@ name = "nvidia-nvtx"
 version = "13.0.85"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c2/f3/d86c845465a2723ad7e1e5c36dcd75ddb82898b3f53be47ebd429fb2fa5d/nvidia_nvtx-13.0.85-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:4936d1d6780fbe68db454f5e72a42ff64d1fd6397df9f363ae786930fd5c1cd4", size = 148047, upload-time = "2025-09-04T08:29:01.761Z" },
@@ -931,13 +1185,81 @@ name = "nvidia-nvtx"
 version = "13.2.86"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/49/ee/16bde09927e7ffacd50b117cd7d1dc764d145f03249fc41fdf6dfba3301f/nvidia_nvtx-13.2.86-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:968ce72baee2a01791c7d3254000eac81f24677b0b91c62d21b449a1f309c245", size = 153463, upload-time = "2026-07-16T09:41:23.242Z" },
     { url = "https://files.pythonhosted.org/packages/52/5f/74e2d29240de30a971d59ca20f4a3c4f2720cd49752809eeb4177d385c2c/nvidia_nvtx-13.2.86-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:1c6ae1be92fba569dd271f7b9b3056f99f5642726dc6c53d1b93ae4110c398fb", size = 154292, upload-time = "2026-07-16T09:40:53.791Z" },
     { url = "https://files.pythonhosted.org/packages/df/b3/00239b7a93d2f44dabce1c2b5579d275e83678d6699727ec43de427523ac/nvidia_nvtx-13.2.86-py3-none-win_amd64.whl", hash = "sha256:7f3f430a87bb1e2db3371832d21a5c1efcf77bef7cacfd772fd71649e121cd58", size = 142533, upload-time = "2026-07-16T10:03:02.777Z" },
+]
+
+[[package]]
+name = "onnx"
+version = "1.24.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "ml-dtypes" },
+    { name = "numpy" },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/64/e6/8851f9d5a8b74dc2e42f8a612bbc4df757df1aad993788b53324eaa0abd1/onnx-1.24.0.tar.gz", hash = "sha256:71c1e22aaca5228f64475bdc6b0ae95b71156967fcc0a0792df23ec186d46350", size = 1516659, upload-time = "2026-12-18T10:54:01.562Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/79/14/3c908fc0cb8fbf564f2d56c8b84fa6ed8c9997864b803cf4a375aaa39bbd/onnx-1.24.0-cp312-abi3-macosx_13_0_universal2.whl", hash = "sha256:04871a81801cc3e0909f0c7087addca03cc12fe2e53ec83428ac8d902c52fe64", size = 5083316, upload-time = "2026-12-18T10:53:29.346Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/0d/b373b9bb0451ee8bb3c10e9a2c12632b8927df9a71cc4840c9b02eeebc7d/onnx-1.24.0-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:94d8b4b1b7d39d72133902ce9900b1b38434af8f07e6b86cb743bdd496783f58", size = 3924626, upload-time = "2026-12-18T10:53:31.707Z" },
+    { url = "https://files.pythonhosted.org/packages/17/56/cf9846763395fcc7b0012b422321c94e74f8ee28c7be606bb8c80887004b/onnx-1.24.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:da67a0d13099bcaf833890bc173e1a5b69687259188e8f56f7e497e2a2156c78", size = 4168355, upload-time = "2026-12-18T10:53:33.802Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/a3/56dece75a1600ba75d89649a0b58f9aec0641f63042b0b790465c1d470af/onnx-1.24.0-cp312-abi3-pyemscripten_2026_0_wasm32.whl", hash = "sha256:5dc20177b8424cbba1faf92710c3f7a736e2818563697b438253d6628c6090f0", size = 2617457, upload-time = "2026-12-18T10:53:35.604Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/5e/4af0869072284df7eaa8ea590fa7a983de277c21ebaa0231a81319657fed/onnx-1.24.0-cp312-abi3-win32.whl", hash = "sha256:cdffb1a76df1b43a7c284ecf3ae2e3dea7d1b12171d9048e5bffac538b3bd0f0", size = 2998619, upload-time = "2026-12-18T10:53:37.301Z" },
+    { url = "https://files.pythonhosted.org/packages/42/77/2f0039edf0a058ae0c7fc4fdb6e1702c816e513fdab689750584c66bbedd/onnx-1.24.0-cp312-abi3-win_amd64.whl", hash = "sha256:98c0b35d11f6d458467e133c577e8787333035b21ca43f3d8d39324e57ea4802", size = 3145398, upload-time = "2026-12-18T10:53:39.249Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/f5/045cbef05ab80f82699ab83d0804f395aaea7b0e84e23f5574d633a6b16f/onnx-1.24.0-cp312-abi3-win_arm64.whl", hash = "sha256:5e11e5abe6c975b8abd91a89a7a20b7e48041ca84856bf16f7adf81d4ab8f1d5", size = 3303012, upload-time = "2026-12-18T10:53:41.643Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/a0/e4e79ef86a1644bf85a9d3c3905ba5ce00490a4790e73b500614c387cff3/onnx-1.24.0-cp314-cp314t-macosx_13_0_universal2.whl", hash = "sha256:a2a978c81fd9fafc996482d609827f7139deaa0afe2fa55f2ba48689339ee098", size = 5088873, upload-time = "2026-12-18T10:53:43.483Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/0b/e28724fe7cd6d4f3b3bc92b95802f5b54313ee85821be3aadfbd9d54246b/onnx-1.24.0-cp314-cp314t-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:84dd6082375dee8eade20cc86a5086f079136b25ce4dc3ffd544c5416749b2ad", size = 3928789, upload-time = "2026-12-18T10:53:45.268Z" },
+    { url = "https://files.pythonhosted.org/packages/75/b8/f6a31af232f76ba930f89c1014ef7d90d70c777862d04409898b8964b33c/onnx-1.24.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:74eae5d1306df68c1f888c4c32933b2d48467f37b15d16dde966be2c0a142ab0", size = 4173035, upload-time = "2026-12-18T10:53:47.371Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/b0/73ea9e0fb3dba809a645f84ac707e275d132f4a4d1152dd22dcf3748d260/onnx-1.24.0-cp314-cp314t-win_amd64.whl", hash = "sha256:f4520767c8e8153d7640cbdd26d5bd04f1a9f3f33cdfef39bc0b14ca002df64f", size = 3192033, upload-time = "2026-12-18T10:53:49.135Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/a9/94098bded9f80e34f79c07290d67679aae6dc77fcdc0b53cd77d7aa6cfbb/onnx-1.24.0-cp314-cp314t-win_arm64.whl", hash = "sha256:b704e512b6b5298c7adbdf72050b60ffaf1b4ed0ac6582d3aaaebe7939fad56b", size = 3355251, upload-time = "2026-12-18T10:53:50.87Z" },
+    { url = "https://files.pythonhosted.org/packages/6a/42/8d323a9882d670d6fef3aa43a2edd8b3920e66507c4874f59f91bb429570/onnx-1.24.0-cp315-cp315t-macosx_13_0_universal2.whl", hash = "sha256:64d8a68815a21139c74f7d465195d571f0e506cb5951c337fe91ae8420a0bf83", size = 5088920, upload-time = "2026-12-18T10:53:52.759Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/83/04a4a38ce4c4b311a51ce3c3bb480bafdba84c0f5c6c96cc18a9b085d7c1/onnx-1.24.0-cp315-cp315t-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b48899ccb172517443c9409c841f5d12a92a751ee579fce07e645045a9ecdd0b", size = 3928817, upload-time = "2026-12-18T10:53:54.552Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/0b/5320bc068e242595f18ca0aa278cca44f6e61e3700ce8db9632bf3d5255d/onnx-1.24.0-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b7ad0fa1642a2d3b655e052ac14a4937aa2cd6e7a9cc5f6f539046a828be023b", size = 4173036, upload-time = "2026-12-18T10:53:56.334Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/f3/6b1ca6dd28cda3ec8fcb74881dc7aceea5b58533a62e13a215b81a03fe1f/onnx-1.24.0-cp315-cp315t-win_amd64.whl", hash = "sha256:69893bc8da54fe07199853f4a868edd108a77f3a935b0e048afbea006aaa0503", size = 3192075, upload-time = "2026-12-18T10:53:58.244Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/c3/7a43756ee2da4772665188509a97d4e27a74e7f535f2d30ddde129c66c37/onnx-1.24.0-cp315-cp315t-win_arm64.whl", hash = "sha256:bc954a8b32da1654b835467cc7db0d51c7b9dd23ff0e33f61e394b205c2c1d2a", size = 3355228, upload-time = "2026-12-18T10:53:59.953Z" },
+]
+
+[[package]]
+name = "onnx-ir"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "ml-dtypes" },
+    { name = "numpy" },
+    { name = "onnx" },
+    { name = "packaging" },
+    { name = "sympy" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d9/dd/fe2c55feb437a66054ff99f5547a1068da9e4b937f8337662d47a8fb5ce6/onnx_ir-1.2.0.tar.gz", hash = "sha256:5d853d5d952f78d1d835526950bccad9e14395fefb9a98de2028d0c04a008fe5", size = 174934, upload-time = "2026-12-07T18:00:10.674Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/00/d7/b6073ea61281ced62d52fdaef8ca68351cc08802a2f1dea72148f72c5318/onnx_ir-1.2.0-py3-none-any.whl", hash = "sha256:4dc1fd6db7e4686ba8ac6d69768236f32ac1356fa87bc0499c670d19d661f93f", size = 197959, upload-time = "2026-12-07T18:00:09.195Z" },
+]
+
+[[package]]
+name = "onnxscript"
+version = "0.7.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "ml-dtypes" },
+    { name = "numpy" },
+    { name = "onnx" },
+    { name = "onnx-ir" },
+    { name = "packaging" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0a/01/3e3fab8d643ca097ea4aa9e51246643699dfaaa0650589744fe44bc46651/onnxscript-0.7.2.tar.gz", hash = "sha256:2c664f6383d10f332a4d47b2876dcab16dba84909fe703656b19abc281fda165", size = 646719, upload-time = "2026-09-09T17:06:44.567Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b9/3b/06260997cdc41138e58718588a6c87d0eb342bbe0dda8a6aae91d163c384/onnxscript-0.7.2-py3-none-any.whl", hash = "sha256:d0e7121c6a1eefd608058928e111cbdb76709f70d269ff0d07aee493bd1d13c9", size = 754215, upload-time = "2026-09-09T17:06:46.442Z" },
 ]
 
 [[package]]
@@ -1088,14 +1410,31 @@ wheels = [
 ]
 
 [[package]]
+name = "pyvers"
+version = "0.2.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/62/21/9daf8da2793d112a04b46ac33ab9046c91b0af8292cd93b3cfdd07ff7169/pyvers-0.2.3.tar.gz", hash = "sha256:c4b81c3a033963245e124cdecb052783c9c4cea3bb08c051833af1c44faa6283", size = 12347, upload-time = "2026-07-09T13:58:07.046Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2d/8d/63787e8feda59d981ebc953b6581ccab3c97cf7bfe0a6a407c07b50fc86c/pyvers-0.2.3-py3-none-any.whl", hash = "sha256:6f5b5612f2f4bd08caa49baa70fc5f875fc7da701a5385c13e244eea6b8114dd", size = 11757, upload-time = "2026-07-09T13:58:06.078Z" },
+]
+
+[[package]]
 name = "robots-gym"
 version = "0.4.0"
 source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.4.0#d92a2481ee6d12a2bc846c308642988146799adc" }
 resolution-markers = [
-    "(platform_machine != 'x86_64' or sys_platform != 'linux') and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
-    "(platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda')",
-    "sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "(platform_machine != 'x86_64' or sys_platform != 'linux') and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version >= '3.14' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version < '3.13' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
 ]
 dependencies = [
     { name = "gymnasium" },
@@ -1107,7 +1446,9 @@ name = "robots-gym"
 version = "0.4.0"
 source = { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.4.0/robots_gym-0.4.0-cp312-abi3-linux_x86_64.whl" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
     { name = "gymnasium" },
@@ -1121,6 +1462,27 @@ wheels = [
 requires-dist = [
     { name = "gymnasium", specifier = ">=1.3,<2" },
     { name = "numpy", specifier = ">=2" },
+]
+
+[[package]]
+name = "rsl-rl-lib"
+version = "6.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gitpython" },
+    { name = "numpy" },
+    { name = "onnx" },
+    { name = "onnxscript" },
+    { name = "tensorboard" },
+    { name = "tensordict" },
+    { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "extra == 'extra-8-training-cuda'" },
+    { name = "torch", version = "2.16.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-8-training-cpu') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
+    { name = "torch", version = "2.16.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
+    { name = "torch", version = "2.16.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-8-training-cpu') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/36/ea/1943b1a7d9462f6f010c5dacfb46a5c2e030e76c2717d3ee19edd5dfc7be/rsl_rl_lib-6.1.0.tar.gz", hash = "sha256:b6e46170f209a4b8925a796c46802413cfa6fe5e6023f8fd7ada88a62275c387", size = 87263, upload-time = "2026-12-07T18:19:49.989Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/95/df/b65a56fb0cd8f3793a0c81e10b36fe145e5bd1280013714dc5dee4e76fcc/rsl_rl_lib-6.1.0-py3-none-any.whl", hash = "sha256:21093c32e3b6e82c1e8426f4931b01f7576864d043fb65ab013cbbda9376ab43", size = 123031, upload-time = "2026-12-07T18:19:48.583Z" },
 ]
 
 [[package]]
@@ -1155,6 +1517,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz", hash = "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc", size = 1230289, upload-time = "2026-10-20T19:01:37.742Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl", hash = "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2", size = 876263, upload-time = "2026-10-20T19:01:35.678Z" },
+]
+
+[[package]]
+name = "smmap"
+version = "5.0.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1f/ea/49c993d6dfdd7338c9b1000a0f36817ed7ec84577ae2e52f890d1a4ff909/smmap-5.0.3.tar.gz", hash = "sha256:4d9debb8b99007ae47165abc08670bd74cb74b5227dda7f643eccc4e9eb5642c", size = 22506, upload-time = "2026-03-09T03:43:26.1Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/d4/59e74daffcb57a07668852eeeb6035af9f32cbfd7a1d2511f17d2fe6a738/smmap-5.0.3-py3-none-any.whl", hash = "sha256:c106e05d5a61449cf6ba9a1e650227ecfb141590d2a98412103ff35d89fc7b2f", size = 24390, upload-time = "2026-03-09T03:43:24.361Z" },
 ]
 
 [[package]]
@@ -1218,12 +1589,33 @@ wheels = [
 ]
 
 [[package]]
+name = "tensordict"
+version = "0.16.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cloudpickle" },
+    { name = "numpy" },
+    { name = "pyvers" },
+    { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "extra == 'extra-8-training-cuda'" },
+    { name = "torch", version = "2.16.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-8-training-cpu') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
+    { name = "torch", version = "2.16.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
+    { name = "torch", version = "2.16.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-8-training-cpu') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/08/f0/3d87ed01bfd9cb0b4fa3dcb0abe42467e6bbfd0bb1366324306c588c7639/tensordict-0.16.0-py3-none-any.whl", hash = "sha256:39ae91bf80d360bdbf6c41cb563a9b80329710f45242f1bf7f8ff1acc4d759df", size = 926912, upload-time = "2026-12-19T17:27:23.944Z" },
+]
+
+[[package]]
 name = "torch"
 version = "2.14.1+cu130"
 source = { registry = "https://download.pytorch.org/whl/cu130" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "cuda-bindings", marker = "(python_full_version < '3.15' and sys_platform == 'linux' and extra == 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -1267,7 +1659,9 @@ name = "torch"
 version = "2.16.0"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
 resolution-markers = [
-    "sys_platform == 'darwin'",
+    "python_full_version >= '3.14' and sys_platform == 'darwin'",
+    "python_full_version == '3.13.*' and sys_platform == 'darwin'",
+    "python_full_version < '3.13' and sys_platform == 'darwin'",
 ]
 dependencies = [
     { name = "filelock", marker = "(sys_platform == 'darwin' and extra == 'extra-8-training-cpu') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -1292,8 +1686,12 @@ name = "torch"
 version = "2.16.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
     { name = "cuda-bindings", marker = "(python_full_version < '3.15' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -1345,8 +1743,12 @@ name = "torch"
 version = "2.16.0+cpu"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "(platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux'))",
 ]
 dependencies = [
     { name = "filelock", marker = "(sys_platform != 'darwin' and extra == 'extra-8-training-cpu') or (extra == 'extra-8-training-cpu' and extra == 'extra-8-training-cuda')" },
@@ -1409,6 +1811,10 @@ cpu = [
 cuda = [
     { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" } },
 ]
+warp = [
+    { name = "mujoco-warp" },
+    { name = "rsl-rl-lib" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -1420,16 +1826,18 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "gymnasium", specifier = ">=1.3,<2" },
+    { name = "mujoco-warp", marker = "extra == 'warp'", specifier = ">=4.2,<5" },
     { name = "numpy", specifier = ">=2" },
     { name = "robots-gym", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'", git = "https://github.com/timroboticus/robots-gym?tag=v0.4.0" },
     { name = "robots-gym", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", url = "https://github.com/timroboticus/robots-gym/releases/download/v0.4.0/robots_gym-0.4.0-cp312-abi3-linux_x86_64.whl" },
+    { name = "rsl-rl-lib", marker = "extra == 'warp'", specifier = ">=6.1,<7" },
     { name = "stable-baselines3", specifier = ">=2.9,<3" },
     { name = "tensorboard", specifier = ">=2.20" },
     { name = "torch", specifier = ">=2.9" },
     { name = "torch", marker = "extra == 'cpu'", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "training", extra = "cpu" } },
     { name = "torch", marker = "extra == 'cuda'", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cu130", conflict = { package = "training", extra = "cuda" } },
 ]
-provides-extras = ["cpu", "cuda"]
+provides-extras = ["cpu", "cuda", "warp"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1443,8 +1851,12 @@ name = "triton"
 version = "3.8.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/87/07/0f8cd8e8db0472334253efdaaab3d0819fea27aa99bf0e7f1aeea4ceb5ae/triton-3.8.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a9c404c69ed4a39e8ec632eaf6b9fe058a060bf98979c177f6ef666f06bb8d50", size = 226474486, upload-time = "2026-08-28T16:08:18.29Z" },
@@ -1462,8 +1874,12 @@ name = "triton"
 version = "3.9.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "platform_machine != 'x86_64' or sys_platform != 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c2/7f/79490a3e16cbda1817f00ad6d05694020f1decb1e063f96e83d1cfd2558d/triton-3.9.0-cp312-abi3-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5542f4328472fd827dbb1ec43873364c2894682cc3f5d1c74a643762900e243e", size = 263270508, upload-time = "2026-10-27T18:39:01.187Z" },
@@ -1484,6 +1900,21 @@ wheels = [
 ]
 
 [[package]]
+name = "warp-lang"
+version = "1.20.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/89/73/5b9c82ff64dc367f78d7b5a479a76ff6d57b69c468155f26bebb8c36a81d/warp_lang-1.20.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:92aa47ad5a797b7484747a058e613a2fb019a2a3748ea907f7c0b155d509833a", size = 28712253, upload-time = "2026-12-12T02:07:40.483Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/b2/ef59b25024566056f6917e165f95fb14a46c35082da6b13dc2fd57c4776d/warp_lang-1.20.1-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:6b04a0f2bdba5a6ec3dac2339a5ed3b54ee5339daf14713d9a56ca667c2b0d72", size = 150155260, upload-time = "2026-12-12T02:08:06.981Z" },
+    { url = "https://files.pythonhosted.org/packages/52/f1/d95e131599923eadb2807559f62c918127194c06de9f99c7935f49649cdd/warp_lang-1.20.1-py3-none-manylinux_2_34_aarch64.whl", hash = "sha256:4bd7497f08bed7325592193a65bb5b8d07c522f3750adc3abbe8afa9326d82dd", size = 148661680, upload-time = "2026-12-12T02:08:37.778Z" },
+    { url = "https://files.pythonhosted.org/packages/36/6c/406ea1286415872ae2db576ea26e09cff0959d79b231aa81fa4e2c8b2938/warp_lang-1.20.1-py3-none-win_amd64.whl", hash = "sha256:685b615e5b2c484042fe0f803c98dbe92bea2cac1f3d600af227009cdbc37a22", size = 135790594, upload-time = "2026-12-12T02:09:10.139Z" },
+    { url = "https://files.pythonhosted.org/packages/91/76/ab7ae8c97ce67958fc81b52202ca5e4728bccbbc45911a1fd4c75156f448/warp_lang-1.20.1-py3-none-win_arm64.whl", hash = "sha256:aa50a5756953a39a829b479728c72689b4a0b6a8859e9c29f216b8826a4d2075", size = 124714595, upload-time = "2026-12-12T02:09:43.289Z" },
+]
+
+[[package]]
 name = "werkzeug"
 version = "3.1.9"
 source = { registry = "https://pypi.org/simple" }
@@ -1493,4 +1924,13 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a4/34/4dd12fc8bb7d61c91467ec3efe415ffa7d5456f799954b40c5bbaeae470e/werkzeug-3.1.9.tar.gz", hash = "sha256:55ca7c70a75689be937aa27f8ff4b018f06ff4838fc73045560bf0f5a1291060", size = 940188, upload-time = "2026-09-27T18:33:41.637Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a1/38/df03f564f43cec2684823f3cccae1a652ee7face1cbaa76fb223096e64d7/werkzeug-3.1.9-py3-none-any.whl", hash = "sha256:6392e50c78460ba618e5b21f08a71f59c99ce99cdc6cf6e3dd7e6ccca8754fab", size = 228700, upload-time = "2026-09-27T18:33:39.685Z" },
+]
+
+[[package]]
+name = "zipp"
+version = "4.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/18/05/ba1458dee0ac485b2a01071c1b88f5199fe878a485df482e10e1ef2205cc/zipp-4.1.2.tar.gz", hash = "sha256:cf474b90b07ea932637e17c6b9479de2b2882900b0d311bdaf4f5c000a15a97f", size = 27864, upload-time = "2026-10-21T18:57:04.743Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b8/44/7bd2007260da11cccca29ba2d4c345f1287aa663db38ee7cefeabf6386a5/zipp-4.1.2-py3-none-any.whl", hash = "sha256:b30cb6cd253122169c47de245ca24a86bac2a5d3802ba15bf7ba6414eb9e144d", size = 10581, upload-time = "2026-10-21T18:57:03.79Z" },
 ]

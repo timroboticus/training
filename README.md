@@ -91,6 +91,51 @@ step, and `go-task bench` trains at about the same speed, with or without the GP
 Training `configs/goal.toml` from scratch took 14 minutes; that policy reached the goal in 97.3% of the
 1000 arenas. The table above is for the published one, `rover-goal`.
 
+## The humanoid
+
+Its two networks are practised on an NVIDIA card with [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp)
+and [rsl-rl](https://github.com/leggedrobotics/rsl_rl), thousands of robots at once. Only the examination counts:
+in our own simulator, with its motors, battery, sensor errors and delays. Get its files first with
+`uv run python -m robots_gym.get humanoid`.
+
+The pilot takes one run of 15 minutes: `humanoid:train` with `configs/humanoid-roam.toml`.
+
+```sh
+go-task humanoid:eval -- getup    # 200 unseen falls
+go-task humanoid:eval -- roam     # 50 unseen furnished rooms; needs $ROBOTS_OBJECTS
+go-task humanoid:train -- configs/humanoid-roam.toml --name roam
+```
+
+| Getting up: standing within 10 s, and still 3 s later | Falls | Typically after |
+| --- | --- | --- |
+| from its back | 48 of 50 | 2.3 s |
+| from its belly | 50 of 50 | 1.3 s |
+| from its left side | 50 of 50 | 1.8 s |
+| from its right side | 49 of 50 | 1.6 s |
+
+| Roaming: 2 minutes in each of 50 rooms | Pilot | Simple rule (turn away from what is near) |
+| --- | --- | --- |
+| Visited of the floor it can get to | 80% | 60% |
+| Touched something, per room | 28 times, 9 s | 76 times, 45 s |
+| Falls in all 50 rooms, and got up again | 20, 17 | 31, 28 |
+
+The pilot was chosen out of two by these rooms. In 50 others it visited 73% (the rule 59%), with 28 touches (76) and
+23 falls (28). It knows only its last three pictures, so it doesn't remember where it has been.
+
+To make another network, name your copy of the robot's file in `--robot`, and put `policy.bin` of the run folder
+beside it, in a folder named like the file, as `getup.bin` or `pilot.bin`.
+
+Practice alone didn't find a way up from the floor, so getting up takes four steps:
+
+1. Practise with `movements = ""`: it learns to stand up from a crouch (15 minutes).
+2. `humanoid:search` tries random movements and keeps the best. This also shows that the motors are strong enough:
+   it pushes itself up from its belly, and rolls over from its back (6 minutes).
+   `configs/humanoid-movements.json` is what it found.
+3. `humanoid:imitate` copies these movements into the network of step 1. It then gets up in about 1 of 4 tries.
+4. `humanoid:train` with `--resume` and the result of step 3 makes it reliable (15 minutes).
+
+No outside force ever helps it. The times are for an RTX 4070 Ti.
+
 ## Use it in your own project
 
 ```sh
@@ -118,6 +163,7 @@ Everything other modules and users may rely on. If it's not listed here, it's in
 - `training.policies.TrainedPolicy(run, frame_stack)`: a trained run as
   `(observations, signals, is_first_step) -> actions`.
 - `training.cost.count_macs(policy)`: multiply-accumulates of one decision.
+- The `humanoid:*` commands and their configs. Not the Python code in `training.gpu`.
 
 ## Development
 

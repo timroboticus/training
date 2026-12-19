@@ -1,0 +1,30 @@
+# The humanoid gets up from any fall. Practised on the graphics card.
+task = "getup"
+minutes = 45
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+# Also the most: more noise topples a robot that can already stand.
+init_std = 0.3
+
+[env]
+episode_s = 8.0
+# Found by `python -m training.gpu.search`: proof that it can, and starts to practise from.
+movements = "configs/humanoid-movements.json"
+
+# By motor. Walking is limited to 4 and 6 N·m; a deep squat alone takes 5.9.
+[env.torque_limits_nm]
+# Its designers held this actuator at 20 N·m (arxiv.org/abs/2504.17249, figure 9).
+mad-m6c12-150kv = 12.0
+# No published test: an estimate.
+mad-5010-110kv = 8.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.995
+lam = 0.95
+entropy_coef = 0.001
+num_learning_epochs = 4
+num_mini_batches = 4

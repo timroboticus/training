@@ -18,12 +18,15 @@ dependencies = [
 [project.optional-dependencies]
 cpu = ["torch>=2.9"]
 cuda = ["torch>=2.9"]
+# Thousands of robots with joints at once on an NVIDIA card.
+warp = ["mujoco-warp>=4.2,<5", "rsl-rl-lib>=6.1,<7"]
 
 [project.scripts]
 train = "training.train:main"
 evaluate = "training.evaluate:main"
 watch = "training.watch:main"
 bench = "training.bench:main"
+humanoid = "training.humanoid:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pyright>=1.1.400", "ruff>=0.14"]
@@ -64,6 +67,8 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.pyright]
 include = ["src", "tests"]
+# Needs the `warp` extra, whose packages hardly have types.
+exclude = ["src/training/gpu", "tests/test_gpu.py"]
 typeCheckingMode = "standard"
 
 [tool.pytest.ini_options]

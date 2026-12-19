@@ -1,0 +1,121 @@
+"""Trains a network for a robot with joints on the graphics card, with rsl-rl's PPO."""
+
+import argparse
+import contextlib
+import importlib
+import json
+import shutil
+import struct
+import time
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from rsl_rl.runners import OnPolicyRunner
+
+TASKS = {"getup": "training.gpu.getup:GetUp", "roam": "training.gpu.roam:Roam"}
+
+
+def make_env(config: dict[str, Any], robot: dict[str, Any], **changes: Any) -> Any:
+    module, _, name = TASKS[config["task"]].partition(":")
+    settings = {"num_envs": config["num_envs"], **config["env"], **changes}
+    return getattr(importlib.import_module(module), name)(robot, **settings)
+
+
+def runner_config(config: dict[str, Any]) -> dict[str, Any]:
+    net = {"class_name": "MLPModel", "hidden_dims": config["net_arch"], "obs_normalization": True}
+    noise = {"class_name": "GaussianDistribution", "init_std": config["init_std"]}
+    noise["std_range"] = (0.05, config["init_std"])
+    module = TASKS[config["task"]].partition(":")[0]
+    symmetry = {
+        "data_augmentation_func": f"{module}:mirrored",
+        "use_data_augmentation": True,
+    }
+    return {
+        "num_steps_per_env": config["steps_per_env"],
+        "save_interval": 100,
+        "obs_groups": {"actor": ["policy"], "critic": ["critic"]},
+        "actor": {**net, "distribution_cfg": noise},
+        "critic": dict(net),
+        "algorithm": {"class_name": "PPO", "symmetry_cfg": symmetry, **config["ppo"]},
+    }
+
+
+def save_network(policy: Any, file: Path) -> None:
+    """In the format of `policy.bin` in robots-gym's bodies, with the scaling of the inputs in the
+    first layer."""
+    state = {k: v.detach().cpu().numpy() for k, v in policy.state_dict().items()}
+    keys = [k for k in state if k.startswith("mlp") and k.endswith("weight")]
+    layers = [(state[k], state[k.replace("weight", "bias")]) for k in keys]
+    scale = state["obs_normalizer._std"][0] + policy.obs_normalizer.eps
+    weights, biases = layers[0]
+    layers[0] = (weights / scale, biases - weights @ (state["obs_normalizer._mean"][0] / scale))
+    with file.open("wb") as out:
+        out.write(struct.pack("<I", len(layers)))
+        for weights, biases in layers:
+            out.write(struct.pack("<II", *weights.shape))
+            out.write(weights.astype("<f4").tobytes() + biases.astype("<f4").tobytes())
+
+
+def train(
+    config_path: Path, robot_path: Path, run: Path, minutes: float | None, resume: Path | None
+) -> None:
+    config = tomllib.loads(config_path.read_text())
+    if run.exists():
+        raise SystemExit(f"{run} already exists: pass another --name")
+    run.mkdir(parents=True)
+    shutil.copy(config_path, run / "config.toml")
+    shutil.copy(robot_path, run / "robot.json")
+    env = make_env(config, json.loads(robot_path.read_text()))
+    runner = OnPolicyRunner(env, runner_config(config), str(run), device="cuda")
+    critic_s = 30 if resume else 0
+    if resume:
+        runner.load(str(resume))
+        for value in runner.alg.get_policy().parameters():
+            value.requires_grad_(False)
+    limit_s = 60 * (minutes or config["minutes"])
+    began = time.monotonic()
+
+    class OutOfTime(Exception):
+        pass
+
+    def after(runner: Any, iteration: int, *_: Any) -> None:
+        share = (time.monotonic() - began) / limit_s
+        # Beyond its limit the noise would get no gradient and never shrink again.
+        spread = runner.alg.get_policy().distribution.std_param
+        spread.data.clamp_(max=config["init_std"])
+        # A network that came from elsewhere is kept until the critic knows what it is worth.
+        for value in runner.alg.get_policy().parameters():
+            value.requires_grad_(time.monotonic() - began > critic_s)
+        if iteration % 50 == 0:
+            save_network(runner.alg.get_policy(), run / "policy.bin")
+        if share >= 1:
+            raise OutOfTime
+
+    runner.iteration_callbacks.append(after)
+    with contextlib.suppress(OutOfTime):
+        runner.learn(10**9, init_at_random_ep_len=True)
+    runner.save(str(run / "model.pt"))
+    save_network(runner.alg.get_policy(), run / "policy.bin")
+    print(f"{run}: trained for {(time.monotonic() - began) / 60:.0f} minutes")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    parser.add_argument(
+        "--robot", type=Path, required=True, help="from `python -m robots_gym.practice`"
+    )
+    parser.add_argument("--name", required=True, help="run folder under runs/")
+    parser.add_argument("--minutes", type=float, help="instead of the config's")
+    parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
+    args = parser.parse_args()
+    np.set_printoptions(precision=3, suppress=True)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    train(args.config, args.robot, Path("runs") / args.name, args.minutes, args.resume)
+
+
+if __name__ == "__main__":
+    main()
