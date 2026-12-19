@@ -61,6 +61,33 @@ def test_counts_only_the_layers_that_decide() -> None:
     assert count_macs(policy) == 10 * 32 + 32 * 8 + 8 * 2
 
 
+def test_check_finds_mistakes_without_training(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "tiny.toml"
+    path.write_text(CONFIG + '[world]\nrobot = "ROVER_PI"\n')
+    train_module.check(path)
+    assert "ready to train" in capsys.readouterr().out
+
+    pictures = '[task]\ntype = "robots_gym:FindTask"\n[world]\nrobot = "ROVER_CAM"\nmarker = true\n'
+    for text, message in (
+        (pictures, "pictures is not supported"),
+        ('[world]\nrobot = "ROVER"\n', "built in are ROVER_CAM"),
+    ):
+        path.write_text(text)
+        with pytest.raises(ValueError, match=message):
+            train_module.check(path)
+
+
+def test_failed_start_leaves_no_run_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(train_module, "RUNS", tmp_path / "runs")
+    path = tmp_path / "tiny.toml"
+    path.write_text(CONFIG + "no_such_setting = 1\n")
+    with pytest.raises(TypeError, match="no_such_setting"):
+        train_module.train(path, "broken")
+    assert not (tmp_path / "runs" / "broken").exists()
+
+
 def test_train_evaluate_and_resume(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(train_module, "RUNS", tmp_path / "runs")
     path = tmp_path / "tiny.toml"

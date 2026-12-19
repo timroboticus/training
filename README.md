@@ -8,6 +8,7 @@ are on arenas they have never seen.
 
 ```sh
 go-task sync                                 # CUDA PyTorch with an NVIDIA driver, otherwise CPU
+go-task train -- configs/goal.toml --check   # finds mistakes in a config in seconds, without training
 go-task train -- configs/goal.toml --name goal
 go-task eval -- runs/goal                    # 200 unseen arenas, next to a scripted driver
 go-task watch -- runs/goal                   # see it drive
@@ -27,13 +28,17 @@ One TOML file describes a run; see [`configs/goal.toml`](configs/goal.toml).
 | Section | Sets |
 | --- | --- |
 | top level | `seed`, `total_steps`, `num_envs`, `frame_stack` (how many recent observations the policy sees), `device` |
-| `[world]` | robots-gym's `WorldConfig`: robot file, your parts, arena, temperature, battery |
+| `[world]` | robots-gym's `WorldConfig`: robot, your parts, arena, temperature, battery |
 | `[task]` | arguments of robots-gym's `GoalTask` (rewards, time limit), or of your own task with `type = "package.module:Class"` |
 | `[policy]` | the network, such as `net_arch` |
 | `[ppo]` | any argument of Stable-Baselines3's `PPO` |
 
-To train your own robot, set `robot = "my_robot.ron"` and `parts_dirs = ["my-parts"]` under
-`[world]`. Relative paths start at the config file's folder.
+`robot` under `[world]` names a robot that comes with robots-gym (`"ROVER_PI"`, the default, or
+`"ROVER_VISION"`) or your own file: `robot = "my_robot.ron"`, with `parts_dirs = ["my-parts"]`. Relative
+paths start at the config file's folder.
+
+Training on pictures is not supported yet: tasks that observe them, such as `FindTask` and `ObjectTask`,
+are refused. Robots with a camera can be trained on tasks that only observe numbers.
 
 To train on your own task, subclass robots-gym's `Task` in a module or package next to the config
 file (or in an installed package):
@@ -85,6 +90,17 @@ A Ryzen 7 7800X3D simulates about 8000 steps/s with 128 environments of which 1 
 step, and `go-task bench` trains at about the same speed, with or without the GPU (RTX 4070 Ti).
 Training `configs/goal.toml` from scratch took 14 minutes; that policy reached the goal in 97.3% of the
 1000 arenas. The table above is for the published one, `rover-goal`.
+
+## Use it in your own project
+
+```sh
+uv init --python 3.12 my-project && cd my-project
+uv add "training @ git+https://github.com/timroboticus/training@v0.4.0"
+uv run train my_config.toml --check
+```
+
+This brings the matching robots-gym with it: `import robots_gym` works, and adding robots-gym by its own
+URL as well is a conflict. [perception](https://github.com/timroboticus/perception) can be added beside it.
 
 ## Run folders
 

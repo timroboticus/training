@@ -6,11 +6,18 @@ import re
 import shutil
 import sys
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import robots_gym
 from robots_gym import GoalTask, Task, WorldConfig
+
+ROBOTS: Mapping[str, Path] = {
+    name: value for name, value in vars(robots_gym).items() if isinstance(value, Path)
+}
+"""Robots that come with robots-gym, such as `ROVER_PI`."""
 
 
 @dataclass(frozen=True)
@@ -36,7 +43,12 @@ class RunConfig:
             k: tuple(v) if isinstance(v, list) else v for k, v in self.world.items()
         }
         if "robot" in settings:
-            settings["robot"] = self.folder / settings["robot"]
+            name = settings["robot"]
+            robot = ROBOTS.get(name, self.folder / name)
+            if not robot.is_file():
+                known = ", ".join(sorted(ROBOTS))
+                raise ValueError(f"[world] robot: there is no file {robot}; built in are {known}")
+            settings["robot"] = robot
         if "parts_dirs" in settings:
             settings["parts_dirs"] = tuple(str(self.folder / d) for d in settings["parts_dirs"])
         return WorldConfig(**settings)

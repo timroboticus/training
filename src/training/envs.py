@@ -85,6 +85,11 @@ def world_for_policy(config: RunConfig) -> WorldConfig:
     """The configured world, with the robot's computer loaded by the configured network."""
     world = config.world_config()
     probe = RobotVectorEnv(1, world, config.make_task())
+    if isinstance(probe.single_observation_space, spaces.Dict):
+        raise ValueError(
+            f"training on pictures is not supported yet, and {type(probe.task).__name__} observes "
+            "them: use a task whose `observe` returns one row of numbers per robot"
+        )
     size = probe.task.observation_size * config.frame_stack
     observation_space = spaces.Box(-np.inf, np.inf, (size,), np.float32)
     policy = ActorCriticPolicy(
