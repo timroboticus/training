@@ -22,6 +22,7 @@ TASKS = {
     "course": "training.gpu.course:Course",
     "getup": "training.gpu.getup:GetUp",
     "legs": "training.gpu.legs:Legs",
+    "pick": "training.gpu.pick:Pick",
     "roam": "training.gpu.roam:Roam",
     "stairs": "training.gpu.stairs:Stairs",
 }
@@ -42,6 +43,8 @@ def runner_config(config: dict[str, Any]) -> dict[str, Any]:
         "data_augmentation_func": f"{module}:mirrored",
         "use_data_augmentation": True,
     }
+    if not hasattr(importlib.import_module(module), "mirrored"):
+        symmetry = None
     return {
         "num_steps_per_env": config["steps_per_env"],
         "save_interval": 100,

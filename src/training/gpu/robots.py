@@ -39,12 +39,12 @@ class Spread:
 def _command(
     substep: int,
     delay: wp.array[int],
-    old: wp.array2d[float],
-    new: wp.array2d[float],
+    before: wp.array2d[float],
+    after: wp.array2d[float],
     ctrl: wp.array2d[float],
 ):
     world, i = wp.tid()
-    ctrl[world, i] = new[world, i] if substep >= delay[world] else old[world, i]
+    ctrl[world, i] = after[world, i] if substep >= delay[world] else before[world, i]
 
 
 def rotation(quat: torch.Tensor) -> torch.Tensor:

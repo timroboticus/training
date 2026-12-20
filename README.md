@@ -173,6 +173,23 @@ legs that it walks on.
 
 No outside force ever helps it. The times are for an RTX 4070 Ti.
 
+## The robot arm
+
+The SO-101 can practise picking up a block on an NVIDIA card too. **No network has been trained yet**, so the numbers in the
+config are a first guess. What it observes is the same row as robots-gym's `PickTask`.
+
+```sh
+go-task arm:scripted                                        # on the processor: does a scripted grasp hold in plain MuJoCo?
+go-task arm:train -- configs/arm-pick.toml --name pick      # an hour
+```
+
+Then examine `runs/pick/policy.bin` in our own simulator, beside the scripted rule: `examples/arm.py eval --policy FILE` in
+robots-gym, or `go-task arm:eval -- --policy FILE` in the root.
+
+- Every arm differs in friction, strength, delay, and size and weight of its block. Where the camera sees the block is wrong by as much as
+  in robots-gym, and it doesn't see it while the arm is in between.
+- A part of the tries starts with the block already in the hand, as robots-gym's `PickRule` held it in plain MuJoCo.
+
 ## Use it in your own project
 
 ```sh
@@ -200,7 +217,7 @@ Everything other modules and users may rely on. If it's not listed here, it's in
 - `training.policies.TrainedPolicy(run, frame_stack)`: a trained run as
   `(observations, signals, is_first_step) -> actions`.
 - `training.cost.count_macs(policy)`: multiply-accumulates of one decision.
-- The `humanoid:*` commands and their configs. Not the Python code in `training.gpu`.
+- The `humanoid:*` and `arm:*` commands and their configs. Not the Python code in `training.gpu`.
 
 ## Development
 

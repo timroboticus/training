@@ -65,6 +65,24 @@ tasks:
     cmds:
       - "{{.WARP}} python -m training.gpu.train --robot runs/robot.json {{.CLI_ARGS}}"
 
+  arm:robot:
+    internal: true
+    cmds:
+      - mkdir -p runs
+      - "{{.WARP}} python -m robots_gym.practice runs/arm.json --robot so101"
+
+  arm:train:
+    desc: "Practise picking with an arm on an NVIDIA card (pass -- configs/arm-pick.toml --name x [--resume MODEL.pt])"
+    deps: ["arm:robot"]
+    cmds:
+      - "{{.WARP}} python -m training.gpu.train --robot runs/arm.json {{.CLI_ARGS}}"
+
+  arm:scripted:
+    desc: "Let the scripted rule pick up blocks in plain MuJoCo, on the processor (pass -- [--tries 20])"
+    deps: ["arm:robot"]
+    cmds:
+      - "{{.WARP}} python -m training.gpu.scripted runs/arm.json {{.CLI_ARGS}}"
+
   humanoid:search:
     desc: "Search for movements that get it up (pass -- configs/humanoid-getup.toml OUT.json)"
     deps: ["humanoid:robot"]

@@ -1,0 +1,24 @@
+# The SO-101 arm picks up a block that its camera sees, brings it to a goal and lets go. Practised on the
+# graphics card. Not trained yet: the numbers are a first guess.
+task = "pick"
+minutes = 60
+num_envs = 4096
+steps_per_env = 24
+net_arch = [256, 128, 64]
+init_std = 0.6
+
+[env]
+episode_s = 10.0
+# So many start with the block already in the hand, as the scripted rule held it.
+held_share = 0.3
+scripted = 48
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.98
+lam = 0.95
+entropy_coef = 0.002
+num_learning_epochs = 5
+num_mini_batches = 4
