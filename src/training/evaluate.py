@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -15,16 +16,24 @@ from training.policies import Driver, ScriptedDriver, TrainedPolicy
 
 
 def evaluate(
-    driver: Driver, config: RunConfig, world: WorldConfig, episodes: int
+    driver: Driver,
+    config: RunConfig,
+    world: WorldConfig,
+    episodes: int,
+    seeds: Sequence[int] | None = None,
 ) -> tuple[dict, list[PartLife]]:
-    """One episode in each of the fixed evaluation arenas. Also how long each part would last."""
+    """One episode in each of the fixed evaluation arenas, or in those of `seeds`. Also how long
+    each part would last."""
     env = RobotVectorEnv(episodes, world, config.make_task())
-    observations, info = env.reset(options={"episode_seeds": list(episode_seeds(episodes))})
+    observations, info = env.reset(
+        options={"episode_seeds": list(seeds or episode_seeds(episodes))}
+    )
     running = np.ones(episodes, bool)
     seconds = np.zeros(episodes)
     hottest = np.full(episodes, -np.inf)
     slowest = np.full(episodes, np.inf)
     latency = np.zeros(episodes)
+    charge = start = info["signals"]["battery_soc"][:, 0].astype(float)
     life = LifeMeter(env.sim_config, world.control_hz)
     ended: dict[str, np.ndarray] = {}
     first = True
@@ -40,6 +49,8 @@ def evaluate(
         latency = np.where(
             running, np.maximum(latency, signals["computer_latency_s"][:, 0]), latency
         )
+        # A new episode has a new battery, and begins in the step after the last one.
+        charge = np.where(running, signals["battery_soc"][:, 0], charge)
         done = running & (terminated | truncated)
         for name, mask in info["outcome"].items():
             ended[name] = ended.get(name, np.zeros(episodes, bool)) | (mask & done)
@@ -49,6 +60,10 @@ def evaluate(
         median = float(np.median(seconds[success])) if success.any() else None
         to_goal = {"median_seconds_to_goal": median}
     parts = life.parts()
+    if success is not None:
+        goals, used = int(success.sum()), float((start - charge).sum())
+        to_goal["goals_per_charge"] = goals / used if used > 0 else None
+        to_goal["goals_before_failure"] = goals / life.hours * parts[0].hours
     results = {
         "episodes": episodes,
         **{name: float(mask.mean()) for name, mask in ended.items()},
@@ -102,7 +117,7 @@ def table(results: dict[str, dict[str, Any]]) -> str:
         for result in results.values():
             value = result[key]
             percent = isinstance(value, float) and not key.startswith(
-                ("median", "peak", "max", "hours")
+                ("median", "peak", "max", "hours", "goals")
             )
             cells.append(
                 "-"

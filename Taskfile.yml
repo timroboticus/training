@@ -53,6 +53,11 @@ tasks:
     cmds:
       - "{{.RUN}} watch {{.CLI_ARGS}}"
 
+  generations:
+    desc: "Breed robot designs and keep what lasts (pass -- configs/rover-generations.toml [--name x])"
+    cmds:
+      - "{{.RUN}} generations {{.CLI_ARGS}}"
+
   humanoid:robot:
     internal: true
     cmds:

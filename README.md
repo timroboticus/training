@@ -12,6 +12,7 @@ go-task train -- configs/goal.toml --check   # finds mistakes in a config in sec
 go-task train -- configs/goal.toml --name goal
 go-task eval -- runs/goal                    # 200 unseen arenas, next to a scripted driver
 go-task watch -- runs/goal                   # see it drive
+go-task generations -- configs/rover-generations.toml  # breed robot designs, see below
 go-task tensorboard                          # learning curves
 go-task bench                                # simulation and training speed of this computer
 ```
@@ -109,6 +110,27 @@ with `damage_penalty = 0.0` (one training each, 6 million steps, 33 minutes on 8
 A price on damage does lower it, by 12 to 24%, mostly in the motors, and costs no success as long as little is broken. It doesn't teach the
 rover to keep away from things, because bumping into them at its speed hardly hurts it: most of its wear is its caster rolling. With two
 parts broken it gets to the goal less often. With worn robots its hottest motor was hotter. With one training each, small differences may be chance.
+
+## Generations of robots
+
+`go-task generations -- configs/rover-generations.toml` looks for a better robot instead of a better network. The file lists
+choices, each with options that replace text in the robot file:
+
+```toml
+driver = "scripted"                # or "pick" for an arm (PickRule), or a trained run such as "../runs/goal"
+score = "goals_before_failure"     # or goals_per_charge, hours_to_first_failure, success
+least_success = 0.95               # share of the original's success that a design has to reach
+
+[choices.plate]
+aluminium = { 'chassis_material: "abs"' = 'chassis_material: "aluminium-6061"' }
+```
+
+`[world]` and `[task]` are as above. Every generation mixes the best designs so far and changes one choice. All drive in the same
+arenas. Designs with wrong wiring or parts in each other are thrown out. At the end the best one and the original drive in
+new arenas, since the best of many has also been lucky. `runs/<name>` has `designs.json` and a robot file for each design.
+
+The score is how many goals a robot reaches until its first part fails. Lives are estimates: trust large differences, and look at
+what fails first.
 
 ## The humanoid
 

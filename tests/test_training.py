@@ -12,6 +12,7 @@ from training.config import RunConfig
 from training.cost import count_macs
 from training.envs import world_for_policy
 from training.evaluate import evaluate, evaluate_run
+from training.generations import Plan, search
 from training.policies import ScriptedDriver, TrainedPolicy
 
 CONFIG = """
@@ -141,3 +142,22 @@ def test_custom_task_next_to_the_config(tmp_path: Path, monkeypatch: pytest.Monk
     result = evaluate_run(run, episodes=4)["trained"]
     assert result["waited"] == 1.0
     assert "median_seconds_to_goal" not in result
+
+
+def test_breeds_designs_that_can_be_built(tmp_path: Path) -> None:
+    plan = tmp_path / "plan.toml"
+    plan.write_text("""
+population = 3
+generations = 1
+episodes = 4
+[task]
+time_limit_s = 2.0
+[choices.computer]
+"no such part" = { "raspberry-pi-5" = "abacus" }
+sunk = { "(-0.015, 0.010, 0.0155)" = "(-0.015, 0.0, 0.0155)" }
+[choices.plate]
+aluminium = { 'chassis_material: "abs"' = 'chassis_material: "aluminium-6061"' }
+""")
+    ranked = search(Plan.load(plan), tmp_path / "out")
+    assert {result["design"] for result in ranked} <= {"original", "aluminium"}
+    assert (tmp_path / "out" / "designs.json").exists()

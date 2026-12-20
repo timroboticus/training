@@ -25,6 +25,7 @@ warp = ["mujoco-warp>=4.2,<5", "rsl-rl-lib>=6.1,<7"]
 train = "training.train:main"
 evaluate = "training.evaluate:main"
 watch = "training.watch:main"
+generations = "training.generations:main"
 bench = "training.bench:main"
 humanoid = "training.humanoid:main"
 
