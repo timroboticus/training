@@ -142,12 +142,12 @@ by these rooms. It knows only its last three pictures, so it doesn't remember wh
 
 | Agility course: to a post that it has to find, within 60 s | Pilot | Simple rule (walk to the post, turn away from what is near) |
 | --- | --- | --- |
-| 100 slaloms: clean, so without a fall or touch | 84 | 1 |
-| ... falls, got there | 0, 99 | 5, 6 |
-| 100 furnished rooms: clean | 48 | 8 |
-| ... falls, got there | 13, 97 | 24, 50 |
+| 100 slaloms: clean, so without a fall or touch | 94 | 1 |
+| ... falls, got there | 1, 100 | 5, 6 |
+| 100 furnished rooms: clean | 63 | 8 |
+| ... falls, got there | 1, 96 | 24, 50 |
 
-In rooms it mostly trips over small things on the floor, such as mugs and balls. How the legs alone do is in the root's ADR 0018.
+In rooms it mostly touches small things on the floor, such as mugs and books. How the legs alone do is in the root's ADR 0018.
 
 `go-task humanoid:train GPU=80 -- ...` keeps the card free for a fifth of the time, and `CPU=70` uses that share of the
 processor. `$ROBOTS_GPU` and `$ROBOTS_CPU` do the same for every command.
