@@ -2,22 +2,31 @@
 
 import json
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
 import pytest
 import torch
 
-mj = pytest.importorskip("mujoco")
 pytest.importorskip("mujoco_warp")
 pytest.importorskip("rsl_rl")
 
+import mujoco as mj
+import warp as wp
 from robots_gym import OPEN_DUCK_MINI, WorldConfig
 
 from training.gpu.duck import NM_PER_RAD_S, NM_PER_VOLT, Duck, Ducks, mirrored
 from training.gpu.train import make_env, runner_config, save_network
 
 CONFIG = Path(__file__).parent.parent / "configs" / "duck-walk.toml"
+
+
+@pytest.fixture(autouse=True, scope="module")
+def on_the_processor() -> Iterator[None]:
+    """Warp would take a graphics card if there is one."""
+    with wp.ScopedDevice("cpu"):
+        yield
 
 
 @pytest.fixture(scope="module")

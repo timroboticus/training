@@ -2,6 +2,7 @@
 
 import json
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ import torch
 pytest.importorskip("mujoco_warp")
 pytest.importorskip("rsl_rl")
 
+import warp as wp
 from robots_gym import SO101, PickTask, WorldConfig
 
 from training.gpu.arm import Arms
@@ -19,6 +21,13 @@ from training.gpu.scripted import pick
 from training.gpu.train import make_env, runner_config
 
 CONFIG = Path(__file__).parent.parent / "configs" / "arm-pick.toml"
+
+
+@pytest.fixture(autouse=True, scope="module")
+def on_the_processor() -> Iterator[None]:
+    """Warp would take a graphics card if there is one."""
+    with wp.ScopedDevice("cpu"):
+        yield
 
 
 @pytest.fixture(scope="module")
