@@ -5,7 +5,7 @@ minutes = 45
 num_envs = 4096
 steps_per_env = 16
 net_arch = [256, 128, 64]
-init_std = 0.4
+init_std = 0.4  # and 0.22, without entropy, for the last hour
 
 [env]
 episode_s = 40.0
