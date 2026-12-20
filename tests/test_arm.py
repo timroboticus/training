@@ -89,15 +89,23 @@ def test_practice_observes_like_the_task(robot: dict, config) -> None:
 
 
 def test_the_row_is_the_same_as_in_the_task(robot: dict, config) -> None:
-    """Column by column, from the same numbers."""
+    """Column by column, from the same numbers. The second arm's elbow servo is dead, the third's
+    elbow is limp."""
     env = Pick(robot, 4, scripted=0, spread=False, device="cpu")
+    env._dead[1:3], env._dies_at[:] = 2, 0
+    env._silent = torch.tensor([False, True, False, False])
     arms = env.arms
     env._look(everyone(arms))
     hand, points, _ = arms.hand()
+    angles, speeds, currents = arms.angles.clone(), arms.speeds.clone(), arms.torques * 0.857
+    for values in (angles, speeds, currents):
+        values[1, 2] = torch.nan
+    currents[2, 2] = 0.0
+    hand[1], points[1] = torch.nan, torch.nan
     signals = {
-        "joint_angles_rad": arms.angles,
-        "joint_speeds_rad_s": arms.speeds,
-        "joint_currents_a": arms.torques * 0.857,
+        "joint_angles_rad": angles,
+        "joint_speeds_rad_s": speeds,
+        "joint_currents_a": currents,
         "hand_m": hand,
         "hand_points": points,
         "goal_m": env._goal,

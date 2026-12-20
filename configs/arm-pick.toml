@@ -11,6 +11,8 @@ init_std = 0.35
 episode_s = 10.0
 # So many start with the block already in the hand, as the scripted rule held it.
 held_share = 0.3
+# So many have a joint that fails, limp or silent.
+fails = 0.4
 scripted = 48
 
 [ppo]

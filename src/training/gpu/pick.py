@@ -74,6 +74,7 @@ class Pick:
         held_share: float = 0.3,
         scripted: int = 48,
         spread: bool = True,
+        fails: float = 0.0,
         seed: int = 0,
         device: str = "cuda",
     ) -> None:
@@ -94,6 +95,10 @@ class Pick:
         self._seen = torch.full((num_envs, 4), torch.nan, device=a.device)
         self._box = torch.full((num_envs, 5), torch.nan, device=a.device)
         self._error = torch.zeros(num_envs, 3, device=a.device)
+        self._fails = fails
+        self._dead = torch.full((num_envs,), -1, device=a.device)
+        self._silent = torch.zeros(num_envs, dtype=torch.bool, device=a.device)
+        self._dies_at = torch.zeros(num_envs, dtype=torch.long, device=a.device)
         self._held_share = held_share if scripted else 0.0
         if scripted:
             self._bank(robot, scripted, seed)
@@ -172,6 +177,20 @@ class Pick:
         axes[:, 1, 0], axes[:, 1, 2] = -turn.sin(), turn.cos()
         self._box = torch.where(before, box_of(half, axes), self._box)
         self.episode_length_buf.masked_fill_(mask, 0)
+        # In some, a joint fails, before or on the way: with its servo, which then says nothing,
+        # or a link that it turns, as robots-gym's simulator does with `damage`.
+        joint = torch.randint(self.num_actions, (n,), device=self.device)
+        dead = torch.where(rand() < self._fails, joint, -1)
+        later = (rand() < 0.5) * torch.randint(self.max_episode_length, (n,), device=self.device)
+        self._dead = torch.where(mask, dead, self._dead)
+        self._silent = torch.where(mask, rand() < 0.5, self._silent)
+        self._dies_at = torch.where(mask, later, self._dies_at)
+
+    def _failed(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Joints that have failed by now, and those of them that say nothing."""
+        joints = torch.arange(self.num_actions, device=self.device)
+        dead = (joints == self._dead[:, None]) & (self.episode_length_buf >= self._dies_at)[:, None]
+        return dead, dead & self._silent[:, None]
 
     def _scaled(self, angles: torch.Tensor) -> torch.Tensor:
         """As an action of robots-gym."""
@@ -182,7 +201,8 @@ class Pick:
         """Updates what the camera saw, unless the arm hides a part of it."""
         a = self.arms
         at = a.block()
-        clear = where & ~a.hides(self._eye, at)
+        # It needs every angle to tell the arm from the thing.
+        clear = where & ~a.hides(self._eye, at) & ~self._failed()[1].any(1)
         now = torch.cat([at + self._error, torch.zeros_like(at[:, :1])], 1)
         self._seen = torch.where(clear[:, None], now, self._seen)
         box = box_of(a.half, a.block_turn())
@@ -200,14 +220,20 @@ class Pick:
         def rough(values: torch.Tensor, size: float) -> torch.Tensor:
             return values + self.noise * size * torch.randn_like(values)
 
-        currents = rough(a.torques * CURRENT_A_PER_NM, 0.05)
-        own = (rough(a.angles, 0.003), rough(a.speeds, 0.05), currents, rough(hand, 0.002), points)
-        policy = observe(*own, self._goal, self._last, self._seen, self._box)
+        dead, silent = self._failed()
+        lost = silent.any(1, keepdim=True)
+        currents = rough(a.torques * CURRENT_A_PER_NM, 0.05).masked_fill(dead, 0.0)
+        angles = rough(a.angles, 0.003).masked_fill(silent, 0.0)
+        speeds = rough(a.speeds, 0.05).masked_fill(silent, 0.0)
+        own = (angles, speeds, currents, rough(hand, 0.002).masked_fill(lost, 0.0))
+        policy = observe(
+            *own, points.masked_fill(lost, 0.0), self._goal, self._last, self._seen, self._box
+        )
         block, touched = a.block(), a.touches().float()
         left = (self.episode_length_buf / self.max_episode_length)[:, None]
         critic = [
             policy, (block - hand) * 5, (self._goal - block) * 5, a.block_turn().flatten(1),
-            a.block_speed(), across, touched, a.half * 20, left,
+            a.block_speed(), across, touched, a.half * 20, left, dead.float(), silent.float(),
         ]  # fmt: skip
         groups = {"policy": policy, "critic": torch.cat(critic, 1)}
         return TensorDict(groups, batch_size=self.num_envs, device=self.device)
@@ -215,6 +241,7 @@ class Pick:
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         a = self.arms
         change = actions.clamp(-1, 1)
+        a.limp(self._failed()[0])
         a.target.copy_((a.target + self._most * change).clamp(a.low, a.high))
         a.step()
         a.forward()

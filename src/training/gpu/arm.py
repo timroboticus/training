@@ -154,6 +154,8 @@ class Arms:
         self.density = torch.full((count,), 600.0, device=self.device)
         if spread:
             self._differ(spread)
+        self._gain, self._bias = self._own("actuator_gainprm"), self._own("actuator_biasprm")
+        self._strong = self._gain.clone(), self._bias.clone()
         self._graph = self._record(self._physics)
         self._forward = self._record(lambda: mjw.forward(self.model, self.data))
 
@@ -204,6 +206,12 @@ class Arms:
         for name in ("actuator_gainprm", "actuator_biasprm", "actuator_forcerange"):
             self._own(name).mul_(strength)
         self.density = factor(spread.density_kg_m3, 1)[:, 0]
+
+    def limp(self, failed: torch.Tensor) -> None:
+        """The joints in `failed`, one row per arm, turn freely, as with a broken servo or link."""
+        alive = (~failed).float()[..., None]
+        self._gain.copy_(self._strong[0] * alive)
+        self._bias.copy_(self._strong[1] * alive)
 
     @property
     def half(self) -> torch.Tensor:

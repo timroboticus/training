@@ -250,8 +250,8 @@ Not practised yet, so there are no results.
 
 ## The robot arm
 
-The SO-101 can practise picking up a block on an NVIDIA card too. **No network has been trained yet**, so the numbers in the
-config are a first guess. What it observes is the same row as robots-gym's `PickTask`.
+The SO-101 can practise picking up a block on an NVIDIA card too. robots-gym ships the network of `configs/arm-pick.toml`. What it
+observes is the same row as robots-gym's `PickTask`.
 
 ```sh
 go-task arm:scripted                                        # on the processor: does a scripted grasp hold in plain MuJoCo?
@@ -264,6 +264,20 @@ robots-gym, or `go-task arm:eval -- --policy FILE` in the root.
 - Every arm differs in friction, strength, delay, and size and weight of its block. Where the camera sees the block is wrong by as much as
   in robots-gym, and it doesn't see it while the arm is in between.
 - A part of the tries starts with the block already in the hand, as robots-gym's `PickRule` held it in plain MuJoCo.
+- In 40 % of the tries a joint fails, at the start or on the way: limp, or with its servo dead and silent, which also blinds the camera, as in
+  robots-gym's simulator with `damage`. Placed blocks in robots-gym, 100 each, before and after:
+
+| Failure | Before | After |
+| --- | --- | --- |
+| none (500 tries) | 99.0 % | 99.8 % |
+| wrist bend limp | 7 % | 100 % |
+| wrist roll limp | 94 % | 99 % |
+| gripper limp | 17 % | 89 % |
+| shoulder lift limp | 17 % | 43 % |
+| elbow limp | 6 % | 20 %, with less damage to itself |
+| shoulder turn limp, or any servo dead | 0 % | 0 % |
+
+  Without its angles a dead servo leaves the arm blind, and the network learned to do no harm then.
 
 ## Use it in your own project
 
