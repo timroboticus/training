@@ -133,6 +133,15 @@ new arenas, since the best of many has also been lucky. `runs/<name>` has `desig
 The score is how many goals a robot reaches until its first part fails. Lives are estimates: trust large differences, and look at
 what fails first.
 
+| In new arenas | Goals until something fails | What fails |
+| --- | --- | --- |
+| Rover | 2.9 million | caster |
+| Rover with its axle 30 mm nearer to the middle, caster 12 mm further ahead | 4.2 million | caster |
+| SO-101 placing blocks | 5700 | moving jaw |
+| SO-101 of ABS, with a gripper at half the speed and a faster arm | 5.7 million | gears of the gripper |
+
+A slower gripper alone gives 115 000 (on the tables of the search): the jaw hits the block as it shuts. Rovers took 10 minutes, arms 2.
+
 ## The humanoid
 
 Its networks are practised on an NVIDIA card with [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp)
