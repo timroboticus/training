@@ -1,0 +1,37 @@
+# Which rover reaches the most goals before its first part fails? Every option replaces text in the
+# robot file; `original` is always one. Designs whose wiring can't work are thrown out.
+driver = "scripted"
+population = 3
+generations = 1
+episodes = 64
+
+[world]
+obstacles = 6
+
+[task]
+time_limit_s = 30.0
+end_on_collision = false
+
+[choices.plate]
+aluminium = { 'chassis_material: "abs"' = 'chassis_material: "aluminium-6061"' }
+pla = { 'chassis_material: "abs"' = 'chassis_material: "pla"' }
+
+# A bigger wheel lifts the plate, so the caster needs a longer standoff.
+[choices.wheels]
+"70 mm" = { "wheel_radius_m: 0.03," = "wheel_radius_m: 0.035,", "wheel_mass_kg: 0.009" = "wheel_mass_kg: 0.0105", "spacer_m: 0.0142" = "spacer_m: 0.0192" }
+"80 mm" = { "wheel_radius_m: 0.03," = "wheel_radius_m: 0.04,", "wheel_mass_kg: 0.009" = "wheel_mass_kg: 0.012", "spacer_m: 0.0142" = "spacer_m: 0.0242" }
+
+# Closer to the middle, the axle carries more and the caster less.
+[choices.axle]
+"axle 35 mm back" = { "axle_offset_m: 0.050" = "axle_offset_m: 0.035" }
+"axle 20 mm back" = { "axle_offset_m: 0.050" = "axle_offset_m: 0.020" }
+
+[choices.battery]
+"battery at the axle" = { '(part: "battery", position_m: (0.0, 0.012, -0.035))' = '(part: "battery", position_m: (0.0, 0.012, 0.0155))', '(part: "pi", position_m: (-0.015, 0.010, 0.0155))' = '(part: "pi", position_m: (-0.015, 0.010, -0.035))' }
+
+# At 12.6 V, less of it gives the motors as much as the original gets.
+[choices.pack]
+"3 cells" = { "samsung-25r-2s1p-pack" = "keeppower-3s2p-5200mah", "max_duty: 0.7" = "max_duty: 0.47" }
+
+[choices.speed]
+"gentle 1 s ramp" = { "ramp_s: 0.5" = "ramp_s: 1.0" }

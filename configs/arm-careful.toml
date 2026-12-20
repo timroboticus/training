@@ -1,7 +1,7 @@
 # Like arm-reach.toml, with an arm that is worn, may touch its table, and pays for damage only. Set
 # `damage_penalty = 0.0` to see what it does without that price.
 seed = 0
-total_steps = 5_000_000
+total_steps = 2_500_000
 num_envs = 128
 frame_stack = 2
 device = "auto"
@@ -16,13 +16,11 @@ wear = [0.0, 0.5]
 [task]
 type = "robots_gym.arm:ReachTask"
 end_on_collision = false
-# Staying near the goal pays too, and must not pay more than being done.
-success_reward = 20.0
 # The price of one whole part.
 damage_penalty = 1e4
 
 [policy]
-net_arch = [64, 64]
+net_arch = [256, 128]
 
 # Anything from stable_baselines3.PPO.
 [ppo]
