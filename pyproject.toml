@@ -1,6 +1,6 @@
 [project]
 name = "training"
-version = "0.4.0"
+version = "0.5.0"
 description = "Reinforcement learning for robots built from real parts"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -41,8 +41,8 @@ conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]
 [tool.uv.sources]
 # Prebuilt where there is a wheel; elsewhere it is compiled, which needs Rust.
 robots-gym = [
-    { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.4.0/robots_gym-0.4.0-cp312-abi3-linux_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
-    { git = "https://github.com/timroboticus/robots-gym", tag = "v0.4.0", marker = "sys_platform != 'linux' or platform_machine != 'x86_64'" },
+    { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.5.0/robots_gym-0.5.0-cp312-abi3-linux_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+    { git = "https://github.com/timroboticus/robots-gym", tag = "v0.5.0", marker = "sys_platform != 'linux' or platform_machine != 'x86_64'" },
 ]
 torch = [
     { index = "pytorch-cpu", extra = "cpu" },

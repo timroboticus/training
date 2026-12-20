@@ -3,25 +3,25 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
-    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
-    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
-    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
-    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
     "python_full_version >= '3.14' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "python_full_version < '3.13' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
     "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
     "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
 ]
 conflicts = [[
@@ -104,10 +104,10 @@ version = "13.0.3.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -161,10 +161,10 @@ version = "13.2.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -673,10 +673,10 @@ version = "13.1.1.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -694,10 +694,10 @@ version = "13.4.3.11"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -725,10 +725,10 @@ version = "13.0.85"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -743,10 +743,10 @@ version = "13.2.86"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -761,10 +761,10 @@ version = "13.0.88"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -779,10 +779,10 @@ version = "13.2.86"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -797,10 +797,10 @@ version = "13.0.96"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -815,10 +815,10 @@ version = "13.2.86"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -833,10 +833,10 @@ version = "9.24.0.43"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -854,10 +854,10 @@ version = "9.28.1.4"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -876,10 +876,10 @@ version = "12.0.0.61"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -897,10 +897,10 @@ version = "12.2.0.57"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -918,10 +918,10 @@ version = "1.15.1.6"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -935,10 +935,10 @@ version = "1.17.1.22"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -962,10 +962,10 @@ version = "12.0.4.66"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -985,10 +985,10 @@ version = "12.2.0.11"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -1008,10 +1008,10 @@ version = "12.6.3.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -1029,10 +1029,10 @@ version = "12.7.10.12"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -1050,10 +1050,10 @@ version = "0.8.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -1068,10 +1068,10 @@ version = "0.8.1.post1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -1086,10 +1086,10 @@ version = "2.30.7"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -1103,10 +1103,10 @@ version = "2.32.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -1131,10 +1131,10 @@ version = "3.4.5"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -1148,10 +1148,10 @@ version = "3.8.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -1168,10 +1168,10 @@ version = "13.0.85"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -1186,10 +1186,10 @@ version = "13.2.86"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -1420,20 +1420,20 @@ wheels = [
 
 [[package]]
 name = "robots-gym"
-version = "0.4.0"
-source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.4.0#d92a2481ee6d12a2bc846c308642988146799adc" }
+version = "0.5.0"
+source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.5.0#b1736a03316d8cb7f432ce6db750a148bdc6ce56" }
 resolution-markers = [
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
-    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
-    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
-    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
-    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
     "python_full_version >= '3.14' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
-    "python_full_version < '3.13' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
     "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
+    "python_full_version < '3.13' and sys_platform == 'darwin' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'",
     "python_full_version < '3.13' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
 ]
 dependencies = [
@@ -1443,8 +1443,8 @@ dependencies = [
 
 [[package]]
 name = "robots-gym"
-version = "0.4.0"
-source = { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.4.0/robots_gym-0.4.0-cp312-abi3-linux_x86_64.whl" }
+version = "0.5.0"
+source = { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.5.0/robots_gym-0.5.0-cp312-abi3-linux_x86_64.whl" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
@@ -1455,7 +1455,7 @@ dependencies = [
     { name = "numpy" },
 ]
 wheels = [
-    { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.4.0/robots_gym-0.4.0-cp312-abi3-linux_x86_64.whl", hash = "sha256:0598db05a33eb040a47e2b6b4b60bc1c9b66c0c068d98e601038d489036916c8" },
+    { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.5.0/robots_gym-0.5.0-cp312-abi3-linux_x86_64.whl", hash = "sha256:77b3091c9c504388d52ef8d3d58bef8f514a02dd32d9a9e5f0309ec752479203" },
 ]
 
 [package.metadata]
@@ -1611,10 +1611,10 @@ version = "2.14.1+cu130"
 source = { registry = "https://download.pytorch.org/whl/cu130" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -1687,10 +1687,10 @@ version = "2.16.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 dependencies = [
@@ -1744,10 +1744,10 @@ version = "2.16.0+cpu"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux'))",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and ((platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux'))",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and ((platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux'))",
 ]
 dependencies = [
@@ -1788,13 +1788,13 @@ wheels = [
 
 [[package]]
 name = "training"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "gymnasium" },
     { name = "numpy" },
-    { name = "robots-gym", version = "0.4.0", source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.4.0#d92a2481ee6d12a2bc846c308642988146799adc" }, marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
-    { name = "robots-gym", version = "0.4.0", source = { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.4.0/robots_gym-0.4.0-cp312-abi3-linux_x86_64.whl" }, marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "robots-gym", version = "0.5.0", source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.5.0#b1736a03316d8cb7f432ce6db750a148bdc6ce56" }, marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
+    { name = "robots-gym", version = "0.5.0", source = { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.5.0/robots_gym-0.5.0-cp312-abi3-linux_x86_64.whl" }, marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "stable-baselines3" },
     { name = "tensorboard" },
     { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "extra == 'extra-8-training-cuda'" },
@@ -1828,8 +1828,8 @@ requires-dist = [
     { name = "gymnasium", specifier = ">=1.3,<2" },
     { name = "mujoco-warp", marker = "extra == 'warp'", specifier = ">=4.2,<5" },
     { name = "numpy", specifier = ">=2" },
-    { name = "robots-gym", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'", git = "https://github.com/timroboticus/robots-gym?tag=v0.4.0" },
-    { name = "robots-gym", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", url = "https://github.com/timroboticus/robots-gym/releases/download/v0.4.0/robots_gym-0.4.0-cp312-abi3-linux_x86_64.whl" },
+    { name = "robots-gym", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'", git = "https://github.com/timroboticus/robots-gym?tag=v0.5.0" },
+    { name = "robots-gym", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", url = "https://github.com/timroboticus/robots-gym/releases/download/v0.5.0/robots_gym-0.5.0-cp312-abi3-linux_x86_64.whl" },
     { name = "rsl-rl-lib", marker = "extra == 'warp'", specifier = ">=6.1,<7" },
     { name = "stable-baselines3", specifier = ">=2.9,<3" },
     { name = "tensorboard", specifier = ">=2.20" },
@@ -1852,10 +1852,10 @@ version = "3.8.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [
@@ -1875,10 +1875,10 @@ version = "3.9.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform != 'linux')",
 ]
 wheels = [

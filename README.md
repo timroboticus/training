@@ -174,7 +174,7 @@ No outside force ever helps it. The times are for an RTX 4070 Ti.
 
 ```sh
 uv init --python 3.12 my-project && cd my-project
-uv add "training @ git+https://github.com/timroboticus/training@v0.4.0"
+uv add "training @ git+https://github.com/timroboticus/training@v0.5.0"
 uv run train my_config.toml --check
 ```
 
