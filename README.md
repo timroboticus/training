@@ -173,6 +173,19 @@ legs that it walks on.
 
 No outside force ever helps it. The times are for an RTX 4070 Ti.
 
+## The Open Duck Mini
+
+A printed robot of 2 kg learns to walk from nothing: no policy of others, and no recorded movements. A rhythm says which foot should
+be in the air. `gpu/duck.py` is the exercise, with the limits of its servos at their voltage and speed, shoves, and floors that
+differ in friction, softness and slope.
+
+```sh
+go-task duck:train -- configs/duck-walk.toml --name duck    # then put runs/duck/policy.bin into its folder as walk.bin
+go-task duck:eval                                           # each wish 50 times for 10 s
+```
+
+Not practised yet, so there are no results.
+
 ## The robot arm
 
 The SO-101 can practise picking up a block on an NVIDIA card too. **No network has been trained yet**, so the numbers in the

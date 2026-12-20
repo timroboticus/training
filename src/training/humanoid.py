@@ -7,6 +7,8 @@ roaming the folder of the objects module in `$ROBOTS_OBJECTS`.
     humanoid roam [--robot ROBOT.ron] [--rooms 50]
     humanoid walk [--robot ROBOT.ron] [--each 50]
     humanoid course [--robot ROBOT.ron] [--rooms 50]
+
+`walk` also examines the Open Duck Mini: humanoid walk --robot open-duck-mini
 """
 
 import argparse
@@ -16,7 +18,15 @@ from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
-from robots_gym import HUMANOID, RobotVectorEnv, Signals, StepResult, Task, WorldConfig
+from robots_gym import (
+    HUMANOID,
+    OPEN_DUCK_MINI,
+    RobotVectorEnv,
+    Signals,
+    StepResult,
+    Task,
+    WorldConfig,
+)
 
 Array = NDArray[np.float32]
 HZ = 20
@@ -387,6 +397,8 @@ def main() -> None:
     parser.add_argument("--platform", action="store_true", help="steps and a platform in each room")
     args = parser.parse_args()
     warnings.filterwarnings("ignore", module="robots_gym")
+    if str(args.robot) == OPEN_DUCK_MINI.stem:
+        args.robot = OPEN_DUCK_MINI
     if args.exam == "walk":
         walks(args.robot, args.each)
     elif args.exam == "course":

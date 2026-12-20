@@ -20,6 +20,7 @@ RESUMED_RATE = 1e-4
 
 TASKS = {
     "course": "training.gpu.course:Course",
+    "duck": "training.gpu.duck:Duck",
     "getup": "training.gpu.getup:GetUp",
     "legs": "training.gpu.legs:Legs",
     "pick": "training.gpu.pick:Pick",

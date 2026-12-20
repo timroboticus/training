@@ -77,6 +77,23 @@ tasks:
     cmds:
       - "{{.WARP}} python -m training.gpu.train --robot runs/arm.json {{.CLI_ARGS}}"
 
+  duck:robot:
+    internal: true
+    cmds:
+      - mkdir -p runs
+      - "{{.WARP}} python -m robots_gym.practice runs/duck.json --robot open-duck-mini"
+
+  duck:train:
+    desc: "Practise walking with the Open Duck Mini on an NVIDIA card (pass -- configs/duck-walk.toml --name x [--resume MODEL.pt])"
+    deps: ["duck:robot"]
+    cmds:
+      - "{{.WARP}} python -m training.gpu.train --robot runs/duck.json {{.CLI_ARGS}}"
+
+  duck:eval:
+    desc: "How well the Open Duck Mini follows wishes in the simulator (pass -- [--robot ROBOT.ron] [--each 50])"
+    cmds:
+      - "{{.RUN}} humanoid walk --robot open-duck-mini {{.CLI_ARGS}}"
+
   arm:scripted:
     desc: "Let the scripted rule pick up blocks in plain MuJoCo, on the processor (pass -- [--tries 20])"
     deps: ["arm:robot"]

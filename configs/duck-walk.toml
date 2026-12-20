@@ -1,0 +1,20 @@
+# The Open Duck Mini learns to walk, from nothing. Practised on the graphics card.
+task = "duck"
+minutes = 60
+num_envs = 4096
+steps_per_env = 24
+net_arch = [256, 128, 128]
+init_std = 0.6
+
+[env]
+episode_s = 20.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.004
+num_learning_epochs = 5
+num_mini_batches = 4

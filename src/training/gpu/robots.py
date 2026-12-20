@@ -108,6 +108,52 @@ def cast(
     return torch.minimum(floor, hit)
 
 
+def host_model(
+    mjcf: str, joints: list[dict[str, Any]], limits: Sequence[float], boxes: int = 0
+) -> mj.MjModel:
+    """The robot alone on a floor without end, and its servos."""
+    spec = mj.MjSpec.from_string(mjcf)
+    floor, *walls = [g for g in spec.worldbody.geoms if g.name.startswith("static/")]
+    floor.name, floor.type = "floor", mj.mjtGeom.mjGEOM_PLANE
+    floor.pos, floor.size = [0, 0, 0], [0, 0, 1]
+    for wall in walls:
+        spec.delete(wall)
+    for body in spec.bodies:
+        body.sleep = mj.mjtSleepPolicy.mjSLEEP_AUTO
+    for i in range(boxes):
+        # Far below the floor until a room places it.
+        spec.worldbody.add_geom(
+            name=f"box {i}", type=mj.mjtGeom.mjGEOM_BOX, size=[0.1, 0.1, 0.1],
+            pos=[0, 0, -9], friction=[0.5, 0.005, 0.0001],
+        )  # fmt: skip
+    for old in list(spec.actuators):
+        spec.delete(old)
+    # MuJoCo's own position servo, which it can integrate at a lower rate than the drives'.
+    for joint, limit in zip(joints, limits, strict=True):
+        gears = joint["gear_efficiency"]
+        servo = spec.add_actuator(name=joint["name"], target=joint["name"])
+        servo.trntype = mj.mjtTrn.mjTRN_JOINT
+        servo.gaintype, servo.biastype = mj.mjtGain.mjGAIN_FIXED, mj.mjtBias.mjBIAS_AFFINE
+        servo.gainprm[0] = joint["stiffness_nm_per_rad"] * gears
+        servo.biasprm[1] = -joint["stiffness_nm_per_rad"] * gears
+        servo.biasprm[2] = -joint["damping_nm_s_per_rad"] * gears
+        servo.forcerange, servo.forcelimited = [-limit * gears, limit * gears], 1
+    spec.option.timestep = 1 / PHYSICS_HZ
+    return spec.compile()
+
+
+def mirrored_joints(host: mj.MjModel, names: list[str]) -> tuple[list[int], np.ndarray]:
+    """For each joint, the one on the other side and the sign that its angle has there."""
+    swap = {"left": "right", "right": "left"}
+    other = [names.index("_".join(swap.get(w, w) for w in n.split("_"))) for n in names]
+    data = mj.MjData(host)
+    mj.mj_forward(host, data)
+    axes = np.array([data.xaxis[host.joint(n).id] for n in names])
+    # A turn seen in a mirror across x keeps its x part and reverses the rest.
+    signs = np.sign((axes * [1, -1, -1] * axes[other]).sum(1))
+    return other, signs.astype(np.float32)
+
+
 class Robots:
     """`robot` is what `robots_gym.SimConfig.practice()` returns."""
 
@@ -126,7 +172,7 @@ class Robots:
         head = everything[len(self.joints) :]
         limits = list(torque_limits_nm or [j["torque_limit_nm"] for j in self.joints])
         every_limit = limits + [j["torque_limit_nm"] for j in head]
-        self.host = self._model(robot["mjcf"], everything, every_limit, boxes)
+        self.host = host_model(robot["mjcf"], everything, every_limit, boxes)
         names = [j["name"] for j in self.joints]
         self.device = torch.device("cuda")
 
@@ -148,7 +194,8 @@ class Robots:
         self.boxes = ids([self.host.geom(f"box {i}").id for i in range(boxes)])
         self.bumps = self.boxes
         """The boxes that it shouldn't touch."""
-        self.mirror, self.mirror_sign = self._mirrored(names)
+        self.mirror, signs = mirrored_joints(self.host, names)
+        self.mirror_sign = torch.tensor(signs, device=self.device)
         # What the camera sees of the robot. A box stands in for a cylinder.
         # Not what it is mounted on.
         others = (0, self.host.body("camera").id, self.host.body("head_tilt").id)
@@ -193,49 +240,6 @@ class Robots:
 
     def _geom(self, i: int) -> str:
         return self.host.geom(i).name
-
-    def _model(
-        self, mjcf: str, joints: list[dict[str, Any]], limits: Sequence[float], boxes: int
-    ) -> mj.MjModel:
-        spec = mj.MjSpec.from_string(mjcf)
-        floor, *walls = [g for g in spec.worldbody.geoms if g.name.startswith("static/")]
-        floor.name, floor.type = "floor", mj.mjtGeom.mjGEOM_PLANE
-        floor.pos, floor.size = [0, 0, 0], [0, 0, 1]
-        for wall in walls:
-            spec.delete(wall)
-        for body in spec.bodies:
-            body.sleep = mj.mjtSleepPolicy.mjSLEEP_AUTO
-        for i in range(boxes):
-            # Far below the floor until a room places it.
-            spec.worldbody.add_geom(
-                name=f"box {i}", type=mj.mjtGeom.mjGEOM_BOX, size=[0.1, 0.1, 0.1],
-                pos=[0, 0, -9], friction=[0.5, 0.005, 0.0001],
-            )  # fmt: skip
-        for old in list(spec.actuators):
-            spec.delete(old)
-        # MuJoCo's own position servo, which it can integrate at a lower rate than the drives'.
-        for joint, limit in zip(joints, limits, strict=True):
-            gears = joint["gear_efficiency"]
-            servo = spec.add_actuator(name=joint["name"], target=joint["name"])
-            servo.trntype = mj.mjtTrn.mjTRN_JOINT
-            servo.gaintype, servo.biastype = mj.mjtGain.mjGAIN_FIXED, mj.mjtBias.mjBIAS_AFFINE
-            servo.gainprm[0] = joint["stiffness_nm_per_rad"] * gears
-            servo.biasprm[1] = -joint["stiffness_nm_per_rad"] * gears
-            servo.biasprm[2] = -joint["damping_nm_s_per_rad"] * gears
-            servo.forcerange, servo.forcelimited = [-limit * gears, limit * gears], 1
-        spec.option.timestep = 1 / PHYSICS_HZ
-        return spec.compile()
-
-    def _mirrored(self, names: list[str]) -> tuple[list[int], torch.Tensor]:
-        """For each joint, the one on the other side and the sign that its angle has there."""
-        swap = {"left": "right", "right": "left"}
-        other = [names.index("_".join(swap.get(w, w) for w in n.split("_"))) for n in names]
-        data = mj.MjData(self.host)
-        mj.mj_forward(self.host, data)
-        axes = np.array([data.xaxis[self.host.joint(n).id] for n in names])
-        # A turn seen in a mirror across x keeps its x part and reverses the rest.
-        signs = np.sign((axes * [1, -1, -1] * axes[other]).sum(1))
-        return other, torch.tensor(signs, device=self.device, dtype=torch.float32)
 
     def _differ(self, spread: Spread) -> None:
         def factor(limits: tuple[float, float], width: int) -> torch.Tensor:
