@@ -20,6 +20,7 @@ LOOK_STEPS = DECISION_HZ // 5
 NEAR_M = 0.03
 """From the goal. The same as in robots-gym's `PickTask`."""
 SIDE_M = (0.03, 0.055)
+OPEN_RAD = 0.9
 PLACE_ERROR_M = 0.003
 """Standard deviation of where the camera sees a block, along each axis. 2.1 mm in the middle and
 4.9 mm at most over 50 tables in robots-gym's simulator, with a little more for a camera
@@ -252,15 +253,23 @@ class Pick:
         lifted = ((block[:, 1] - half) / 0.05).clamp(0, 1) * held
         # At the goal it gets everything that holding is worth, so that letting go costs nothing.
         done = (there & lies).float()
-        carried = torch.maximum(lifted, done)
+        # Nor does lowering it there, which is the way to get there.
+        over = there & held
+        lowered = over * (1 - (block[:, 1] - half) / 0.1).clamp(0, 1)
+        carried = torch.maximum(torch.maximum(lifted, done), over.float())
+        opened = ((a.angles[:, -1] - a.low[-1]) / OPEN_RAD).clamp(0, 1)
         parts = {
             "near": 0.5 * torch.maximum(1 - torch.tanh((block - hand).norm(dim=1) / 0.08), done),
             "down": 0.1 * (-points[:, 1]).clamp(0, 1),
             "held": 0.5 * torch.maximum(held.float(), done),
             "lifted": 0.5 * carried,
             "carried": 2.0 * carried * (1 - torch.tanh(away / 0.1)),
+            "lowered": 1.0 * torch.maximum(lowered, done),
             "there": 1.0 * done,
-            "placed": 3.0 * placed,
+            # By chance it would hardly ever open its hand far enough, or take it away.
+            "open": 2.0 * done * opened,
+            "leaves": 3.0 * done * opened * ((block - hand).norm(dim=1) / 0.1).clamp(0, 1),
+            "placed": 4.0 * placed,
             "effort": -0.02 * change.square().sum(1),
             "torque": -0.02 * (a.torques / a.limits).square().sum(1),
         }
