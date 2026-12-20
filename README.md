@@ -118,6 +118,10 @@ faster than they do now ([ADR 0027](https://github.com/timroboticus/robots/blob/
 training on 16 threads). On 1000 unseen goals it gets there 97% of the time within 1.5 cm, in 1.4 s (median), without touching the table.
 Paid by the metre instead of for precision, the same arm stalled at 25%, 2 to 3 cm off.
 
+`configs/arm-careful.toml` lets it touch the table and puts a price on damage. That made no useful difference: with and without the price,
+the arm never touches the table once it has learned, since that only costs time, and its weakest part would last for more than 10 000 hours.
+With the price it reached 92% of 500 goals, without it 96% (one training each).
+
 ## Generations of robots
 
 `go-task generations -- configs/rover-generations.toml` looks for a better robot instead of a better network. The file lists
