@@ -100,16 +100,17 @@ with `damage_penalty = 0.0` (one training each, 6 million steps, 33 minutes on 8
 
 | 1000 unseen arenas | Reached the goal | Harm per episode | of which motors | Touched something | Hottest motor |
 | --- | --- | --- | --- | --- | --- |
-| New robot, damage priced | 92.2% | 3.7e-6 | 0.5e-6 | 21.5%, 1.0 s | 44 °C |
-| New robot, no price | 92.4% | 4.2e-6 | 0.7e-6 | 21.6%, 0.8 s | 59 °C |
-| Worn, up to 1 part broken, priced | 82.3% | 4.0e-6 | 0.3e-6 | 22.0%, 1.6 s | 78 °C |
-| Worn, up to 1 part broken, no price | 82.6% | 5.3e-6 | 1.0e-6 | 22.8%, 1.2 s | 55 °C |
-| Worn 0.8, 2 parts broken, priced | 43.8% | 5.0e-6 | 0.6e-6 | 31.0%, 5.5 s | 126 °C |
-| Worn 0.8, 2 parts broken, no price | 52.6% | 6.1e-6 | 0.9e-6 | 31.6%, 3.8 s | 80 °C |
+| New robot, damage priced | 92.2% | 1.1e-6 | 0.4e-6 | 21.4%, 1.0 s | 52 °C |
+| New robot, no price | 92.6% | 1.5e-6 | 0.7e-6 | 21.7%, 0.8 s | 45 °C |
+| Worn, up to 1 part broken, priced | 82.3% | 1.0e-6 | 0.4e-6 | 22.2%, 1.8 s | 114 °C |
+| Worn, up to 1 part broken, no price | 82.7% | 1.9e-6 | 1.1e-6 | 22.4%, 1.1 s | 57 °C |
+| Worn 0.8, 2 parts broken, priced | 43.1% | 1.4e-6 | 0.6e-6 | 30.8%, 5.7 s | 129 °C |
+| Worn 0.8, 2 parts broken, no price | 52.3% | 1.8e-6 | 0.9e-6 | 31.8%, 4.0 s | 81 °C |
 
-A price on damage does lower it, by 12 to 24%, mostly in the motors, and costs no success as long as little is broken. It doesn't teach the
-rover to keep away from things, because bumping into them at its speed hardly hurts it: most of its wear is its caster rolling. With two
-parts broken it gets to the goal less often. With worn robots its hottest motor was hotter. With one training each, small differences may be chance.
+A price on damage lowers it by 22 to 46%, mostly in the motors, and costs no success as long as little is broken. It doesn't teach the
+rover to keep away from things, because bumping into them at its speed hardly hurts it. With two parts broken it gets to the goal less
+often, and its hottest motor was hotter. With one training each, small differences may be chance. Both were trained while casters wore
+faster than they do now ([ADR 0027](https://github.com/timroboticus/robots/blob/main/docs/decisions/0027-generations-of-robots.md)), and measured after that.
 
 ## Generations of robots
 
