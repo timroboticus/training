@@ -16,6 +16,8 @@ wear = [0.0, 0.5]
 [task]
 type = "robots_gym.arm:ReachTask"
 end_on_collision = false
+# Staying near the goal pays too, and must not pay more than being done.
+success_reward = 20.0
 # The price of one whole part.
 damage_penalty = 1e4
 

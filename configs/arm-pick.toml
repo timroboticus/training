@@ -1,5 +1,5 @@
 # The SO-101 arm picks up a block that its camera sees, brings it to a goal and lets go. Practised on the
-# graphics card. Not trained yet: the numbers are a first guess.
+# graphics card. robots-gym ships the network of such a run.
 task = "pick"
 minutes = 60
 num_envs = 4096
