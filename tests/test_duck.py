@@ -4,11 +4,11 @@ import json
 import tomllib
 from pathlib import Path
 
-import mujoco as mj
 import numpy as np
 import pytest
 import torch
 
+mj = pytest.importorskip("mujoco")
 pytest.importorskip("mujoco_warp")
 pytest.importorskip("rsl_rl")
 
