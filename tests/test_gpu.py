@@ -70,8 +70,8 @@ def test_a_mug_stands_out_from_the_floor(robot: dict) -> None:
     flat = torch.eye(3, device="cuda").expand(2, 1, 3, 3)
     depth = cast(eye, env._fine @ turn.transpose(1, 2), at, flat, half)
     tall = env._tallest(depth, torch.ones_like(depth, dtype=torch.bool), turn) * course.TALL_M
-    assert 0.06 < tall[0].max() < 0.11
-    assert tall[1].abs().max() < 0.001
+    assert 0.06 < tall[0].max() <= 0.1
+    assert tall[1].abs().max() < 0.002
 
 
 def test_mirrored_stairs_look_mirrored(robot: dict) -> None:

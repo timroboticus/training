@@ -51,7 +51,8 @@ FAR_M, AGO_S = 5.0, 5.0
 PIXELS = WIDTH * HEIGHT
 PART, CAMERA = 6, (96, 54)
 """The camera's own picture, and how many of its rows and columns make one pixel of the pilot's."""
-EYE_M, TALL_M = 0.82, 0.3
+EYE_M, TALL_M = 0.82, 0.1
+FLOOR_M = (0.12, 0.03)
 AHEAD_MPS, TURN_RAD_S = 1.0, 1.5
 
 # How the engine reads tags, and `course.rs` in robots-gym builds slaloms.
@@ -279,11 +280,21 @@ class Course(Roam):
 
     def _tallest(self, depth: torch.Tensor, seen: torch.Tensor, turn: torch.Tensor) -> torch.Tensor:
         """The height of the tallest thing in each part of the picture, as `walker.rs` does."""
-        # It knows which way is up only so well.
+        # It knows which way is up only so well, so it looks for the floor in the picture.
         up = torch.zeros(len(depth), 3, device=self.device)
         up[:, 2] = 1.0
         up[:, :2] = self.noise * 0.02 * torch.randn_like(up[:, :2])
-        high = EYE_M + (self._fine @ turn.transpose(1, 2) @ up[..., None])[..., 0] * depth
+        rays = self._fine @ turn.transpose(1, 2)
+        high = EYE_M + (rays @ up[..., None])[..., 0] * depth
+        at = torch.cat([torch.ones_like(depth)[..., None], rays[..., :2] * depth[..., None]], -1)
+        at, flat = torch.where(seen[..., None], at, 0.0), torch.where(seen, high, 0.0)
+        floor = torch.zeros(len(depth), 3, 1, device=self.device)
+        for near_m in FLOOR_M:
+            near = ((flat - (at @ floor)[..., 0]).abs() < near_m) & seen
+            these = at * near[..., None]
+            square = these.transpose(1, 2) @ these + torch.eye(3, device=self.device)
+            floor = torch.linalg.solve(square, these.transpose(1, 2) @ flat[..., None])
+        high = high - (at @ floor)[..., 0]
         high = torch.where(seen, high, -torch.inf)
         high = high.unflatten(1, (HEIGHT, PART // 2, WIDTH, PART // 2)).amax((2, 4)).flatten(1)
         return torch.where(high.isfinite(), (high / TALL_M).clamp(-0.5, 1), 0.0)
