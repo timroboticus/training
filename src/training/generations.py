@@ -78,9 +78,14 @@ class _Pick:
 
     def __init__(self, config: SimConfig) -> None:
         self._rule = PickRule(config)
+        self._time_s = np.zeros(0)
 
     def __call__(self, observations: np.ndarray, signals: Signals, first: bool) -> np.ndarray:
-        return self._rule(signals, np.full(len(observations), first))
+        time_s = signals["time_s"][:, 0]
+        # The clock starts again with a new episode.
+        restarted = np.full(len(time_s), True) if first else time_s < self._time_s
+        self._time_s = time_s
+        return self._rule(signals, restarted)
 
 
 def _driver(plan: Plan, world: WorldConfig) -> tuple[Driver, WorldConfig]:

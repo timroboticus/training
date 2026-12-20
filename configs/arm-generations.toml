@@ -1,0 +1,25 @@
+# Which SO-101 places the most blocks before its first part fails? See rover-generations.toml.
+driver = "pick"
+population = 6
+generations = 3
+episodes = 64
+
+[world]
+robot = "SO101"
+thing = "block"
+
+[task]
+type = "robots_gym.arm:PickTask"
+
+# What its links are printed from.
+[choices.links]
+abs = { 'material: "pla"' = 'material: "abs"' }
+
+# The speed that the program on its computer allows.
+[choices.arm]
+"slower arm" = { "max_speed_rad_s: 2.0" = "max_speed_rad_s: 1.5" }
+"faster arm" = { "max_speed_rad_s: 2.0" = "max_speed_rad_s: 3.0" }
+
+[choices.gripper]
+"gentle gripper" = { "torque_limit_nm: 1.47" = "torque_limit_nm: 0.8" }
+"slow gripper" = { "max_speed_rad_s: 3.0, start_rad: 0.6" = "max_speed_rad_s: 1.5, start_rad: 0.6" }
