@@ -283,7 +283,7 @@ robots-gym, or `go-task arm:eval -- --policy FILE` in the root.
 
 ```sh
 uv init --python 3.12 my-project && cd my-project
-uv add "training @ git+https://github.com/timroboticus/training@v0.6.0"
+uv add "training @ git+https://github.com/timroboticus/training@v0.7.0"
 uv run train my_config.toml --check
 ```
 
