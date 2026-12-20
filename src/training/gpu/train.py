@@ -15,8 +15,12 @@ import numpy as np
 import torch
 from rsl_rl.runners import OnPolicyRunner
 
+RESUMED_RATE = 1e-4
+
 TASKS = {
+    "course": "training.gpu.course:Course",
     "getup": "training.gpu.getup:GetUp",
+    "legs": "training.gpu.legs:Legs",
     "roam": "training.gpu.roam:Roam",
     "stairs": "training.gpu.stairs:Stairs",
 }
@@ -101,6 +105,8 @@ def train(
             value.requires_grad_(False)
         if hasattr(env, "resumed"):
             env.resumed()
+    # Some actions can't bear as much noise as others.
+    most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device="cuda")
     limit_s = 60 * (minutes or config["minutes"])
     began = time.monotonic()
 
@@ -111,10 +117,15 @@ def train(
         share = (time.monotonic() - began) / limit_s
         # Beyond its limit the noise would get no gradient and never shrink again.
         spread = runner.alg.get_policy().distribution.std_param
-        spread.data.clamp_(max=config["init_std"])
+        spread.data.copy_(torch.minimum(spread.data, most))
         # A network that came from elsewhere is kept until the critic knows what it is worth.
+        learns = time.monotonic() - began > critic_s
         for value in runner.alg.get_policy().parameters():
-            value.requires_grad_(time.monotonic() - began > critic_s)
+            if learns and not value.requires_grad:
+                # A network that doesn't change drives the adaptive rate up to its limit, and the
+                # first steps at that rate would wreck it.
+                runner.alg.learning_rate = RESUMED_RATE
+            value.requires_grad_(learns)
         if iteration % 50 == 0:
             save_network(runner.alg.get_policy(), run / "policy.bin")
         if share >= 1:

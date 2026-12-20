@@ -1,0 +1,22 @@
+# The humanoid learns to walk faster and to turn on the spot. Practised on the graphics card.
+task = "legs"
+minutes = 45
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.4
+# It begins as the policy that walks, and learns corrections.
+quiet_start = true
+
+[env]
+episode_s = 20.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.002
+num_learning_epochs = 4
+num_mini_batches = 4

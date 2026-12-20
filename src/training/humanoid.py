@@ -5,6 +5,8 @@ roaming the folder of the objects module in `$ROBOTS_OBJECTS`.
     humanoid getup [--robot ROBOT.ron] [--each 50] [--where wall corner gap table steps]
     humanoid stairs [--robot ROBOT.ron] [--each 50] [--steps 0.04 0.08 0.12 0.15 0.18]
     humanoid roam [--robot ROBOT.ron] [--rooms 50]
+    humanoid walk [--robot ROBOT.ron] [--each 50]
+    humanoid course [--robot ROBOT.ron] [--rooms 50]
 """
 
 import argparse
@@ -202,7 +204,7 @@ class TurnAway:
         self._side[fresh] = np.where(right > left, 1.0, -1.0)[fresh]
         self._was_near = near
         action = np.zeros((len(near), 6), np.float32)
-        action[:, 0] = np.where(near, 0.0, 0.8)
+        action[:, 0] = np.where(near, 0.0, 0.4)
         action[:, 1] = np.where(near, self._side, 0.0)
         return action
 
@@ -254,11 +256,129 @@ def rooms(robot: Path, count: int, platform: bool, minutes: float = 2.0) -> None
             print(f"         got onto the platform in {(highest >= 0.2).sum()} rooms")
 
 
+def walks(robot: Path, each: int, seconds: float = 10.0) -> None:
+    """How well it follows wishes: of the speed ahead, of turning right and of stepping right."""
+    wishes = {
+        "half ahead": (0.5, 0.0, 0.0),
+        "ahead": (1.0, 0.0, 0.0),
+        "back": (-0.5, 0.0, 0.0),
+        "turn left on the spot": (0.0, -1.0, 0.0),
+        "turn right on the spot": (0.0, 1.0, 0.0),
+        "ahead in a curve": (1.0, 0.5, 0.0),
+        "step left": (0.0, 0.0, -1.0),
+        "step right": (0.0, 0.0, 1.0),
+        "ahead, stop, turn, again": (1.0, 0.0, 0.0),
+    }
+    world = WorldConfig(robot=robot, control_hz=HZ, obstacles=0, arena_size_m=40.0, picture_px=None)
+    print(f"{seconds:g} s of each wish, {each} times; speeds after the first 2 s:")
+    for name, wish in wishes.items():
+        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
+        signals, action = robots.signals, np.zeros_like(robots.still)
+        went, turned, fell = np.zeros((each, 2)), np.zeros(each), np.zeros(each, np.bool_)
+        for step in range(int(seconds * HZ)):
+            action[:, :3] = wish
+            if "stop" in name:
+                action[:, :3] = [(1, 0, 0), (0, 0, 0), (0, 1, 0)][step // HZ % 3]
+            at, heading = signals["true_position"][:, [0, 2]], signals["true_heading"][:, 0]
+            signals = robots.step(action)
+            fell |= signals["true_up"][:, 0] < 0.6
+            if step >= 2 * HZ:
+                off = signals["true_position"][:, [0, 2]] - at
+                sin, cos = np.sin(heading), np.cos(heading)
+                went[:, 0] -= off[:, 0] * sin + off[:, 1] * cos
+                went[:, 1] += off[:, 0] * cos - off[:, 1] * sin
+                turn = signals["true_heading"][:, 0] - heading
+                turned -= (turn + np.pi) % (2 * np.pi) - np.pi
+        left = ~fell
+        ahead, right = went[left].mean(0) / (seconds - 2) if left.any() else (np.nan, np.nan)
+        turn = turned[left].mean() / (seconds - 2) if left.any() else np.nan
+        print(
+            f"  {name:25} ahead {ahead:+.2f} m/s, right {right:+.2f} m/s, turns right"
+            f" {turn:+.2f} rad/s, fell {fell.sum():2} of {each}"
+        )
+
+
+class Seek:
+    """The simple rule to compare with: looks around for the post, then walks at it, and turns to
+    the freer side while something is near."""
+
+    def __init__(self) -> None:
+        self._away = TurnAway()
+        self._step = 0
+
+    def __call__(self, signals: Signals) -> Array:
+        self._step += 1
+        right, _, ago_s = signals["tag"].T
+        known = np.isfinite(right) & (np.nan_to_num(ago_s, nan=99.0) < 10)
+        action = self._away(signals)
+        near = action[:, 0] == 0
+        # A look from one side to the other takes 4 s.
+        sweep = np.sin(2 * np.pi * self._step / HZ / 4)
+        action[:, 4] = np.where(known, np.clip(right / 1.57, -1, 1), sweep)
+        # What is near only counts where it goes.
+        near &= np.abs(np.nan_to_num(signals["joint_angles_rad"][:, -2])) < 0.4
+        action[:, 5] = 0.3
+        towards = np.clip(np.nan_to_num(right), -1, 1)
+        action[:, 0] = np.where(near | ~known, 0.0, 0.8)
+        action[:, 1] = np.where(near, action[:, 1], np.where(known, towards, 0.5))
+        return action
+
+
+def to_post(signals: Signals) -> Array:
+    return -own_way(signals)
+
+
+THERE_M = 0.6
+
+
+def course(robot: Path, count: int, limit_s: float = 60.0) -> None:
+    pilots: dict[str, Callable[[], Callable[[Signals], Array]]] = {
+        "pilot": lambda: to_post,
+        "rule": Seek,
+    }
+    print(f"To the post within {limit_s:g} s, {count} times each, clean if it touches nothing:")
+    for place in ("slalom", "furnished"):
+        world = WorldConfig(
+            robot=robot,
+            control_hz=HZ,
+            course=True,
+            arena_size_m=10.0,
+            furnished=place == "furnished",
+            room_size_m=(5.0, 7.0),
+            robot_radius_m=0.3,
+            picture_px=None,
+        )
+        for name, pilot in pilots.items():
+            robots, steer = Robots(world, range(FIRST_SEED, FIRST_SEED + count)), pilot()
+            signals = robots.signals
+            took, fell = np.full(count, np.nan), np.zeros(count, np.bool_)
+            touched, seen = np.zeros(count, np.bool_), np.zeros(count)
+            for step in range(int(limit_s * HZ)):
+                signals = robots.step(steer(signals))
+                going = np.isnan(took)
+                fell |= going & (signals["mode"][:, 0] == FALLEN)
+                touched |= going & (signals["touching_s"][:, 0] > 0)
+                seen += going & (np.nan_to_num(signals["tag"][:, 2], nan=99.0) < 0.5)
+                took[going & (signals["true_distance_m"][:, 0] < THERE_M)] = (step + 1) / HZ
+                if not going.any():
+                    break
+            there = np.isfinite(took)
+            clean = there & ~fell & ~touched
+            lasted = np.where(there, took, limit_s)
+            pace = took[clean] / signals["true_way_m"][clean, 0]
+            typical = f", {np.median(pace):.1f} s per metre of the way" if clean.any() else ""
+            print(
+                f"  {place:9} {name:5} clean {clean.sum():2} of {count}{typical}; got there"
+                f" {there.sum()}, fell {fell.sum()}, touched {touched.sum()};"
+                f" saw the post {(seen / HZ / lasted).mean():.0%} of the time"
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("exam", choices=["getup", "stairs", "roam"])
+    parser.add_argument("exam", choices=["getup", "stairs", "roam", "walk", "course"])
     parser.add_argument("--robot", type=Path, default=HUMANOID)
     parser.add_argument("--each", type=int, default=50, help="falls or flights of each kind")
     parser.add_argument("--where", nargs="+", metavar="PLACE", help="fall between things instead")
@@ -267,7 +387,11 @@ def main() -> None:
     parser.add_argument("--platform", action="store_true", help="steps and a platform in each room")
     args = parser.parse_args()
     warnings.filterwarnings("ignore", module="robots_gym")
-    if args.exam == "stairs":
+    if args.exam == "walk":
+        walks(args.robot, args.each)
+    elif args.exam == "course":
+        course(args.robot, args.rooms)
+    elif args.exam == "stairs":
         stairs(args.robot, args.steps, args.each)
     elif args.where:
         falls_between_things(args.robot, args.where, args.each)

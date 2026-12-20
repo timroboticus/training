@@ -1,0 +1,23 @@
+# The humanoid finds a post by camera and gets there fast, touching nothing. Practised on the
+# graphics card.
+task = "course"
+minutes = 45
+num_envs = 4096
+steps_per_env = 16
+net_arch = [256, 128, 64]
+init_std = 0.4
+
+[env]
+episode_s = 40.0
+room_m = [5.0, 7.0]
+legs = "runs/legs-4/policy.bin"
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.001
+num_learning_epochs = 4
+num_mini_batches = 4

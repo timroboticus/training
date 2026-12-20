@@ -72,7 +72,7 @@ def test_check_finds_mistakes_without_training(
     pictures = '[task]\ntype = "robots_gym:FindTask"\n[world]\nrobot = "ROVER_CAM"\nmarker = true\n'
     for text, message in (
         (pictures, "pictures is not supported"),
-        ('[world]\nrobot = "ROVER"\n', "built in are ROVER_CAM"),
+        ('[world]\nrobot = "ROVER"\n', "built in are .*ROVER_CAM"),
     ):
         path.write_text(text)
         with pytest.raises(ValueError, match=message):

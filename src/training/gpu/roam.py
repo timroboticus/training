@@ -39,7 +39,7 @@ CLIMB_S = 2.0
 CELL_M = 0.2
 CELLS = 40
 BODY_M = 0.3
-WALLS, TABLES, BLOCKS, THINGS = 4, 2, 6, 6
+WALLS, TABLES, BLOCKS, THINGS = 4, 4, 6, 14
 STEPS, RAILS = 4, 2
 FURNITURE = WALLS + 5 * TABLES + BLOCKS + THINGS
 BOXES = FURNITURE + STEPS + RAILS
@@ -125,10 +125,10 @@ class Roam:
             lowest = min(lowest, data.geom_xpos[foot][2] - reach - data.qpos[2])
         return 0.002 - lowest
 
-    def _rooms(self) -> tuple[torch.Tensor, ...]:
+    def _rooms(self, n: int) -> tuple[torch.Tensor, ...]:
         """Walls, tables, blocks along them or anywhere, and things on the floor: places, half
         sizes and turns of the boxes, half the width of the rooms, and the platforms."""
-        n, device = self.num_envs, self.device
+        device = self.device
 
         def between(low: float, high: float, *shape: int) -> torch.Tensor:
             return low + (high - low) * torch.rand(n, *shape, device=device)
@@ -144,11 +144,15 @@ class Roam:
         for table in range(TABLES):
             first = WALLS + 5 * table
             size = torch.stack([between(0.3, 0.8), between(0.3, 0.5)], -1)
+            # Half of them are chairs.
+            chair = table >= TABLES // 2
+            if chair:
+                size = between(0.18, 0.25, 2)
             middle = between(-1, 1, 2) * (room[:, None] - 0.5)
             turn, height, leg = (
                 between(-torch.pi, torch.pi),
-                between(0.4, 0.8),
-                between(0.015, 0.04),
+                between(0.4, 0.5) if chair else between(0.4, 0.8),
+                between(0.015, 0.02) if chair else between(0.015, 0.04),
             )
             here = torch.rand(n, device=device) < 0.5
             yaw[:, first : first + 5] = turn[:, None]
@@ -168,9 +172,11 @@ class Roam:
                 size, height = between(0.15, 0.6, 2), between(0.15, 0.7)
                 at_wall, here = torch.rand(2, n, device=device) < 0.75
             else:
-                size, height = between(0.03, 0.2, 2), between(0.03, 0.25)
+                # Mostly as small as a mug or a ball, which is what it trips over.
+                size = 0.02 + 0.16 * between(0, 1, 2).square()
+                height = 0.015 + 0.2 * between(0, 1).square()
                 at_wall = torch.zeros(n, dtype=torch.bool, device=device)
-                here = torch.rand(n, device=device) < 0.7
+                here = torch.rand(n, device=device) < 0.95
             place = between(-1, 1, 2) * room[:, None]
             axis = torch.rand(n, device=device) < 0.5
             against = place.sign() * (room[:, None] - size)
@@ -187,7 +193,7 @@ class Roam:
         """Steps up to a platform against a wall, as in `room.rs` in objects, with no furniture in
         front of them. Returns turn, side, front, width, depth of a step, length and rise: in a
         frame that is turned so that the steps go up along y."""
-        n, device = self.num_envs, self.device
+        n, device = len(room), self.device
 
         def between(low: float, high: float) -> torch.Tensor:
             return low + (high - low) * torch.rand(n, device=device)
@@ -235,7 +241,7 @@ class Roam:
 
     def _restart(self, mask: torch.Tensor) -> None:
         r, n = self.robots, self.num_envs
-        at, half, yaw, room, platform = self._rooms()
+        at, half, yaw, room, platform = self._rooms(n)
         # The freest of some places, where half a metre around it is enough.
         places = (2 * torch.rand(n, 48, 2, device=self.device) - 1) * (room[:, None, None] - 0.4)
         space = _distance(places, at, half, yaw).amin(-1).clamp(max=0.5)

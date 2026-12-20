@@ -93,7 +93,7 @@ Training `configs/goal.toml` from scratch took 14 minutes; that policy reached t
 
 ## The humanoid
 
-Its three networks are practised on an NVIDIA card with [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp)
+Its networks are practised on an NVIDIA card with [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp)
 and [rsl-rl](https://github.com/leggedrobotics/rsl_rl), thousands of robots at once. Only the examination counts:
 in our own simulator, with its motors, battery, sensor errors and delays. Get its files first with
 `uv run python -m robots_gym.get humanoid`.
@@ -102,6 +102,8 @@ in our own simulator, with its motors, battery, sensor errors and delays. Get it
 go-task humanoid:eval -- getup    # 200 unseen falls
 go-task humanoid:eval -- getup --where wall corner gap table steps
 go-task humanoid:eval -- stairs   # 50 flights of each height, up and down again
+go-task humanoid:eval -- walk     # how well it follows wishes
+go-task humanoid:eval -- course   # 50 slaloms and 50 furnished rooms, to a post
 go-task humanoid:eval -- roam     # 50 unseen furnished rooms; needs $ROBOTS_OBJECTS. --platform adds steps
 go-task humanoid:train -- configs/humanoid-roam.toml --name roam
 ```
@@ -110,36 +112,45 @@ go-task humanoid:train -- configs/humanoid-roam.toml --name roam
 | --- | --- | --- |
 | open floor, from its back | 50 of 50 | 2.9 s |
 | open floor, from its belly | 50 of 50 | 1.5 s |
-| open floor, from its left side | 49 of 50 | 2.1 s |
+| open floor, from its left side | 49 of 50 | 2.0 s |
 | open floor, from its right side | 50 of 50 | 1.8 s |
 | beside a wall | 49 of 50 | 1.6 s |
 | in a corner | 49 of 50 | 2.9 s |
-| on steps | 40 of 50 | 7.2 s |
+| on steps | 44 of 50 | 6.1 s |
 | under a table | 7 of 50 | 8.9 s |
 | between two objects | 2 of 50 | 8.1 s |
 
 | Stairs: 4 steps, over a landing and down again | Up | Up and down without falling |
 | --- | --- | --- |
 | 4 and 8 cm | 100 of 100 | 100 of 100 |
-| 10 cm | 50 of 50 | 49 of 50 |
-| 12 cm | 46 of 50 | 40 of 50 |
-| 15 cm | 3 of 50 | 1 of 50 |
+| 10 cm | 50 of 50 | 50 of 50 |
+| 12 cm | 48 of 50 | 46 of 50 |
+| 15 cm | 3 of 50 | 3 of 50 |
 | 18 cm | 0 of 50 | 0 of 50 |
 
 | Roaming: 2 minutes in each of 50 rooms | Pilot | Simple rule (turn away from what is near) |
 | --- | --- | --- |
-| Visited of the floor it can get to | 72% | 64% |
-| Touched something, per room | 48 times, 40 s | 57 times, 46 s |
-| Falls in all 50 rooms, and got up again | 57, 44 | 37, 33 |
-| With steps of 5 to 12 cm and a platform: visited | 60% | 60% |
-| ... falls, and got up again | 82, 73 | 51, 45 |
-| ... rooms where it got onto the platform | 9 | 6 |
+| Visited of the floor it can get to | 73% | 60% |
+| Touched something, per room | 54 times, 35 s | 59 times, 26 s |
+| Falls in all 50 rooms, and got up again | 66, 55 | 34, 30 |
+| With steps of 5 to 12 cm and a platform: visited | 63% | 54% |
+| ... falls, and got up again | 78, 68 | 53, 49 |
+| ... rooms where it got onto the platform | 9 | 0 |
 
 The pilot falls more often than the rule, and takes the stairs by itself in only 9 of 50 rooms. It was chosen out of two
 by these rooms. It knows only its last three pictures, so it doesn't remember where it has been.
 
+| Agility course: to a post that it has to find, within 60 s | Pilot | Simple rule (walk to the post, turn away from what is near) |
+| --- | --- | --- |
+| 100 slaloms: clean, so without a fall or touch | 84 | 1 |
+| ... falls, got there | 0, 99 | 5, 6 |
+| 100 furnished rooms: clean | 48 | 8 |
+| ... falls, got there | 13, 97 | 24, 50 |
+
+In rooms it mostly trips over small things on the floor, such as mugs and balls. How the legs alone do is in the root's ADR 0018.
+
 To make another network, name your copy of the robot's file in `--robot`, and put `policy.bin` of the run folder
-beside it, in a folder named like the file, as `getup.bin`, `stairs.bin` or `pilot.bin`.
+beside it, in a folder named like the file, as `getup.bin`, `stairs.bin`, `pilot.bin`, `legs.bin` or `course.bin`.
 
 Practice alone didn't find a way up from the floor, so getting up takes four steps:
 
@@ -153,6 +164,9 @@ Practice alone didn't find a way up from the floor, so getting up takes four ste
 Climbing takes two steps: `humanoid:train` with `configs/humanoid-stairs.toml` makes a teacher that knows the ground,
 and `humanoid:copy-stairs` a network that copies it with only the robot's own senses. The pilot practises with the same
 teacher, named in `configs/humanoid-roam.toml`.
+
+For the agility course, `configs/humanoid-legs.toml` comes first and `configs/humanoid-course.toml` after it, which names the
+legs that it walks on.
 
 No outside force ever helps it. The times are for an RTX 4070 Ti.
 

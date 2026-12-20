@@ -10,7 +10,7 @@ if not torch.cuda.is_available():
 
 from robots_gym import HUMANOID, WorldConfig
 
-from training.gpu import roam, stairs
+from training.gpu import course, legs, roam, stairs
 from training.gpu.robots import Robots
 
 
@@ -48,9 +48,25 @@ def test_a_mirrored_room_looks_mirrored(robot: dict) -> None:
     assert torch.allclose(twice[16:]["policy"], seen["policy"])
 
 
+def test_a_mirrored_course_looks_mirrored(robot: dict) -> None:
+    env = course.Course(robot, 16, str(HUMANOID.with_suffix("") / "legs.bin"), spread=False)
+    seen = env.get_observations()
+    twice, _ = course.mirrored(env, course.mirrored(env, seen, None)[0][16:], None)
+    assert torch.allclose(twice[16:]["policy"], seen["policy"])
+    assert torch.allclose(twice[16:]["critic"], seen["critic"])
+
+
 def test_mirrored_stairs_look_mirrored(robot: dict) -> None:
     strength = {j["motor"]: j["peak_torque_nm"] for j in robot["joints"]}
     env = stairs.Stairs(robot, 16, strength, spread=False)
     seen = env.get_observations()
     twice, _ = stairs.mirrored(env, stairs.mirrored(env, seen, None)[0][16:], None)
+    assert torch.allclose(twice[16:]["critic"], seen["critic"])
+
+
+def test_mirrored_legs_look_mirrored(robot: dict) -> None:
+    env = legs.Legs(robot, 16, spread=False)
+    seen = env.get_observations()
+    twice, _ = legs.mirrored(env, legs.mirrored(env, seen, None)[0][16:], None)
+    assert torch.allclose(twice[16:]["policy"], seen["policy"])
     assert torch.allclose(twice[16:]["critic"], seen["critic"])
