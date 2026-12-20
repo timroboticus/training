@@ -14,9 +14,11 @@ from training.gpu.roam import (
     AWAY,
     BOXES,
     FALLEN_UP,
+    FOV_DEG,
     FRAMES,
     FURNITURE,
     HEIGHT,
+    NEAR_M,
     PAN_RAD,
     PILOT_HZ,
     REST,
@@ -27,8 +29,16 @@ from training.gpu.roam import (
     _distance,
     _turned,
 )
+from training.gpu.roam import FAR_M as MOST_M
 from training.gpu.roam import ROW as ROAM_ROW
-from training.gpu.robots import DECISION_HZ, Network, ahead_left_up, cast, rotation
+from training.gpu.robots import (
+    DECISION_HZ,
+    Network,
+    ahead_left_up,
+    camera_rays,
+    cast,
+    rotation,
+)
 from training.gpu.stairs import MOST, WALK_RAD
 
 POST = FURNITURE
@@ -38,6 +48,10 @@ SEEN = 5
 """Where the post is: sine and cosine to the right, distance, time since, and whether it knows."""
 ROW = ROAM_ROW + SEEN
 FAR_M, AGO_S = 5.0, 5.0
+PIXELS = WIDTH * HEIGHT
+PART, CAMERA = 6, (96, 54)
+"""The camera's own picture, and how many of its rows and columns make one pixel of the pilot's."""
+EYE_M, TALL_M = 0.82, 0.3
 AHEAD_MPS, TURN_RAD_S = 1.0, 1.5
 
 # How the engine reads tags, and `course.rs` in robots-gym builds slaloms.
@@ -88,6 +102,16 @@ class Course(Roam):
         self._way, self._touched = per_env(), per_env()
         centres = (torch.arange(CELLS, device=device) + 0.5 - CELLS / 2) * CELL_M
         self._grid = torch.stack(torch.meshgrid(centres, centres, indexing="ij"), -1)
+        self._tall, self._talls = per_env(PIXELS), per_env(FRAMES, PIXELS)
+        # Every other row and column, the same from the left as from the right.
+        half_way = CAMERA[0] // 2
+        columns = [c + (c < half_way) for c in range(0, CAMERA[0], 2)]
+        fine = camera_rays(*CAMERA, FOV_DEG).unflatten(0, (CAMERA[1], CAMERA[0]))
+        self._fine = fine[1::2][:, columns].flatten(0, 1)
+        # Those that the smaller picture has.
+        own = torch.zeros(CAMERA[1] // 2, len(columns), dtype=torch.bool, device=device)
+        own[::3, : len(columns) // 2 : 3] = own[::3, len(columns) // 2 + 2 :: 3] = True
+        self._own = own.flatten()
         super().__init__(robot, num_envs, platforms=0.0, episode_s=episode_s, room_m=room_m,
                          spread=spread, seed=seed)  # fmt: skip
         self.robots.bumps = self.robots.boxes[: POST + 1]
@@ -243,8 +267,26 @@ class Course(Roam):
         self._way = torch.where(mask, self._in_field(r.qpos[:, None, :2])[:, 0], self._way)
 
     def _look(self, fresh: torch.Tensor) -> None:
-        super()._look(fresh)
+        who = torch.nonzero(fresh)[:, 0]
+        if len(who):
+            eye, turn = self.robots.camera
+            depth = self.robots.sight(eye, turn, self._fine, who)
+            noisy = depth * (1 + self.noise * 0.01 * depth * torch.randn_like(depth))
+            seen = (depth >= NEAR_M) & (depth <= MOST_M)
+            self._near[who] = torch.where(seen, 1 - noisy / MOST_M, 0.0)[:, self._own]
+            self._tall[who] = self._tallest(noisy, seen, turn[who])
         self._read_tags(fresh)
+
+    def _tallest(self, depth: torch.Tensor, seen: torch.Tensor, turn: torch.Tensor) -> torch.Tensor:
+        """The height of the tallest thing in each part of the picture, as `walker.rs` does."""
+        # It knows which way is up only so well.
+        up = torch.zeros(len(depth), 3, device=self.device)
+        up[:, 2] = 1.0
+        up[:, :2] = self.noise * 0.02 * torch.randn_like(up[:, :2])
+        high = EYE_M + (self._fine @ turn.transpose(1, 2) @ up[..., None])[..., 0] * depth
+        high = torch.where(seen, high, -torch.inf)
+        high = high.unflatten(1, (HEIGHT, PART // 2, WIDTH, PART // 2)).amax((2, 4)).flatten(1)
+        return torch.where(high.isfinite(), (high / TALL_M).clamp(-0.5, 1), 0.0)
 
     def _heading(self) -> torch.Tensor:
         turn = rotation(self.robots.qpos[:, 3:7])
@@ -327,7 +369,8 @@ class Course(Roam):
         speed = ahead_left_up((r.qvel[:, None, :3] @ turn)[:, 0])
         left = (self.episode_length_buf / self.max_episode_length)[:, None]
         truth = [self._frames[:, -1], speed, left, self._touched[:, None], self._critic_map()]
-        groups = {"policy": self._frames.flatten(1).clone(), "critic": torch.cat(truth, 1)}
+        pilot = torch.cat([self._frames.flatten(1), self._talls.flatten(1)], 1)
+        groups = {"policy": pilot, "critic": torch.cat([*truth, self._tall], 1)}
         return TensorDict(groups, batch_size=self.num_envs, device=self.device)
 
     def _walk(self, wish: torch.Tensor) -> None:
@@ -423,6 +466,8 @@ class Course(Roam):
         row = self._row()
         frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
         self._frames = torch.where(done[:, None, None], row[:, None], frames)
+        talls = torch.cat([self._talls[:, 1:], self._tall[:, None]], 1)
+        self._talls = torch.where(done[:, None, None], self._tall[:, None], talls)
         return (
             self.get_observations(),
             (0.1 * rewards).nan_to_num(),
@@ -437,19 +482,22 @@ def mirrored(
     """Everything again as seen in a mirror."""
     signs = torch.tensor([1.0, -1, 1, -1, 1, -1, -1, 1, -1, 1, -1, 1, 1, 1, 1], device=env.device)
 
+    def flipped(pictures: torch.Tensor) -> torch.Tensor:
+        return pictures.unflatten(-1, (-1, WIDTH)).flip(-1).flatten(-2)
+
     def row(values: torch.Tensor) -> torch.Tensor:
         picture, rest = values.split([WIDTH * HEIGHT, REST + SEEN], -1)
-        picture = picture.unflatten(-1, (HEIGHT, WIDTH)).flip(-1).flatten(-2)
-        return torch.cat([picture, rest * signs], -1)
+        return torch.cat([flipped(picture), rest * signs], -1)
 
     if obs is not None:
-        frames = row(obs["policy"].unflatten(1, (FRAMES, ROW))).flatten(1)
-        sizes = [ROW, 3, 2, 2 * AROUND * AROUND, 1]
-        seen, speed, flags, around, here = obs["critic"].split(sizes, 1)
+        frames, talls = obs["policy"].split([FRAMES * ROW, FRAMES * PIXELS], 1)
+        frames = row(frames.unflatten(1, (FRAMES, ROW))).flatten(1)
+        sizes = [ROW, 3, 2, 2 * AROUND * AROUND, 1, PIXELS]
+        seen, speed, flags, around, here, tall = obs["critic"].split(sizes, 1)
         speed = speed * torch.tensor([1.0, -1, 1], device=env.device)
         around = around.unflatten(1, (2, AROUND, AROUND)).flip(-1).flatten(1)
-        critic = torch.cat([row(seen), speed, flags, around, here], 1)
-        both = {"policy": frames, "critic": critic}
+        critic = torch.cat([row(seen), speed, flags, around, here, flipped(tall)], 1)
+        both = {"policy": torch.cat([frames, flipped(talls)], 1), "critic": critic}
         obs = TensorDict.cat([obs, TensorDict(both, obs.batch_size).to(obs.device)], 0)
     if actions is not None:
         turn = torch.tensor([1.0, -1, -1, 1], device=env.device)

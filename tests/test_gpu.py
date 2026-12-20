@@ -1,5 +1,7 @@
 """Needs an NVIDIA card, the `warp` extra and the humanoid's files."""
 
+import math
+
 import pytest
 import torch
 
@@ -11,7 +13,7 @@ if not torch.cuda.is_available():
 from robots_gym import HUMANOID, WorldConfig
 
 from training.gpu import course, legs, roam, stairs
-from training.gpu.robots import Robots
+from training.gpu.robots import Robots, cast
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +56,22 @@ def test_a_mirrored_course_looks_mirrored(robot: dict) -> None:
     twice, _ = course.mirrored(env, course.mirrored(env, seen, None)[0][16:], None)
     assert torch.allclose(twice[16:]["policy"], seen["policy"])
     assert torch.allclose(twice[16:]["critic"], seen["critic"])
+
+
+def test_a_mug_stands_out_from_the_floor(robot: dict) -> None:
+    env = course.Course(robot, 2, str(HUMANOID.with_suffix("") / "legs.bin"), spread=False)
+    env.noise = 0.0
+    eye = torch.tensor([[0.0, 0, course.EYE_M]] * 2, device="cuda")
+    down, up = math.sin(0.5), math.cos(0.5)
+    turn = torch.tensor([[[1.0, 0, 0], [0, up, down], [0, -down, up]]] * 2, device="cuda")
+    at = torch.tensor([[[0.0, 1.54, 0.05]], [[0, 9, 0.05]]], device="cuda")
+    half = torch.full((2, 1, 3), 0.04, device="cuda")
+    half[..., 2] = 0.05
+    flat = torch.eye(3, device="cuda").expand(2, 1, 3, 3)
+    depth = cast(eye, env._fine @ turn.transpose(1, 2), at, flat, half)
+    tall = env._tallest(depth, torch.ones_like(depth, dtype=torch.bool), turn) * course.TALL_M
+    assert 0.06 < tall[0].max() < 0.11
+    assert tall[1].abs().max() < 0.001
 
 
 def test_mirrored_stairs_look_mirrored(robot: dict) -> None:

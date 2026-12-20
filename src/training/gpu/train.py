@@ -81,7 +81,12 @@ def widened(saved: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
 
 
 def train(
-    config_path: Path, robot_path: Path, run: Path, minutes: float | None, resume: Path | None
+    config_path: Path,
+    robot_path: Path,
+    run: Path,
+    minutes: float | None,
+    resume: Path | None,
+    load: float = 1.0,
 ) -> None:
     config = tomllib.loads(config_path.read_text())
     if run.exists():
@@ -108,13 +113,16 @@ def train(
     # Some actions can't bear as much noise as others.
     most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device="cuda")
     limit_s = 60 * (minutes or config["minutes"])
-    began = time.monotonic()
+    began = rested = time.monotonic()
 
     class OutOfTime(Exception):
         pass
 
     def after(runner: Any, iteration: int, *_: Any) -> None:
-        share = (time.monotonic() - began) / limit_s
+        nonlocal rested
+        time.sleep((time.monotonic() - rested) * (1 / load - 1))
+        rested = time.monotonic()
+        share = (rested - began) / limit_s
         # Beyond its limit the noise would get no gradient and never shrink again.
         spread = runner.alg.get_policy().distribution.std_param
         spread.data.copy_(torch.minimum(spread.data, most))
@@ -147,11 +155,14 @@ def main() -> None:
     )
     parser.add_argument("--name", required=True, help="run folder under runs/")
     parser.add_argument("--minutes", type=float, help="instead of the config's")
+    parser.add_argument(
+        "--load", type=float, default=1.0, help="share of the time the card may work"
+    )
     parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
     args = parser.parse_args()
     np.set_printoptions(precision=3, suppress=True)
     torch.backends.cuda.matmul.allow_tf32 = True
-    train(args.config, args.robot, Path("runs") / args.name, args.minutes, args.resume)
+    train(args.config, args.robot, Path("runs") / args.name, args.minutes, args.resume, args.load)
 
 
 if __name__ == "__main__":

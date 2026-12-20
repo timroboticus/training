@@ -353,12 +353,18 @@ class Robots:
         at = wp.to_torch(self.data.xpos)[:, self._camera]
         return at, rotation(wp.to_torch(self.data.xquat)[:, self._camera])
 
-    def sight(self, eye: torch.Tensor, turn: torch.Tensor, rays: torch.Tensor) -> torch.Tensor:
-        """Distances that a camera at `eye` measures along `camera_rays`."""
+    def sight(
+        self, eye: torch.Tensor, turn: torch.Tensor, rays: torch.Tensor, who: Any = slice(None)
+    ) -> torch.Tensor:
+        """Distances that a camera at `eye` measures along `camera_rays`, for some of the robots."""
         which = torch.cat([self.boxes, self._limbs])
         half = torch.cat([self.box_half(), self._limb_half.expand(self.count, -1, -1)], 1)
         rays = rays @ turn.transpose(1, 2)
-        return cast(eye, rays, self.geom_pos[:, which], self.geom_rotation(which), half)
+        at, turned = self.geom_pos[:, which], self.geom_rotation(which)
+        # All at once would take more memory than the card has.
+        every = (v[who].split(512) for v in (eye, rays, at, turned, half))
+        parts = zip(*every, strict=True)
+        return torch.cat([cast(*part) for part in parts])
 
     @property
     def geom_pos(self) -> torch.Tensor:
