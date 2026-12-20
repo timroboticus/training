@@ -7,15 +7,17 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from robots_gym import GoalTask, RobotVectorEnv, WorldConfig
+from robots_gym import GoalTask, LifeMeter, PartLife, RobotVectorEnv, WorldConfig
 
 from training.config import RunConfig
 from training.envs import episode_seeds, numbers
 from training.policies import Driver, ScriptedDriver, TrainedPolicy
 
 
-def evaluate(driver: Driver, config: RunConfig, world: WorldConfig, episodes: int) -> dict:
-    """One episode in each of the fixed evaluation arenas."""
+def evaluate(
+    driver: Driver, config: RunConfig, world: WorldConfig, episodes: int
+) -> tuple[dict, list[PartLife]]:
+    """One episode in each of the fixed evaluation arenas. Also how long each part would last."""
     env = RobotVectorEnv(episodes, world, config.make_task())
     observations, info = env.reset(options={"episode_seeds": list(episode_seeds(episodes))})
     running = np.ones(episodes, bool)
@@ -23,6 +25,7 @@ def evaluate(driver: Driver, config: RunConfig, world: WorldConfig, episodes: in
     hottest = np.full(episodes, -np.inf)
     slowest = np.full(episodes, np.inf)
     latency = np.zeros(episodes)
+    life = LifeMeter(env.sim_config, world.control_hz)
     ended: dict[str, np.ndarray] = {}
     first = True
     while running.any():
@@ -30,6 +33,7 @@ def evaluate(driver: Driver, config: RunConfig, world: WorldConfig, episodes: in
         first = False
         observations, _, terminated, truncated, info = env.step(actions)
         signals = info["signals"]
+        life.add(signals, running)
         seconds += running / world.control_hz
         hottest = np.where(running, np.maximum(hottest, signals["computer_c"][:, 0]), hottest)
         slowest = np.where(running, np.minimum(slowest, signals["computer_speed"][:, 0]), slowest)
@@ -44,14 +48,18 @@ def evaluate(driver: Driver, config: RunConfig, world: WorldConfig, episodes: in
     if (success := ended.get("success")) is not None:
         median = float(np.median(seconds[success])) if success.any() else None
         to_goal = {"median_seconds_to_goal": median}
-    return {
+    parts = life.parts()
+    results = {
         "episodes": episodes,
         **{name: float(mask.mean()) for name, mask in ended.items()},
         **to_goal,
         "peak_computer_c": float(hottest.max()),
         "throttled": float((slowest < 1.0).mean()),
         "max_latency_ms": float(1000 * latency.max()),
+        "hours_to_first_failure": parts[0].hours,
+        "peak_part_c": max(part.hottest_c for part in parts),
     }
+    return results, parts
 
 
 def no_baseline_reason(config: RunConfig, world: WorldConfig) -> str | None:
@@ -74,12 +82,14 @@ def evaluate_run(
     if ambient_c is not None:
         world = replace(world, ambient_c=(ambient_c, ambient_c))
     trained = TrainedPolicy(run, config.frame_stack)
-    results = {"trained": evaluate(trained, config, world, episodes)}
+    measured = {"trained": evaluate(trained, config, world, episodes)}
     if reason := no_baseline_reason(config, world):
         print(f"no scripted driver to compare with: {reason}")
     else:
-        results["scripted"] = evaluate(ScriptedDriver(), config, world, episodes)
+        measured["scripted"] = evaluate(ScriptedDriver(), config, world, episodes)
+    results = {name: result for name, (result, _) in measured.items()}
     print(table(results))
+    print(life_table(measured["trained"][1]))
     if macs is None and ambient_c is None:
         (run / "evaluation.json").write_text(json.dumps(results, indent=2) + "\n")
     return results
@@ -91,7 +101,9 @@ def table(results: dict[str, dict[str, Any]]) -> str:
         cells = []
         for result in results.values():
             value = result[key]
-            percent = isinstance(value, float) and not key.startswith(("median", "peak", "max"))
+            percent = isinstance(value, float) and not key.startswith(
+                ("median", "peak", "max", "hours")
+            )
             cells.append(
                 "-"
                 if value is None
@@ -103,6 +115,19 @@ def table(results: dict[str, dict[str, Any]]) -> str:
             )
         rows.append(f"{key:<24}" + "".join(f"{c:>12}" for c in cells))
     return "\n".join(rows)
+
+
+def life_table(parts: list[PartLife], rows: int = 8) -> str:
+    lines = [
+        "",
+        f"{'weakest parts (estimates)':<36}{'hours':>12}{'broken/h':>12}{'hottest °C':>12}",
+    ]
+    for part in parts[:rows]:
+        lines.append(
+            f"{part.name:<36}{part.hours:>12.0f}{part.broken_per_hour:>12.2f}"
+            f"{part.hottest_c:>12.0f}"
+        )
+    return "\n".join(lines)
 
 
 def main() -> None:

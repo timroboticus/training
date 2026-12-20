@@ -97,9 +97,10 @@ def test_train_evaluate_and_resume(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     config = RunConfig.load(run / "config.toml")
     world = world_for_policy(config)
     for driver in (TrainedPolicy(run, config.frame_stack), ScriptedDriver()):
-        result = evaluate(driver, config, world, 8)
+        result, parts = evaluate(driver, config, world, 8)
         endings = ("success", "collision", "tipped", "power_lost", "timeout")
         assert sum(result[k] for k in endings) == pytest.approx(1.0)
+        assert parts[0].hours == result["hours_to_first_failure"]
 
     (run / "model.zip").unlink()
     train_module.train(path, "tiny", resume=True)

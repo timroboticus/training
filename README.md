@@ -91,6 +91,25 @@ step, and `go-task bench` trains at about the same speed, with or without the GP
 Training `configs/goal.toml` from scratch took 14 minutes; that policy reached the goal in 97.3% of the
 1000 arenas. The table above is for the published one, `rover-goal`.
 
+### Sparing the robot
+
+`configs/goal-careful.toml` lets the rover touch things, starts it worn and sometimes with a broken sensor, and only damage costs
+(`damage_penalty`). `go-task eval` also says how long each part would last: estimates, see robots-gym's README. Against the same config
+with `damage_penalty = 0.0` (one training each, 6 million steps, 33 minutes on 8 processor threads):
+
+| 1000 unseen arenas | Reached the goal | Harm per episode | of which motors | Touched something | Hottest motor |
+| --- | --- | --- | --- | --- | --- |
+| New robot, damage priced | 92.2% | 3.7e-6 | 0.5e-6 | 21.5%, 1.0 s | 44 °C |
+| New robot, no price | 92.4% | 4.2e-6 | 0.7e-6 | 21.6%, 0.8 s | 59 °C |
+| Worn, up to 1 part broken, priced | 82.3% | 4.0e-6 | 0.3e-6 | 22.0%, 1.6 s | 78 °C |
+| Worn, up to 1 part broken, no price | 82.6% | 5.3e-6 | 1.0e-6 | 22.8%, 1.2 s | 55 °C |
+| Worn 0.8, 2 parts broken, priced | 43.8% | 5.0e-6 | 0.6e-6 | 31.0%, 5.5 s | 126 °C |
+| Worn 0.8, 2 parts broken, no price | 52.6% | 6.1e-6 | 0.9e-6 | 31.6%, 3.8 s | 80 °C |
+
+A price on damage does lower it, by 12 to 24%, mostly in the motors, and costs no success as long as little is broken. It doesn't teach the
+rover to keep away from things, because bumping into them at its speed hardly hurts it: most of its wear is its caster rolling. With two
+parts broken it gets to the goal less often. With worn robots its hottest motor was hotter. With one training each, small differences may be chance.
+
 ## The humanoid
 
 Its networks are practised on an NVIDIA card with [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp)
