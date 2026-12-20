@@ -149,6 +149,9 @@ by these rooms. It knows only its last three pictures, so it doesn't remember wh
 
 In rooms it mostly trips over small things on the floor, such as mugs and balls. How the legs alone do is in the root's ADR 0018.
 
+`go-task humanoid:train GPU=80 -- ...` keeps the card free for a fifth of the time, and `CPU=70` uses that share of the
+processor. `$ROBOTS_GPU` and `$ROBOTS_CPU` do the same for every command.
+
 To make another network, name your copy of the robot's file in `--robot`, and put `policy.bin` of the run folder
 beside it, in a folder named like the file, as `getup.bin`, `stairs.bin`, `pilot.bin`, `legs.bin` or `course.bin`.
 

@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import torch
+from robots_gym.capacity import gpu_share
 from rsl_rl.runners import OnPolicyRunner
 
 RESUMED_RATE = 1e-4
@@ -86,7 +87,6 @@ def train(
     run: Path,
     minutes: float | None,
     resume: Path | None,
-    load: float = 1.0,
 ) -> None:
     config = tomllib.loads(config_path.read_text())
     if run.exists():
@@ -112,6 +112,8 @@ def train(
             env.resumed()
     # Some actions can't bear as much noise as others.
     most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device="cuda")
+    card = gpu_share()
+    torch.cuda.set_per_process_memory_fraction(card)
     limit_s = 60 * (minutes or config["minutes"])
     began = rested = time.monotonic()
 
@@ -120,7 +122,7 @@ def train(
 
     def after(runner: Any, iteration: int, *_: Any) -> None:
         nonlocal rested
-        time.sleep((time.monotonic() - rested) * (1 / load - 1))
+        time.sleep((time.monotonic() - rested) * (1 / card - 1))
         rested = time.monotonic()
         share = (rested - began) / limit_s
         # Beyond its limit the noise would get no gradient and never shrink again.
@@ -155,14 +157,11 @@ def main() -> None:
     )
     parser.add_argument("--name", required=True, help="run folder under runs/")
     parser.add_argument("--minutes", type=float, help="instead of the config's")
-    parser.add_argument(
-        "--load", type=float, default=1.0, help="share of the time the card may work"
-    )
     parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
     args = parser.parse_args()
     np.set_printoptions(precision=3, suppress=True)
     torch.backends.cuda.matmul.allow_tf32 = True
-    train(args.config, args.robot, Path("runs") / args.name, args.minutes, args.resume, args.load)
+    train(args.config, args.robot, Path("runs") / args.name, args.minutes, args.resume)
 
 
 if __name__ == "__main__":

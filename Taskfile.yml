@@ -1,5 +1,11 @@
 version: "3"
 
+# `go-task humanoid:train CPU=70 GPU=80` uses that much of the computer, in percent. $ROBOTS_CPU and $ROBOTS_GPU
+# do the same for everything, and win.
+env:
+  ROBOTS_CPU: '{{.CPU | default (env "ROBOTS_CPU")}}'
+  ROBOTS_GPU: '{{.GPU | default (env "ROBOTS_GPU")}}'
+
 vars:
   # GPU build of PyTorch where there is an NVIDIA driver, otherwise the CPU build.
   EXTRA:
