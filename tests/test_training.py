@@ -114,6 +114,8 @@ def test_run_folder_keeps_a_robot_with_one_range_sensor(
     (mine / "my-parts" / "parts").mkdir(parents=True)
     robot = re.sub(r".*(left_sonar|right_sonar).*\n", "", ROVER_PI.read_text())
     (mine / "robot_1.ron").write_text(robot)
+    (mine / "robot_1").mkdir()
+    (mine / "robot_1" / "body.ron").write_text("()")
     world = (
         '[world]\n# robot = "old.ron"\nrobot = "robot_1.ron"  # mine\nparts_dirs = ["my-parts"]\n'
     )
@@ -122,6 +124,7 @@ def test_run_folder_keeps_a_robot_with_one_range_sensor(
     shutil.rmtree(mine)
 
     assert '# robot = "old.ron"\nrobot = "robot.ron"  # mine\n' in (run / "config.toml").read_text()
+    assert (run / "robot" / "body.ron").exists()
     assert evaluate_run(run, episodes=4).keys() == {"trained"}
     assert (run / "evaluation.json").exists()
 
