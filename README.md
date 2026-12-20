@@ -147,10 +147,11 @@ what fails first.
 | --- | --- | --- |
 | Rover | 2.9 million | caster |
 | Rover with its axle 30 mm nearer to the middle, caster 12 mm further ahead | 4.2 million | caster |
-| SO-101 placing blocks | 5700 | moving jaw |
-| SO-101 of ABS, with a gripper at half the speed and a faster arm | 5.7 million | gears of the gripper |
+| SO-101 placing blocks | 184 000 | moving jaw |
+| SO-101 of ABS, with less torque in its gripper and a faster arm | 39 million | gears of the shoulder |
 
-A slower gripper alone gives 115 000 (on the tables of the search): the jaw hits the block as it shuts. Rovers took 10 minutes, arms 2.
+Rovers took 10 minutes, arms 2. The first arm search had only 5700 blocks for the original, because the jaw hit the block as it shut. Since then
+`PickRule` shuts it at half the speed. Look at what fails first: it may need no new robot. Millions only mean that something else will fail before.
 
 ## The humanoid
 
