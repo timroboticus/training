@@ -112,6 +112,12 @@ rover to keep away from things, because bumping into them at its speed hardly hu
 often, and its hottest motor was hotter. With one training each, small differences may be chance. Both were trained while casters wore
 faster than they do now ([ADR 0027](https://github.com/timroboticus/robots/blob/main/docs/decisions/0027-generations-of-robots.md)), and measured after that.
 
+### An arm, without a graphics card
+
+`configs/arm-reach.toml` teaches the SO-101 to bring its hand to a place and keep it there (2.5 million steps, 25 minutes beside another
+training on 16 threads). On 1000 unseen goals it gets there 97% of the time within 1.5 cm, in 1.4 s (median), without touching the table.
+Paid by the metre instead of for precision, the same arm stalled at 25%, 2 to 3 cm off.
+
 ## Generations of robots
 
 `go-task generations -- configs/rover-generations.toml` looks for a better robot instead of a better network. The file lists

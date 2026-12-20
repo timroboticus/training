@@ -1,5 +1,5 @@
 # Bring the hand of a robot arm to a place above its table. Needs no graphics card.
-# Reaches about 99% of the goals after 25 minutes on 16 threads, beside another training.
+# Reaches 97% of unseen goals after 25 minutes on 16 threads, beside another training.
 seed = 0
 total_steps = 2_500_000
 num_envs = 128
