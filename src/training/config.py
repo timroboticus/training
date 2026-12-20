@@ -87,6 +87,10 @@ def copy_inputs(config_path: Path, run: Path) -> None:
     (run / "config.toml").write_text(text)
     if "robot" in copies:
         shutil.copy(world.robot, run / "robot.ron")
+        # The body of an arm, or networks that a robot comes with.
+        extras = Path(world.robot).with_suffix("")
+        if extras.is_dir():
+            shutil.copytree(extras, run / "robot")
     for source, copy in zip(world.parts_dirs, copies.get("parts_dirs", ()), strict=True):
         # Only what the engine loads: the folder may be a whole project, even the one holding runs/.
         for file in (Path(source, "materials.ron"), *Path(source, "parts").glob("*.ron")):
