@@ -167,6 +167,8 @@ go-task humanoid:eval -- getup --hands   # with grippers and knee pads, and how 
 go-task humanoid:eval -- kneel           # with hands: kneels to 50 things on the floor and stands again
 go-task humanoid:eval -- kneel --ahead 0.15 0.4 --aside 0.15 0.3 --high 0 0.04 --damage   # lower, beside the foot
 go-task humanoid:eval -- reach           # with hands: standing, the hand to 40 places in front, upright and leaning
+go-task humanoid:eval -- step            # with hands: 50 steps of 5 to 20 cm, turned or not, how near the feet end
+go-task humanoid:eval -- carry           # with hands: walking and stopping with the arms held out
 go-task humanoid:eval -- stairs   # 50 flights of each height, up and down again
 go-task humanoid:eval -- walk     # how well it follows wishes
 go-task humanoid:eval -- course   # 50 slaloms and 50 furnished rooms, to a post
@@ -174,6 +176,8 @@ go-task humanoid:eval -- roam     # 50 unseen furnished rooms; needs $ROBOTS_OBJ
 go-task humanoid:train -- configs/humanoid-roam.toml --name roam
 HANDS=1 go-task humanoid:train -- configs/humanoid-kneel.toml --name kneel   # on the body with hands
 HANDS=1 go-task humanoid:train -- configs/humanoid-kneel-low.toml --name kneel   # lower, a price on the hips' heat
+HANDS=1 go-task humanoid:train -- configs/humanoid-step.toml --name step          # stepping to a place
+HANDS=1 go-task humanoid:train -- configs/humanoid-legs-arms.toml --name legs      # walking with arms held
 ```
 
 With hands (`hands=True`) it gets up with `getup-hands.bin`: 189 of 200 falls in the open, 38 of 50 beside a wall,
