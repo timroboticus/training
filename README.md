@@ -163,12 +163,20 @@ in our own simulator, with its motors, battery, sensor errors and delays. Get it
 ```sh
 go-task humanoid:eval -- getup    # 200 unseen falls
 go-task humanoid:eval -- getup --where wall corner gap table steps
+go-task humanoid:eval -- getup --hands   # with grippers and knee pads, and how often parts broke
+go-task humanoid:eval -- kneel           # with hands: kneels to 50 things on the floor and stands again
 go-task humanoid:eval -- stairs   # 50 flights of each height, up and down again
 go-task humanoid:eval -- walk     # how well it follows wishes
 go-task humanoid:eval -- course   # 50 slaloms and 50 furnished rooms, to a post
 go-task humanoid:eval -- roam     # 50 unseen furnished rooms; needs $ROBOTS_OBJECTS. --platform adds steps
 go-task humanoid:train -- configs/humanoid-roam.toml --name roam
+HANDS=1 go-task humanoid:train -- configs/humanoid-kneel.toml --name kneel   # on the body with hands
 ```
+
+With hands (`hands=True`) it gets up with `getup-hands.bin`: 189 of 200 falls in the open, 38 of 50 beside a wall,
+32 in a corner, 40 on steps. Its jaws break in most falls. Kneeling
+(`configs/humanoid-kneel.toml`) is not done yet: see
+[ADR 0031](https://github.com/timroboticus/robots/blob/main/docs/decisions/0031-kneeling-to-pick-things-up.md).
 
 | Getting up: standing within 10 s, and still 3 s later | Falls | Typically after |
 | --- | --- | --- |

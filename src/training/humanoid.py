@@ -206,6 +206,7 @@ def kneel(robot: Path, each: int, down_s: float = 6.0, up_s: float = 6.0) -> Non
     count = 2 * each
     robots = Robots(world, range(FIRST_SEED, FIRST_SEED + count))
     rng = np.random.default_rng(FIRST_SEED)
+    signals = robots.signals
     for _ in range(HZ):
         signals = robots.step(robots.still)
     # Positions are x right, y up, z back; ahead is -z when the heading is 0.
@@ -220,7 +221,7 @@ def kneel(robot: Path, each: int, down_s: float = 6.0, up_s: float = 6.0) -> Non
     action = np.zeros((count, KNEEL_AT + 4), np.float32)
     action[:, 6:8] = PARALLEL
     near_s, reached, took = np.zeros(count), np.zeros(count, np.bool_), np.full(count, np.nan)
-    fell, closest = np.zeros(count, np.bool_), np.full(count, np.inf)
+    fell, closest, lowest = np.zeros(count, np.bool_), np.full(count, np.inf), np.full(count, 9.0)
     stood_s, stood = np.zeros(count), np.zeros(count, np.bool_)
     for step in range(int((down_s + up_s) * HZ)):
         now, down = step / HZ, step < down_s * HZ
@@ -246,14 +247,16 @@ def kneel(robot: Path, each: int, down_s: float = 6.0, up_s: float = 6.0) -> Non
             took[new] = now
             reached |= new
         mode = signals["mode"][:, 0]
+        lowest = np.minimum(lowest, signals["true_position"][:, 1])
         fell |= mode == FALLEN
         standing = (mode == WALKING) & (signals["true_up"][:, 0] > 0.9)
-        stood_s = np.where(standing & ~down, stood_s + 1 / HZ, 0.0)
+        stood_s = np.where(standing & (not down), stood_s + 1 / HZ, 0.0)
         stood |= stood_s >= 3.0
     print(f"Kneeling to things on the floor, {count} times:")
     typical = f", typically after {np.median(took[reached]):.1f} s" if reached.any() else ""
     print(f"  hand within 3 cm for 0.5 s  {reached.sum():3} of {count}{typical}")
     print(f"  nearest, median             {100 * np.median(closest):5.1f} cm")
+    print(f"  trunk at its lowest, median {100 * np.median(lowest):5.1f} cm")
     print(f"  stood again for 3 s         {stood.sum():3} of {count}")
     print(f"  both, without falling       {(reached & stood & ~fell).sum():3} of {count}")
     print(f"  fell                        {fell.sum():3} of {count}")

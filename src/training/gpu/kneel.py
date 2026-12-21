@@ -251,8 +251,10 @@ class Kneel:
         hard = ((sink - SAFE_KNEE_MPS).clamp(min=0) * near).square().sum(1)
         precise = torch.exp(-((far / 0.03) ** 2))
         kneels = (knee - PAD_RADIUS_M < 0.02).float().mean(1)
+        # Bowing reaches the floor too, at the hips' peak torque: precision counts on a knee.
+        precise = precise * (kneels > 0)
         self.reached = torch.where(
-            (far < 0.03) & (hand_mps < 0.05) & (down > 0),
+            (far < 0.03) & (hand_mps < 0.05) & (down > 0) & (kneels > 0),
             self.reached + 1 / DECISION_HZ,
             self.reached,
         )
