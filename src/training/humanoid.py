@@ -5,6 +5,7 @@ roaming the folder of the objects module in `$ROBOTS_OBJECTS`.
     humanoid getup [--robot ROBOT.ron] [--each 50] [--where wall corner gap table steps] [--hands]
     humanoid reach [--robot ROBOT.ron] [--damage]
     humanoid carry [--robot ROBOT.ron] [--each 50]
+    humanoid step [--robot ROBOT.ron] [--each 50]
     humanoid kneel [--robot ROBOT.ron] [--each 50] [--ahead -0.05 0.2] [--aside 0.15 0.3]
                    [--high 0.02 0.08] [--damage]
     humanoid stairs [--robot ROBOT.ron] [--each 50] [--steps 0.04 0.08 0.12 0.15 0.18]
@@ -285,6 +286,72 @@ def kneel(
     hottest = robots.hottest[:, motors].max(0)
     for i in np.argsort(hottest)[::-1][:3]:
         print(f"  hottest motor               {hottest[i]:5.1f} C  {names[motors[i]]}")
+    harm(robots, world)
+
+
+def feet(signals: Signals) -> tuple[Array, Array]:
+    """The middle of the soles on the floor (x, z), and the way they face, as `true_heading`."""
+    soles = signals["true_feet_m"].reshape(-1, 2, 3)[..., [0, 2]]
+    across = soles[:, 0] - soles[:, 1]
+    return soles.mean(1), np.arctan2(across[:, 1], -across[:, 0])
+
+
+def wrap(angle: Array) -> Array:
+    return (angle + np.pi) % (2 * np.pi) - np.pi
+
+
+def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) -> None:
+    """Standing still, the operator asks for the middle of the feet 5 to 20 cm away, turned
+    or not, and tells it where that is every step; then it stands still again."""
+    world = WorldConfig(
+        robot=robot, control_hz=HZ, obstacles=0, arena_size_m=30.0, picture_px=None, hands=True
+    )
+    rng = np.random.default_rng(FIRST_SEED)
+    far = rng.choice([0.05, 0.1, 0.15, 0.2], each)
+    way = rng.uniform(-np.pi, np.pi, each)
+    turn = rng.choice([0.0, 0.0, -0.3, 0.3], each)
+    robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
+    signals = robots.signals
+    action = np.zeros((each, KNEEL_AT + 6), np.float32)
+    action[:, KNEEL_AT + 4] = 0.25
+    for _ in range(2 * HZ):
+        signals = robots.step(action)
+    middle, facing = feet(signals)
+    heading = signals["true_heading"][:, 0]
+    ahead = np.stack([-np.sin(heading), -np.cos(heading)], 1)
+    left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
+    ahead_m, left_m = far * np.cos(way), far * np.sin(way)
+    goal = middle + ahead * ahead_m[:, None] + left_of * left_m[:, None]
+    goal_facing = facing - turn
+    fell = np.zeros(each, np.bool_)
+    for step in range(int((step_s + settle_s) * HZ)):
+        stepping = step < step_s * HZ
+        position, heading = signals["true_position"], signals["true_heading"][:, 0]
+        ahead = np.stack([-np.sin(heading), -np.cos(heading)], 1)
+        left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
+        off = goal - position[:, [0, 2]]
+        _, facing = feet(signals)
+        action[:, KNEEL_AT + 1] = (off * ahead).sum(1)
+        action[:, KNEEL_AT + 2] = (off * left_of).sum(1)
+        action[:, KNEEL_AT + 3] = -wrap(goal_facing - facing)
+        action[:, KNEEL_AT + 5] = 1.0 if stepping else 0.0
+        signals = robots.step(action)
+        fell |= signals["mode"][:, 0] == FALLEN
+    middle, facing = feet(signals)
+    miss = np.linalg.norm(middle - goal, axis=1)
+    turned = np.abs(wrap(facing - goal_facing))
+    print(f"Stepping {each} times, {step_s:g} s to step and {settle_s:g} s to stand still:")
+    for d in (0.05, 0.1, 0.15, 0.2):
+        which = (far == d) & ~fell
+        print(
+            f"  {100 * d:2.0f} cm: within 1 cm {(miss[which] < 0.01).sum():2},"
+            f" within 2 cm {(miss[which] < 0.02).sum():2} of {(far == d).sum():2},"
+            f" median {100 * np.median(miss[which]):.1f} cm, fell {(fell & (far == d)).sum()}"
+        )
+    turning = (turn != 0) & ~fell
+    print(f"  turned 0.3 rad: off by {np.median(turned[turning]):.2f} rad (median)", end="")
+    print(f", not turning: {np.median(turned[(turn == 0) & ~fell]):.2f} rad")
+    print(f"  fell {fell.sum()} of {each}")
     harm(robots, world)
 
 
@@ -622,7 +689,7 @@ def main() -> None:
     )
     parser.add_argument(
         "exam",
-        choices=["getup", "kneel", "reach", "carry", "stairs", "roam", "walk", "course"],
+        choices=["getup", "kneel", "reach", "carry", "step", "stairs", "roam", "walk", "course"],
     )
     parser.add_argument("--robot", type=Path, default=HUMANOID)
     parser.add_argument("--each", type=int, default=50, help="falls or flights of each kind")
@@ -649,6 +716,8 @@ def main() -> None:
         reach(args.robot, args.damage)
     elif args.exam == "carry":
         carry(args.robot, args.each)
+    elif args.exam == "step":
+        steps(args.robot, args.each)
     elif args.exam == "stairs":
         stairs(args.robot, args.steps, args.each)
     elif args.where:
