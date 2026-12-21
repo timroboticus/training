@@ -293,7 +293,7 @@ def feet(signals: Signals) -> tuple[Array, Array]:
     """The middle of the soles on the floor (x, z), and the way they face, as `true_heading`."""
     soles = signals["true_feet_m"].reshape(-1, 2, 3)[..., [0, 2]]
     across = soles[:, 0] - soles[:, 1]
-    return soles.mean(1), np.arctan2(across[:, 1], -across[:, 0])
+    return soles.mean(1).astype(np.float32), np.arctan2(across[:, 1], -across[:, 0])
 
 
 def wrap(angle: Array) -> Array:
