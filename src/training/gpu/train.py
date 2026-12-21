@@ -27,6 +27,7 @@ TASKS = {
     "pick": "training.gpu.pick:Pick",
     "roam": "training.gpu.roam:Roam",
     "stairs": "training.gpu.stairs:Stairs",
+    "step": "training.gpu.step:Step",
 }
 
 

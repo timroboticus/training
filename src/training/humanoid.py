@@ -3,7 +3,10 @@ they were not trained in. Needs the humanoid's files (`python -m robots_gym.get 
 roaming the folder of the objects module in `$ROBOTS_OBJECTS`.
 
     humanoid getup [--robot ROBOT.ron] [--each 50] [--where wall corner gap table steps] [--hands]
-    humanoid kneel [--robot ROBOT.ron] [--each 50]
+    humanoid reach [--robot ROBOT.ron] [--damage]
+    humanoid carry [--robot ROBOT.ron] [--each 50]
+    humanoid kneel [--robot ROBOT.ron] [--each 50] [--ahead -0.05 0.2] [--aside 0.15 0.3]
+                   [--high 0.02 0.08] [--damage]
     humanoid stairs [--robot ROBOT.ron] [--each 50] [--steps 0.04 0.08 0.12 0.15 0.18]
     humanoid roam [--robot ROBOT.ron] [--rooms 50]
     humanoid walk [--robot ROBOT.ron] [--each 50]
@@ -63,12 +66,14 @@ class Robots:
         self.signals: Signals = self.env.reset(options={"episode_seeds": seeds})[1]["signals"]
         self.still = np.zeros(self.env.action_space.shape or (), np.float32)
         self.load = np.zeros_like(self.signals["true_load"])
+        self.hottest = self.signals["true_temperatures_c"].copy()
         self.fallen_damage = np.full_like(self.load, np.nan)
         """When it began to get up the first time."""
 
     def step(self, actions: Array) -> Signals:
         self.signals = self.env.step(actions)[4]["signals"]
         self.load = np.maximum(self.load, self.signals["true_load"])
+        self.hottest = np.maximum(self.hottest, self.signals["true_temperatures_c"])
         first = (self.signals["mode"][:, 0] == GETTING_UP) & np.isnan(self.fallen_damage[:, 0])
         self.fallen_damage[first] = self.signals["true_damage"][first]
         return self.signals
@@ -197,11 +202,26 @@ PARALLEL = 0.53
 """A gripper's action that opens its pads parallel, 8.1 cm apart, as kneeling was practised."""
 
 
-def kneel(robot: Path, each: int, down_s: float = 6.0, up_s: float = 6.0) -> None:
-    """Things on the floor before it, as many to the left as to the right: it kneels, holds the hand
-    at the thing, closes the gripper and stands up again."""
+def kneel(
+    robot: Path,
+    each: int,
+    ahead_m: tuple[float, float],
+    aside_m: tuple[float, float],
+    high_m: tuple[float, float],
+    damage: bool,
+    down_s: float = 6.0,
+    up_s: float = 8.0,
+) -> None:
+    """Things on the floor beside it, as many to the left as to the right, placed from the trunk's
+    origin: it kneels, holds the hand at the thing, closes the gripper and stands up again."""
     world = WorldConfig(
-        robot=robot, control_hz=HZ, obstacles=0, arena_size_m=30.0, picture_px=None, hands=True
+        robot=robot,
+        control_hz=HZ,
+        obstacles=0,
+        arena_size_m=30.0,
+        picture_px=None,
+        hands=True,
+        damage=damage,
     )
     count = 2 * each
     robots = Robots(world, range(FIRST_SEED, FIRST_SEED + count))
@@ -213,12 +233,12 @@ def kneel(robot: Path, each: int, down_s: float = 6.0, up_s: float = 6.0) -> Non
     heading = signals["true_heading"][:, 0]
     ahead = np.stack([-np.sin(heading), -np.cos(heading)], 1)
     left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
-    far, side = rng.uniform(0.3, 0.5, count), rng.uniform(0.05, 0.2, count)
+    far, side = rng.uniform(*ahead_m, count), rng.uniform(*aside_m, count)
     side[1::2] *= -1
     at = signals["true_position"][:, [0, 2]] + ahead * far[:, None] + left_of * side[:, None]
-    high = rng.uniform(0.02, 0.08, count)
+    high = rng.uniform(*high_m, count)
     hand = np.where(side > 0, 0, 1)
-    action = np.zeros((count, KNEEL_AT + 4), np.float32)
+    action = np.zeros((count, KNEEL_AT + 6), np.float32)
     action[:, 6:8] = PARALLEL
     near_s, reached, took = np.zeros(count), np.zeros(count, np.bool_), np.full(count, np.nan)
     fell, closest, lowest = np.zeros(count, np.bool_), np.full(count, np.inf), np.full(count, 9.0)
@@ -260,7 +280,116 @@ def kneel(robot: Path, each: int, down_s: float = 6.0, up_s: float = 6.0) -> Non
     print(f"  stood again for 3 s         {stood.sum():3} of {count}")
     print(f"  both, without falling       {(reached & stood & ~fell).sum():3} of {count}")
     print(f"  fell                        {fell.sum():3} of {count}")
+    names = world.build().health_names
+    motors = [i for i, n in enumerate(names) if n.endswith(" motor")]
+    hottest = robots.hottest[:, motors].max(0)
+    for i in np.argsort(hottest)[::-1][:3]:
+        print(f"  hottest motor               {hottest[i]:5.1f} C  {names[motors[i]]}")
     harm(robots, world)
+
+
+HOLDING = [0.333, -0.667, 0.0, 0.783, -0.331, -0.333, 0.667, 0.0, -0.783, 0.331]
+"""`walker::HOLDING`: the arms holding things in front."""
+
+
+def carry(robot: Path, each: int, walk_s: float = 10.0, stop_s: float = 5.0) -> None:
+    """Walking ahead at 0.4 m/s and stopping, with the arms where an operator holds them."""
+    elbows = list(HOLDING)
+    elbows[3] = elbows[8] = 0.0
+    poses: dict[str, list[float] | None] = {
+        "as walking wants": None,
+        "elbows at 45°": elbows,
+        "held in front": HOLDING,
+    }
+    world = WorldConfig(
+        robot=robot, control_hz=HZ, obstacles=0, arena_size_m=40.0, picture_px=None, hands=True
+    )
+    print(f"{walk_s:g} s ahead at 0.4 m/s, then {stop_s:g} s standing, {each} times each:")
+    for name, pose in poses.items():
+        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
+        signals, action = robots.signals, np.zeros_like(robots.still)
+        start = signals["true_position"][:, [0, 2]]
+        fell_walking, fell = np.zeros(each, np.bool_), np.zeros(each, np.bool_)
+        for step in range(int((walk_s + stop_s) * HZ)):
+            walking = step < walk_s * HZ
+            action[:, 0] = 0.4 if walking else 0.0
+            if pose is not None:
+                action[:, 8] = 1.0
+                action[:, 9:19] = pose
+            signals = robots.step(action)
+            down = signals["mode"][:, 0] == FALLEN
+            fell |= down
+            if walking:
+                fell_walking |= down
+        went = np.linalg.norm(signals["true_position"][:, [0, 2]] - start, axis=1)
+        print(
+            f"  {name:18} fell {fell_walking.sum():2} walking and {(fell & ~fell_walking).sum():2}"
+            f" stopping, of {each}; went {np.median(went):.2f} m (median)"
+        )
+
+
+def reach(robot: Path, damage: bool, hold_s: float = 6.0) -> None:
+    """Places ahead of it at heights of a table and a counter, to the left and the right: where its
+    hand gets to standing upright, and leaning, bending and turning as well."""
+    aheads, heights, side = (0.3, 0.4, 0.5, 0.6, 0.7), (0.45, 0.6, 0.75, 0.9), 0.15
+    places = [(a, h, s) for a in aheads for h in heights for s in (side, -side)]
+    world = WorldConfig(
+        robot=robot,
+        control_hz=HZ,
+        obstacles=0,
+        arena_size_m=30.0,
+        picture_px=None,
+        hands=True,
+        damage=damage,
+    )
+    count = len(places)
+    far, high, aside = (np.array(v) for v in zip(*places, strict=True))
+    hand = np.where(aside > 0, 0, 1)
+    print(f"Reaching to {count} places, {hold_s:.0f} s each, gripper pointing down:")
+    print("  ahead of the trunk (m)      " + "".join(f"{a:6.1f}" for a in aheads))
+    for how, still in (("upright", 0.75), ("leaning", 1.0)):
+        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + count))
+        signals = robots.signals
+        for _ in range(HZ):
+            signals = robots.step(robots.still)
+        heading = signals["true_heading"][:, 0]
+        ahead = np.stack([-np.sin(heading), -np.cos(heading)], 1)
+        left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
+        start = signals["true_position"][:, [0, 2]]
+        at = start + ahead * far[:, None] + left_of * aside[:, None]
+        action = np.zeros((count, KNEEL_AT + 6), np.float32)
+        action[:, 6:8] = PARALLEL
+        action[:, KNEEL_AT + 4] = still
+        miss, fell = np.zeros(count), np.zeros(count, np.bool_)
+        for step in range(int(hold_s * HZ)):
+            position, heading = signals["true_position"], signals["true_heading"][:, 0]
+            ahead = np.stack([-np.sin(heading), -np.cos(heading)], 1)
+            left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
+            off = at - position[:, [0, 2]]
+            action[:, KNEEL_AT + 1] = (off * ahead).sum(1)
+            action[:, KNEEL_AT + 2] = (off * left_of).sum(1)
+            action[:, KNEEL_AT + 3] = high - position[:, 1]
+            signals = robots.step(action)
+            fell |= signals["mode"][:, 0] == FALLEN
+            if step == int(hold_s * HZ) - 1:
+                hands = signals["true_hands_m"].reshape(count, 2, 3)[np.arange(count), hand]
+                thing = np.stack([at[:, 0], high, at[:, 1]], 1)
+                miss = np.linalg.norm(hands - thing, axis=1)
+        moved = np.linalg.norm(signals["true_position"][:, [0, 2]] - start, axis=1)
+        print(f"  {how}: cm from the hand to the place after {hold_s:.0f} s, left/right (X fell)")
+        for h in heights:
+            row = ""
+            for a in aheads:
+                which = (far == a) & (high == h)
+                cells = [
+                    "X" if f else f"{100 * m:.0f}"
+                    for m, f in zip(miss[which], fell[which], strict=True)
+                ]
+                row += f"{'/'.join(cells):>6}"
+            print(f"    at {h:.2f} m high" + " " * 12 + row)
+        print(f"    within 2 cm {(miss < 0.02).sum()} of {count}, fell {fell.sum()}", end="")
+        print(f", trunk moved at most {100 * moved.max():.0f} cm")
+        harm(robots, world)
 
 
 def stairs(robot: Path, steps_m: list[float], each: int) -> None:
@@ -491,7 +620,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("exam", choices=["getup", "kneel", "stairs", "roam", "walk", "course"])
+    parser.add_argument(
+        "exam",
+        choices=["getup", "kneel", "reach", "carry", "stairs", "roam", "walk", "course"],
+    )
     parser.add_argument("--robot", type=Path, default=HUMANOID)
     parser.add_argument("--each", type=int, default=50, help="falls or flights of each kind")
     parser.add_argument("--where", nargs="+", metavar="PLACE", help="fall between things instead")
@@ -499,6 +631,10 @@ def main() -> None:
     parser.add_argument("--rooms", type=int, default=50)
     parser.add_argument("--platform", action="store_true", help="steps and a platform in each room")
     parser.add_argument("--hands", action="store_true", help="with grippers and knee pads")
+    parser.add_argument("--ahead", nargs=2, type=float, default=(-0.05, 0.2), metavar="M")
+    parser.add_argument("--aside", nargs=2, type=float, default=(0.15, 0.3), metavar="M")
+    parser.add_argument("--high", nargs=2, type=float, default=(0.02, 0.08), metavar="M")
+    parser.add_argument("--damage", action="store_true", help="damage changes what it does")
     args = parser.parse_args()
     warnings.filterwarnings("ignore", module="robots_gym")
     if str(args.robot) == OPEN_DUCK_MINI.stem:
@@ -508,7 +644,11 @@ def main() -> None:
     elif args.exam == "course":
         course(args.robot, args.rooms)
     elif args.exam == "kneel":
-        kneel(args.robot, args.each)
+        kneel(args.robot, args.each, args.ahead, args.aside, args.high, args.damage)
+    elif args.exam == "reach":
+        reach(args.robot, args.damage)
+    elif args.exam == "carry":
+        carry(args.robot, args.each)
     elif args.exam == "stairs":
         stairs(args.robot, args.steps, args.each)
     elif args.where:

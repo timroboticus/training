@@ -1,0 +1,30 @@
+# The humanoid with hands steps to a place 5 to 20 cm away, turning up to 0.5 rad, within 1 to 2 cm, and stands
+# still there, while an operator moves the arms and the hands carry up to 0.5 kg (ADR 0031). From scratch.
+task = "step"
+minutes = 60
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.3
+quiet_start = true
+
+[env]
+episode_s = 8.0
+reach_m = [0.05, 0.2]
+turn_rad = 0.5
+arms_moved = 0.7
+load_kg = 0.5
+
+[env.torque_limits_nm]
+mad-m6c12-150kv = 12.0
+mad-5010-110kv = 8.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.001
+num_learning_epochs = 4
+num_mini_batches = 4

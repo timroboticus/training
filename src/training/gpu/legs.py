@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+import warp as wp
 from tensordict import TensorDict
 
 from training.gpu.getup import standing
@@ -18,6 +19,11 @@ AHEAD_MPS, BACK_MPS, SIDE_MPS, TURN_RAD_S = 1.0, 0.5, 0.5, 1.5
 KNOWN_MPS = 0.5
 EASY = 0.5
 """Share of these that it starts with."""
+HOLDING = [0.333, -0.667, 0.0, 0.783, -0.331, -0.333, 0.667, 0.0, -0.783, 0.331]
+"""`walker::HOLDING` in robots-gym: holding things in front, -1 to 1 over each joint's range."""
+ARM_RAD_S = 2.0
+"""How fast the program of `walker.rs` turns the arms where the operator wants them."""
+GRAVITY = 9.81
 
 
 class Legs:
@@ -30,7 +36,11 @@ class Legs:
         episode_s: float = 20.0,
         spread: bool = True,
         seed: int = 0,
+        arms_moved: float = 0.0,
+        load_kg: float = 0.0,
     ) -> None:
+        """`arms_moved` is the share of robots whose arms someone else moves, as an operator does
+        with hands, to poses that change now and then, carrying up to `load_kg` in each hand."""
         torch.manual_seed(seed)
         spread_by = Spread(friction=(0.45, 1.0)) if spread else None
         self.robots = r = Robots(robot, num_envs, None, spread_by)
@@ -54,6 +64,7 @@ class Legs:
         self._stand[r._q] = r.start
         names = [j["name"] for j in r.joints]
         self._arms = torch.tensor([n.startswith("arm") for n in names], device=r.device)
+        self.arms = OthersArms(r, num_envs, arms_moved, load_kg)
         everyone = torch.ones(num_envs, dtype=torch.bool, device=r.device)
         self._restart(everyone)
         r.forward()
@@ -73,6 +84,7 @@ class Legs:
             values.masked_fill_(mask.reshape(-1, *[1] * (values.dim() - 1)), 0.0)
         self._wish = torch.where(mask[:, None], self._wishes(), self._wish)
         self.episode_length_buf.masked_fill_(mask, 0)
+        self.arms.restart(mask)
 
     def _wishes(self) -> torch.Tensor:
         """Speed ahead and to the left, and turning left."""
@@ -142,6 +154,7 @@ class Legs:
         self._raw = self._base + actions
         whole = self._raw.clamp(-MOST, MOST)
         r.target.copy_(r.start + WALK_RAD * whole)
+        self.arms.drive(r.target)
         # Its head looks around all the time.
         aim = torch.rand(self.num_envs, 2, device=self.device)
         aim = torch.stack([3.0 * aim[:, 0] - 1.5, 1.5 * aim[:, 1] - 1.0], 1)
@@ -176,6 +189,7 @@ class Legs:
         # The pilot decides 5 times per second, mostly for little changes.
         chance = torch.rand(self.num_envs, 1, device=r.device)
         self._wish = torch.where(chance < 0.015, self._wishes(), self._wish)
+        self.arms.now_and_then()
         r.forward()
         row = self._row()
         frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
@@ -221,7 +235,7 @@ class Legs:
             "itself": -0.2 * r.touches(boxes=False).clamp(max=5),
             "narrow": -2.0 * (0.12 - apart).clamp(min=0),
             # Its arms are what hits things beside it.
-            "arms": -0.02 * correction[:, self._arms].square().sum(1),
+            "arms": -0.02 * correction[:, self._arms].square().sum(1) * ~self.arms.others,
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
@@ -251,3 +265,63 @@ def mirrored(
     if actions is not None:
         actions = torch.cat([actions, actions[:, r.mirror] * r.mirror_sign], 0)
     return obs, actions
+
+
+class OthersArms:
+    """Arms that someone else moves, as an operator does with hands, through the program of
+    `walker.rs`: for a `share` of the robots, to poses that change now and then, hanging, holding
+    in front or anywhere, carrying up to `load_kg` in each hand."""
+
+    def __init__(self, r: Robots, count: int, share: float, load_kg: float) -> None:
+        self.r, self.count, self.share, self.load_kg = r, count, share, load_kg
+        names = [j["name"] for j in r.joints]
+        self.arm = torch.tensor(
+            [i for i, n in enumerate(names) if n.startswith("arm")], device=r.device
+        )
+        self.low, self.high = r.low[self.arm], r.high[self.arm]
+        holding = torch.tensor(HOLDING, device=r.device)
+        self.holding = self.low + (holding + 1) / 2 * (self.high - self.low)
+        self.others = torch.zeros(count, dtype=torch.bool, device=r.device)
+        self.goal = r.start[self.arm].repeat(count, 1)
+        self.at = self.goal.clone()
+        sides = ("left", "right") if share and load_kg else ()
+        palms = [r.host.body(f"hand_{side}_palm").id for side in sides]
+        self.palms = torch.tensor(palms, dtype=torch.long, device=r.device)
+        self.loads = torch.zeros(count, len(palms), device=r.device)
+        self.pushes = wp.to_torch(r.data.xfrc_applied)
+
+    def restart(self, mask: torch.Tensor) -> None:
+        others = torch.rand(self.count, device=self.r.device) < self.share
+        self.others = torch.where(mask, others, self.others)
+        self.at = torch.where(mask[:, None], self.r.start[self.arm], self.at)
+        self.new(mask)
+
+    def new(self, mask: torch.Tensor) -> None:
+        n, device, start = self.count, self.r.device, self.r.start[self.arm]
+        far = torch.rand(n, 1, device=device)
+        held = start + far * (self.holding - start)
+        anywhere = self.low + torch.rand(n, len(self.arm), device=device) * (self.high - self.low)
+        anywhere = start + 0.7 * far * (anywhere - start)
+        kind = torch.rand(n, 1, device=device)
+        goal = torch.where(kind < 0.25, start, torch.where(kind < 0.7, held, anywhere))
+        self.goal = torch.where(mask[:, None], goal, self.goal)
+        if len(self.palms):
+            loads = self.load_kg * torch.rand(n, len(self.palms), device=device)
+            loads *= torch.rand(n, 1, device=device) < 0.6
+            self.loads = torch.where(mask[:, None], loads, self.loads)
+            pushes = self.pushes[:, self.palms]
+            pushes[..., 2] = -GRAVITY * self.loads * self.others[:, None]
+            self.pushes[:, self.palms] = pushes
+
+    def now_and_then(self) -> None:
+        """About every 4 s a new pose."""
+        if self.share:
+            self.new(torch.rand(self.count, device=self.r.device) < 1 / (4 * DECISION_HZ))
+
+    def drive(self, target: torch.Tensor) -> None:
+        if not self.share:
+            return
+        most = ARM_RAD_S / DECISION_HZ
+        self.at = self.at + (self.goal - self.at).clamp(-most, most)
+        arms = torch.where(self.others[:, None], self.at, target[:, self.arm])
+        target[:, self.arm] = arms

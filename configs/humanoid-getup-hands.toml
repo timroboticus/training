@@ -1,0 +1,28 @@
+# The humanoid with grippers and knee pads gets up from any fall, without landing on its grippers. Practised on
+# the graphics card, from getup-hands-1 (`--resume`).
+task = "getup"
+minutes = 45
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.3
+
+[env]
+episode_s = 8.0
+movements = "configs/humanoid-movements.json"
+# Per place where a gripper touches the floor or a box: their jaws broke in falls and in getting up (ADR 0031).
+hand_price = 0.5
+
+[env.torque_limits_nm]
+mad-m6c12-150kv = 12.0
+mad-5010-110kv = 8.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.995
+lam = 0.95
+entropy_coef = 0.001
+num_learning_epochs = 4
+num_mini_batches = 4

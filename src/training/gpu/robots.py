@@ -201,6 +201,12 @@ class Robots:
         self.feet = ids([g for g in range(self.host.ngeom) if "ankle_roll" in self._geom(g)])
         self.boxes = ids([self.host.geom(f"box {i}").id for i in range(boxes)])
         self.bumps = self.boxes
+        hand_bodies = [
+            b for b in range(self.host.nbody) if self.host.body(b).name.startswith("hand_")
+        ]
+        self.hand_geoms = ids(
+            [g for g in range(self.host.ngeom) if self.host.geom_bodyid[g] in hand_bodies]
+        )
         """The boxes that it shouldn't touch."""
         self.mirror, signs = mirrored_joints(self.host, names)
         self.mirror_sign = torch.tensor(signs, device=self.device)
@@ -387,6 +393,18 @@ class Robots:
 
     def geom_rotation(self, which: torch.Tensor) -> torch.Tensor:
         return rotation(wp.to_torch(self.data.geom_xquat)[:, which])
+
+    def hand_touches(self) -> torch.Tensor:
+        """How many places of each robot's grippers touch something that isn't the robot."""
+        contact = self.data.contact
+        used = int(self.data.nacon.numpy()[0])
+        pair = wp.to_torch(contact.geom)[:used].long()
+        own = torch.as_tensor(self.host.geom_bodyid, device=self.device)[pair] != 0
+        hand = (pair[..., None] == self.hand_geoms).any(-1)
+        wanted = (hand & own).any(1) & ~own.all(1)
+        wanted &= wp.to_torch(contact.dist)[:used] < 0
+        world = wp.to_torch(contact.worldid)[:used].long()
+        return torch.zeros(self.count, device=self.device).index_add_(0, world, wanted.float())
 
     def touches(self, *, boxes: bool) -> torch.Tensor:
         """How many places of each robot touch the boxes, or another part of itself."""

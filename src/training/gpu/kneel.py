@@ -42,14 +42,17 @@ class Kneel:
         episode_s: float = 9.0,
         down_s: tuple[float, float] = (4.0, 6.5),
         ahead_m: tuple[float, float] = (0.3, 0.5),
-        aside_m: float = 0.2,
+        aside_m: float | tuple[float, float] = 0.2,
         high_m: tuple[float, float] = (0.02, 0.08),
         kneeling_share: float = 0.4,
         crouching_share: float = 0.3,
         spread: bool = True,
         seed: int = 0,
+        safe_knee_mps: float = SAFE_KNEE_MPS,
+        hip_price: float = 0.0,
     ) -> None:
         torch.manual_seed(seed)
+        self.safe_knee_mps, self.hip_price = safe_knee_mps, hip_price
         body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
         limits = [torque_limits_nm[j["motor"]] for j in body]
         self.robots = r = Robots(robot, num_envs, limits, Spread() if spread else None, contacts=60)
@@ -60,6 +63,9 @@ class Kneel:
         self.noise = 1.0 if spread else 0.0
         self.down_s, self.ahead_m, self.aside_m, self.high_m = down_s, ahead_m, aside_m, high_m
         self.kneeling_share, self.crouching_share = kneeling_share, crouching_share
+        self._hips = torch.tensor(
+            [i for i, j in enumerate(r.joints) if "hip_pitch" in j["name"]], device=r.device
+        )
         # Jaws open, parallel, as the higher rule holds them until it closes them.
         r.hand_target.zero_()
         r.qpos[:, r.hand_q] = 0.0
@@ -148,7 +154,12 @@ class Kneel:
         ahead = self.ahead_m[0] + (self.ahead_m[1] - self.ahead_m[0]) * torch.rand(
             n, device=r.device
         )
-        left = self.aside_m * (2 * torch.rand(n, device=r.device) - 1)
+        # A number is the farthest to either side; two are the nearest and the farthest.
+        near_m, far_m = (
+            (0.0, self.aside_m) if isinstance(self.aside_m, (int, float)) else self.aside_m
+        )
+        side = torch.where(torch.rand(n, device=r.device) < 0.5, -1.0, 1.0)
+        left = side * (near_m + (far_m - near_m) * torch.rand(n, device=r.device))
         high = self.high_m[0] + (self.high_m[1] - self.high_m[0]) * torch.rand(n, device=r.device)
         # The model's x is to the right and y ahead.
         forward = torch.stack([-turn.sin(), turn.cos()], 1)
@@ -248,7 +259,7 @@ class Kneel:
         self._knee_was = knee
         self.knee_mps = torch.maximum(self.knee_mps, (sink * landing).amax(1))
         near = (knee - PAD_RADIUS_M < 0.03).float()
-        hard = ((sink - SAFE_KNEE_MPS).clamp(min=0) * near).square().sum(1)
+        hard = ((sink - self.safe_knee_mps).clamp(min=0) * near).square().sum(1)
         precise = torch.exp(-((far / 0.03) ** 2))
         kneels = (knee - PAD_RADIUS_M < 0.02).float().mean(1)
         # Bowing reaches the floor too, at the hips' peak torque: precision counts on a knee.
@@ -280,6 +291,8 @@ class Kneel:
             "calm": 0.5 * (1 - down) * stance * calm,
             "jerk": -0.002 * (actions - self._last).square().sum(1),
             "torque": -0.05 * (r.torques / r.limits).square().sum(1),
+            # A motor warms with the square of its current: the hips held the bow and got hot.
+            "hip heat": -self.hip_price * (r.torques / r.limits)[:, self._hips].square().sum(1),
             "speed": -0.0005 * r.speeds.square().sum(1),
             "limits": -0.5 * beyond.sum(1),
             "itself": -0.05 * r.touches(boxes=False).clamp(max=5),
@@ -310,7 +323,7 @@ def mirrored(
     env: Kneel, obs: TensorDict | None, actions: torch.Tensor | None
 ) -> tuple[TensorDict | None, torch.Tensor | None]:
     """As getting up, with the target on the other side."""
-    across = torch.tensor([1.0, -1, 1, 1], device=env.device)
+    across = torch.tensor(getattr(env, "ACROSS", (1.0, -1.0, 1.0, 1.0)), device=env.device)
     if obs is not None:
         policy, critic = obs["policy"], obs["critic"]
         own, wish = policy[:, :-TARGET], policy[:, -TARGET:] * across

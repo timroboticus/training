@@ -198,8 +198,10 @@ class GetUp:
         episode_s: float = 8.0,
         spread: bool = True,
         seed: int = 0,
+        hand_price: float = 0.0,
     ) -> None:
         torch.manual_seed(seed)
+        self.hand_price = hand_price
         body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
         limits = [torque_limits_nm[j["motor"]] for j in body]
         spread_by = Spread() if spread else None
@@ -444,6 +446,8 @@ class GetUp:
             "speed": -0.0005 * r.speeds.square().sum(1),
             "limits": -0.5 * beyond.sum(1),
             "itself": -0.05 * r.touches(boxes=False).clamp(max=5),
+            # Landing on the grippers breaks their jaws.
+            "hands": -self.hand_price * r.hand_touches().clamp(max=5),
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
