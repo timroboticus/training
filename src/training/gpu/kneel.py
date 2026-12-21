@@ -23,6 +23,8 @@ PAD_RADIUS_M = 0.045
 SAFE_KNEE_MPS = 0.3
 """Below this a knee may touch down. A first guess, until the physicist measures the pad."""
 HEAD_M = 0.28
+LUNGE = {"hip_pitch": (-0.4, 0.3), "knee_pitch": (0.8, 0.5), "ankle_pitch": (-0.3, 0.0)}
+"""The physicist's top of the lunge: the front leg's angles and the rear's."""
 SIT_M = 0.1
 
 
@@ -51,6 +53,7 @@ class Kneel:
         safe_knee_mps: float = SAFE_KNEE_MPS,
         hip_price: float = 0.0,
         knee_first: bool = False,
+        lunge_share: float = 0.0,
     ) -> None:
         torch.manual_seed(seed)
         self.safe_knee_mps, self.hip_price, self.knee_first = safe_knee_mps, hip_price, knee_first
@@ -94,6 +97,8 @@ class Kneel:
         self._crouches[:, r.hand_q] = 0.0
         self._stand = self._crouches[0]
         self._kneeling = self._kneel_poses()
+        self.lunge_share = lunge_share
+        self._lunges = self._lunge_poses() if lunge_share else self._crouches
         self._restart(torch.ones(n, dtype=torch.bool, device=r.device))
         self._frames = self._row()[:, None].repeat(1, FRAMES, 1)
 
@@ -130,6 +135,31 @@ class Kneel:
         fine = torch.isfinite(r.qpos).all(1) & (r.up[:, 2] > 0.7) & (knee.amin(1) < 0.02)
         return r.qpos[fine].clone()
 
+    def _lunge_poses(self) -> torch.Tensor:
+        """Robots let down into the physicist's lunge, one foot ahead and the other back, the start
+        of his way down onto a knee (`rust/src/kneel.rs` in robots-gym), that rest there upright."""
+        r, n = self.robots, self.num_envs
+        names = [j["name"] for j in r.joints]
+        target = r.start.repeat(n, 1)
+        front = torch.rand(n, device=r.device) < 0.5
+        share = 0.5 + 0.5 * torch.rand(n, device=r.device)
+        for i, name in enumerate(names):
+            for part, (ahead, back) in LUNGE.items():
+                if name.endswith(part) and name.startswith("leg_"):
+                    left = "left" in name
+                    angle = torch.where(front == left, ahead, back)
+                    target[:, i] = r.start[i] + share * (angle - r.start[i])
+        target += 0.05 * torch.randn_like(target)
+        qpos = self._stand.repeat(n, 1)
+        qpos[:, r._q] = target
+        qpos[:, r.hand_q] = 0.0
+        qpos[:, 2] = self.stand_m - 0.03
+        r.place(torch.ones(n, dtype=torch.bool, device=r.device), qpos, 0 * r.qvel, target)
+        for _ in range(2 * DECISION_HZ):
+            r.step()
+        fine = torch.isfinite(r.qpos).all(1) & (r.up[:, 2] > 0.9)
+        return r.qpos[fine].clone()
+
     def resumed(self) -> None:
         pass
 
@@ -142,6 +172,9 @@ class Kneel:
         start = torch.rand(n, device=r.device)
         kneeling = start < self.kneeling_share
         crouching = ~kneeling & (start < self.kneeling_share + self.crouching_share)
+        lunging = start > 1 - self.lunge_share
+        pick = torch.randint(len(self._lunges), (n,), device=r.device)
+        qpos = torch.where(lunging[:, None], self._lunges[pick], qpos)
         pick = torch.randint(len(self._kneeling), (n,), device=r.device)
         qpos = torch.where(kneeling[:, None], self._kneeling[pick], qpos)
         pick = torch.randint(len(self._crouches), (n,), device=r.device)
