@@ -10,7 +10,7 @@ roaming the folder of the objects module in `$ROBOTS_OBJECTS`.
                    [--high 0.02 0.08] [--damage]
     humanoid stairs [--robot ROBOT.ron] [--each 50] [--steps 0.04 0.08 0.12 0.15 0.18]
     humanoid roam [--robot ROBOT.ron] [--rooms 50]
-    humanoid walk [--robot ROBOT.ron] [--each 50]
+    humanoid walk [--robot ROBOT.ron] [--each 50] [--hands]
     humanoid course [--robot ROBOT.ron] [--rooms 50]
 
 `--hands` gives the humanoid its grippers and knee pads, and says how much they were loaded.
@@ -568,7 +568,7 @@ def rooms(robot: Path, count: int, platform: bool, minutes: float = 2.0) -> None
             print(f"         got onto the platform in {(highest >= 0.2).sum()} rooms")
 
 
-def walks(robot: Path, each: int, seconds: float = 10.0) -> None:
+def walks(robot: Path, each: int, hands: bool, seconds: float = 10.0) -> None:
     """How well it follows wishes: of the speed ahead, of turning right and of stepping right."""
     wishes = {
         "half ahead": (0.5, 0.0, 0.0),
@@ -581,7 +581,14 @@ def walks(robot: Path, each: int, seconds: float = 10.0) -> None:
         "step right": (0.0, 0.0, 1.0),
         "ahead, stop, turn, again": (1.0, 0.0, 0.0),
     }
-    world = WorldConfig(robot=robot, control_hz=HZ, obstacles=0, arena_size_m=40.0, picture_px=None)
+    world = WorldConfig(
+        robot=robot,
+        control_hz=HZ,
+        obstacles=0,
+        arena_size_m=40.0,
+        picture_px=None,
+        hands=hands,
+    )
     print(f"{seconds:g} s of each wish, {each} times; speeds after the first 2 s:")
     for name, wish in wishes.items():
         robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
@@ -710,7 +717,7 @@ def main() -> None:
     if str(args.robot) == OPEN_DUCK_MINI.stem:
         args.robot = OPEN_DUCK_MINI
     if args.exam == "walk":
-        walks(args.robot, args.each)
+        walks(args.robot, args.each, args.hands)
     elif args.exam == "course":
         course(args.robot, args.rooms)
     elif args.exam == "kneel":
