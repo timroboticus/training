@@ -109,7 +109,11 @@ def cast(
 
 
 def host_model(
-    mjcf: str, joints: list[dict[str, Any]], limits: Sequence[float], boxes: int = 0
+    mjcf: str,
+    joints: list[dict[str, Any]],
+    limits: Sequence[float],
+    boxes: int = 0,
+    things: int = 0,
 ) -> mj.MjModel:
     """The robot alone on a floor without end, and its servos."""
     spec = mj.MjSpec.from_string(mjcf)
@@ -125,6 +129,14 @@ def host_model(
         spec.worldbody.add_geom(
             name=f"box {i}", type=mj.mjtGeom.mjGEOM_BOX, size=[0.1, 0.1, 0.1],
             pos=[0, 0, -9], friction=[0.5, 0.005, 0.0001],
+        )  # fmt: skip
+    for i in range(things):
+        # Loose, to be picked up: a block of 0.15 kg, its size each robot's own.
+        thing = spec.worldbody.add_body(name=f"thing {i}", pos=[2 + i, 0, -5])
+        thing.add_freejoint(name=f"thing {i}")
+        thing.add_geom(
+            name=f"thing {i}", type=mj.mjtGeom.mjGEOM_BOX, size=[0.03, 0.03, 0.04],
+            mass=0.15, friction=[0.8, 0.005, 0.0001], condim=4,
         )  # fmt: skip
     for old in list(spec.actuators):
         spec.delete(old)
@@ -168,6 +180,7 @@ class Robots:
         spread: Spread | None = None,
         boxes: int = 0,
         contacts: int = 40,
+        things: int = 0,
     ) -> None:
         self.count = count
         everything = robot["joints"]
@@ -177,7 +190,7 @@ class Robots:
         assert everything == self.joints + head + hands
         limits = list(torque_limits_nm or [j["torque_limit_nm"] for j in self.joints])
         every_limit = limits + [j["torque_limit_nm"] for j in head + hands]
-        self.host = host_model(robot["mjcf"], everything, every_limit, boxes)
+        self.host = host_model(robot["mjcf"], everything, every_limit, boxes, things)
         names = [j["name"] for j in self.joints]
         self.device = torch.device("cuda")
 
@@ -200,6 +213,9 @@ class Robots:
         )
         self.feet = ids([g for g in range(self.host.ngeom) if "ankle_roll" in self._geom(g)])
         self.boxes = ids([self.host.geom(f"box {i}").id for i in range(boxes)])
+        self.things = ids([self.host.geom(f"thing {i}").id for i in range(things)])
+        self.thing_q = ids([self.host.joint(f"thing {i}").qposadr[0] for i in range(things)])
+        self.thing_v = ids([self.host.joint(f"thing {i}").dofadr[0] for i in range(things)])
         self.bumps = self.boxes
         hand_bodies = [
             b for b in range(self.host.nbody) if self.host.body(b).name.startswith("hand_")
@@ -242,7 +258,7 @@ class Robots:
         self.spread = spread
         if spread:
             self._differ(spread)
-        if boxes:
+        if boxes or things:
             self._own_boxes()
         self._own_strength()
         with wp.ScopedCapture() as capture:
@@ -317,6 +333,28 @@ class Robots:
         size[which, self.boxes] = half[mask]
         bound[which, self.boxes] = half[mask].norm(dim=-1)
         span[which, self.boxes, 1] = half[mask]
+
+    def shape_things(self, mask: torch.Tensor, half: torch.Tensor) -> None:
+        """Gives the things of the robots in `mask` other half sizes."""
+        which = torch.nonzero(mask)
+        wp.to_torch(self.model.geom_size)[which, self.things] = half[mask]
+        wp.to_torch(self.model.geom_rbound)[which, self.things] = half[mask].norm(dim=-1)
+        wp.to_torch(self.model.geom_aabb)[which, self.things, 1] = half[mask]
+
+    def pairs_touch(self, ours: torch.Tensor, theirs: torch.Tensor) -> torch.Tensor:
+        """For each robot and each geom of `ours`, whether it touches one of `theirs`."""
+        contact = self.data.contact
+        used = int(self.data.nacon.numpy()[0])
+        pair = wp.to_torch(contact.geom)[:used].long()
+        near = wp.to_torch(contact.dist)[:used] < 0.002
+        world = wp.to_torch(contact.worldid)[:used].long()
+        touching = torch.zeros(self.count, len(ours), device=self.device)
+        for a, b in ((0, 1), (1, 0)):
+            mine = pair[:, a, None] == ours
+            other = (pair[:, b, None] == theirs).any(-1, keepdim=True)
+            hit = (mine & other & near[:, None]).float()
+            touching.index_add_(0, world, hit)
+        return touching > 0
 
     def box_half(self) -> torch.Tensor:
         return wp.to_torch(self.model.geom_size)[:, self.boxes]
@@ -412,6 +450,7 @@ class Robots:
         used = int(self.data.nacon.numpy()[0])
         pair = wp.to_torch(contact.geom)[:used].long()
         body = torch.as_tensor(self.host.geom_bodyid, device=self.device)[pair] != 0
+        body &= ~(pair[..., None] == self.things).any(-1)
         box = (pair[..., None] == self.bumps).any(-1)
         wanted = (body.any(1) & box.any(1)) if boxes else body.all(1)
         wanted &= wp.to_torch(contact.dist)[:used] < 0

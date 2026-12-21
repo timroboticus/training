@@ -1,0 +1,22 @@
+# Picking a block up from a table (ADR 0034), the teacher: it knows where the block and the table are, walks with
+# the frozen legs and moves the arms and grippers itself.
+task = "table"
+minutes = 45
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.6
+
+[env]
+legs = "runs/legs-precise/policy.bin"
+episode_s = 15.0
+
+[ppo]
+learning_rate = 3e-4
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.005
+num_learning_epochs = 4
+num_mini_batches = 4

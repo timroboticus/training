@@ -40,12 +40,15 @@ class Legs:
         seed: int = 0,
         arms_moved: float = 0.0,
         load_kg: float = 0.0,
+        boxes: int = 0,
+        things: int = 0,
+        contacts: int = 40,
     ) -> None:
         """`arms_moved` is the share of robots whose arms someone else moves, as an operator does
         with hands, to poses that change now and then, carrying up to `load_kg` in each hand."""
         torch.manual_seed(seed)
         spread_by = Spread(friction=(0.45, 1.0)) if spread else None
-        self.robots = r = Robots(robot, num_envs, None, spread_by)
+        self.robots = r = Robots(robot, num_envs, None, spread_by, boxes, contacts, things)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)
@@ -86,7 +89,7 @@ class Legs:
         heading = 2 * math.pi * torch.rand(n, device=self.device)
         qpos = self._stand.repeat(n, 1)
         qpos[:, 3], qpos[:, 6] = torch.cos(heading / 2), torch.sin(heading / 2)
-        qpos[:, r._q] += 0.05 * torch.randn(n, self.num_actions, device=self.device)
+        qpos[:, r._q] += 0.05 * torch.randn(n, len(r.joints), device=self.device)
         r.place(mask, qpos, 0.1 * torch.randn_like(r.qvel), qpos[:, r._q].clone())
         for values in (self._last, self._before, self._raw, self._air, self._off, self._drift):
             values.masked_fill_(mask.reshape(-1, *[1] * (values.dim() - 1)), 0.0)
@@ -130,7 +133,7 @@ class Legs:
 
     def _row(self) -> torch.Tensor:
         """What it remembers of each moment. `walker.rs` in robots-gym builds the same row."""
-        joints = self.num_actions
+        joints = len(self.robots.joints)
         self._seen = self._senses(self.noise)
         # The designers' policy falls if asked for more than it knows.
         known = self._seen.clone()
