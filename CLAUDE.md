@@ -7,7 +7,7 @@ This module follows the root `CLAUDE.md` (outside-in rule, conventions). Rules h
 
 ## Commands
 
-- `task sync`: install deps (CUDA PyTorch if there is an NVIDIA driver; `EXTRA=cpu` to override).
+- `task sync`: install deps (CUDA PyTorch if there is an NVIDIA driver; `EXTRA=cpu` or `xpu` to override).
 - `task check`: must pass before every commit (ruff, pyright, pytest).
 - `task fmt`: format and autofix.
 - `task train`, `task eval`, `task watch`, `task bench`: see `README.md`.

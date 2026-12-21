@@ -7,7 +7,7 @@ env:
   ROBOTS_GPU: '{{.GPU | default (env "ROBOTS_GPU")}}'
 
 vars:
-  # GPU build of PyTorch where there is an NVIDIA driver, otherwise the CPU build.
+  # GPU build of PyTorch where there is an NVIDIA driver, otherwise the CPU build. EXTRA=xpu is for Intel cards.
   EXTRA:
     sh: command -v nvidia-smi >/dev/null && echo cuda || echo cpu
   RUN: uv run --extra {{.EXTRA}}
@@ -20,7 +20,7 @@ tasks:
       - task: sync
 
   sync:
-    desc: Install dependencies (EXTRA=cpu|cuda, detected by default)
+    desc: Install dependencies (EXTRA=cpu|cuda|xpu; finds cpu or cuda by default)
     cmds:
       - uv sync --extra {{.EXTRA}}
 

@@ -7,7 +7,7 @@ are on arenas they have never seen.
 ## Use it
 
 ```sh
-go-task sync                                 # CUDA PyTorch with an NVIDIA driver, otherwise CPU
+go-task sync                                 # CUDA PyTorch with an NVIDIA driver, otherwise CPU; EXTRA=xpu for Intel cards
 go-task train -- configs/goal.toml --check   # finds mistakes in a config in seconds, without training
 go-task train -- configs/goal.toml --name goal
 go-task eval -- runs/goal                    # 200 unseen arenas, next to a scripted driver
@@ -28,7 +28,7 @@ installed prebuilt; elsewhere it is compiled, which needs a Rust toolchain and
 | --- | --- | --- |
 | NVIDIA | yes | yes |
 | AMD | with PyTorch's ROCm build, not tried | only with [AMD's build of Warp](https://rocm.docs.amd.com/projects/mujoco-warp/en/docs-26.10/), which names data centre cards; not tried |
-| Intel | with PyTorch's XPU build and `device = "xpu"` in the config; not tried | learns on the card with PyTorch's XPU build, simulates on the processor, far too slowly to train; not tried |
+| Intel | with `EXTRA=xpu` and `device = "xpu"` in the config; not tried | learns on the card with `EXTRA=xpu`, simulates on the processor, far too slowly to train; not tried |
 | none | yes | runs, but far too slowly to train |
 
 Networks with MuJoCo Warp learn and simulate on the best there is. `$ROBOTS_SIM_DEVICE` (`cuda` or `cpu`) and

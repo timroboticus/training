@@ -18,6 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 cpu = ["torch>=2.9"]
 cuda = ["torch>=2.9"]
+# For Intel cards. PyTorch needs triton-xpu, which only its own index has.
+xpu = ["torch>=2.14", "triton-xpu"]
 # Thousands of robots with joints at once on an NVIDIA card.
 warp = ["mujoco-warp>=4.2,<5", "rsl-rl-lib>=6.1,<7"]
 
@@ -37,7 +39,7 @@ requires = ["uv_build>=0.9,<1"]
 build-backend = "uv_build"
 
 [tool.uv]
-conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]
+conflicts = [[{ extra = "cpu" }, { extra = "cuda" }, { extra = "xpu" }]]
 
 [tool.uv.sources]
 # Prebuilt where there is a wheel; elsewhere it is compiled, which needs Rust.
@@ -48,7 +50,9 @@ robots-gym = [
 torch = [
     { index = "pytorch-cpu", extra = "cpu" },
     { index = "pytorch-cuda", extra = "cuda" },
+    { index = "pytorch-xpu", extra = "xpu" },
 ]
+triton-xpu = [{ index = "pytorch-xpu", extra = "xpu" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
@@ -58,6 +62,11 @@ explicit = true
 [[tool.uv.index]]
 name = "pytorch-cuda"
 url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-xpu"
+url = "https://download.pytorch.org/whl/xpu"
 explicit = true
 
 [tool.ruff]
