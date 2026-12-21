@@ -50,9 +50,10 @@ class Kneel:
         seed: int = 0,
         safe_knee_mps: float = SAFE_KNEE_MPS,
         hip_price: float = 0.0,
+        knee_first: bool = False,
     ) -> None:
         torch.manual_seed(seed)
-        self.safe_knee_mps, self.hip_price = safe_knee_mps, hip_price
+        self.safe_knee_mps, self.hip_price, self.knee_first = safe_knee_mps, hip_price, knee_first
         body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
         limits = [torque_limits_nm[j["motor"]] for j in body]
         self.robots = r = Robots(robot, num_envs, limits, Spread() if spread else None, contacts=60)
@@ -278,10 +279,12 @@ class Kneel:
         stance = hips.square() * under * torch.exp(-off / 0.1) * up.clamp(0, 1)
         calm = torch.exp(-(r.qvel[:, :6].square().sum(1) + 0.05 * r.speeds.square().sum(1)))
         beyond = (r.low + 0.02 - r.angles).clamp(0) + (r.angles - r.high + 0.02).clamp(0)
+        # Bringing the hand nearer counts mostly on a knee, so that bowing doesn't pay.
+        knelt = 0.2 + 0.8 * (kneels > 0).float() if self.knee_first else 1.0
         parts = {
-            "lower": 2.0 * down * (1 - far / 0.8).clamp(0, 1),
+            "lower": 2.0 * down * (1 - far / 0.8).clamp(0, 1) * knelt,
             "kneels": 2.0 * down * kneels,
-            "near": 2.0 * down * torch.exp(-((far / 0.15) ** 2)),
+            "near": 2.0 * down * torch.exp(-((far / 0.15) ** 2)) * knelt,
             "precise": 4.0 * down * precise,
             "still": 2.0 * down * precise * torch.exp(-((hand_mps / 0.05) ** 2)),
             "upright": 0.2 * up,

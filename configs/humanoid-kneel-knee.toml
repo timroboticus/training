@@ -1,0 +1,37 @@
+# Kneeling again, where bringing the hand near counts mostly with a knee pad on the floor and the hips' heat costs
+# more (ADR 0031): kneel-low-1 bowed. Goes on from configs/humanoid-kneel-low.toml's run.
+task = "kneel"
+minutes = 45
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.4
+quiet_start = true
+
+[env]
+episode_s = 9.0
+down_s = [4.0, 6.5]
+ahead_m = [0.15, 0.4]
+# Beside the front foot, where the physicist's kneel reaches and a bow doesn't.
+aside_m = [0.15, 0.3]
+high_m = [0.0, 0.04]
+kneeling_share = 0.4
+crouching_share = 0.3
+# The physicist: a knee touches down at 0.2-0.3 m/s at most.
+safe_knee_mps = 0.25
+hip_price = 1.0
+knee_first = true
+
+[env.torque_limits_nm]
+mad-m6c12-150kv = 12.0
+mad-5010-110kv = 8.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.001
+num_learning_epochs = 4
+num_mini_batches = 4
