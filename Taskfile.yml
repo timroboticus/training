@@ -63,12 +63,13 @@ tasks:
     cmds:
       - mkdir -p runs
       - "{{.WARP}} python -m robots_gym.practice runs/robot.json"
+      - "{{.WARP}} python -m robots_gym.practice runs/robot-hands.json --hands"
 
   humanoid:train:
-    desc: "Practise on an NVIDIA card (pass -- configs/humanoid-roam.toml --name x [--resume MODEL.pt])"
+    desc: "Practise on an NVIDIA card (pass -- configs/humanoid-roam.toml --name x [--resume MODEL.pt]); HANDS=1 with grippers and knee pads"
     deps: ["humanoid:robot"]
     cmds:
-      - "{{.WARP}} python -m training.gpu.train --robot runs/robot.json {{.CLI_ARGS}}"
+      - "{{.WARP}} python -m training.gpu.train --robot runs/robot{{if .HANDS}}-hands{{end}}.json {{.CLI_ARGS}}"
 
   arm:robot:
     internal: true

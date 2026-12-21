@@ -12,7 +12,7 @@ if not torch.cuda.is_available():
 
 from robots_gym import HUMANOID, WorldConfig
 
-from training.gpu import course, legs, roam, stairs
+from training.gpu import course, kneel, legs, roam, stairs
 from training.gpu.robots import Robots, cast
 
 
@@ -86,5 +86,20 @@ def test_mirrored_legs_look_mirrored(robot: dict) -> None:
     env = legs.Legs(robot, 16, spread=False)
     seen = env.get_observations()
     twice, _ = legs.mirrored(env, legs.mirrored(env, seen, None)[0][16:], None)
+    assert torch.allclose(twice[16:]["policy"], seen["policy"])
+    assert torch.allclose(twice[16:]["critic"], seen["critic"])
+
+
+def test_a_mirrored_kneel_looks_mirrored() -> None:
+    try:
+        world = WorldConfig(robot=HUMANOID, obstacles=0, picture_px=None, hands=True)
+        robot = world.build().practice()
+    except ValueError as error:
+        pytest.skip(str(error))
+    strength = {j["motor"]: j["peak_torque_nm"] for j in robot["joints"]}
+    env = kneel.Kneel(robot, 16, strength, spread=False)
+    assert env.robots.angles.shape[1] == 22
+    seen = env.get_observations()
+    twice, _ = kneel.mirrored(env, kneel.mirrored(env, seen, None)[0][16:], None)
     assert torch.allclose(twice[16:]["policy"], seen["policy"])
     assert torch.allclose(twice[16:]["critic"], seen["critic"])

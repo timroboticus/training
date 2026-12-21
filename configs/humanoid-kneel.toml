@@ -1,0 +1,37 @@
+# The humanoid with hands and knee pads kneels to bring a hand to a thing on the floor, holds still, and
+# stands up again when told. Practised on the graphics card from scratch: begun from the network that
+# gets it up, it kept standing.
+task = "kneel"
+minutes = 30
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.4
+quiet_start = true
+
+[env]
+episode_s = 9.0
+# When it is told to stand again.
+down_s = [4.0, 6.5]
+# Where the thing is, from the trunk's origin: ahead, to either side, and the height of the grip.
+ahead_m = [0.3, 0.5]
+aside_m = 0.2
+high_m = [0.02, 0.08]
+# Practice that begins on its knees, or in a squat.
+kneeling_share = 0.4
+crouching_share = 0.3
+
+# As for getting up.
+[env.torque_limits_nm]
+mad-m6c12-150kv = 12.0
+mad-5010-110kv = 8.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.001
+num_learning_epochs = 4
+num_mini_batches = 4

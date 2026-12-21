@@ -1,5 +1,5 @@
 """Many copies of one robot in MuJoCo Warp, with the drives of the simulated real one. Its
-joints are those of the body; a head has its own.
+joints are those of the body; a head has its own, and grippers (`hand_*`) are held shut.
 
 Vectors are in the robot's frame: ahead, left, up.
 """
@@ -139,6 +139,9 @@ def host_model(
         servo.biasprm[2] = -joint["damping_nm_s_per_rad"] * gears
         servo.forcerange, servo.forcelimited = [-limit * gears, limit * gears], 1
     spec.option.timestep = 1 / PHYSICS_HZ
+    # Finger pads turn on the no-slip solver, which keeps held things from creeping and is 7 times
+    # slower here. Nothing is held in practice.
+    spec.option.noslip_iterations = 0
     return spec.compile()
 
 
@@ -168,10 +171,12 @@ class Robots:
     ) -> None:
         self.count = count
         everything = robot["joints"]
-        self.joints = [j for j in everything if not j["name"].startswith("head_")]
-        head = everything[len(self.joints) :]
+        self.joints = [j for j in everything if not j["name"].startswith(("head_", "hand_"))]
+        head = [j for j in everything if j["name"].startswith("head_")]
+        hands = [j for j in everything if j["name"].startswith("hand_")]
+        assert everything == self.joints + head + hands
         limits = list(torque_limits_nm or [j["torque_limit_nm"] for j in self.joints])
-        every_limit = limits + [j["torque_limit_nm"] for j in head]
+        every_limit = limits + [j["torque_limit_nm"] for j in head + hands]
         self.host = host_model(robot["mjcf"], everything, every_limit, boxes)
         names = [j["name"] for j in self.joints]
         self.device = torch.device("cuda")
@@ -185,6 +190,9 @@ class Robots:
         self.low, self.high = torch.tensor(ranges.T, device=self.device)
         self.head_q = ids([self.host.joint(j["name"]).qposadr[0] for j in head])
         self.head_start = torch.tensor([j["start_rad"] for j in head], device=self.device)
+        self.hand_q = ids([self.host.joint(j["name"]).qposadr[0] for j in hands])
+        shut = [self.host.joint(j["name"]).range[0] for j in hands]
+        self.hand_shut = torch.tensor(shut, device=self.device, dtype=torch.float32)
         self.start = torch.tensor([j["start_rad"] for j in self.joints], device=self.device)
         self.limits = torch.tensor(limits, device=self.device, dtype=torch.float32)
         self.stiffness = torch.tensor(
@@ -218,9 +226,12 @@ class Robots:
         self._new = wp.zeros((count, len(everything)), dtype=float)
         self._delay = wp.zeros(count, dtype=int)
         self.target = wp.to_torch(self._new)[:, : len(names)]
-        self.head_target = wp.to_torch(self._new)[:, len(names) :]
+        self.head_target = wp.to_torch(self._new)[:, len(names) : len(names) + len(head)]
         self.head_target.copy_(self.head_start.expand_as(self.head_target))
+        self.hand_target = wp.to_torch(self._new)[:, len(names) + len(head) :]
+        self.hand_target.copy_(self.hand_shut.expand_as(self.hand_target))
         self.qpos[:, self.head_q] = self.head_start
+        self.qpos[:, self.hand_q] = self.hand_shut
         self._camera = self.host.body("camera").id
         self.spread = spread
         if spread:

@@ -118,7 +118,7 @@ def lying(robots: Robots, on_back: bool) -> torch.Tensor:
     qpos[:, 2] = 0.2
     qpos[:, 3], qpos[:, 4] = 0.5**0.5, 0.5**0.5 * (1 if on_back else -1)
     qpos[:, r._q] = r.start
-    qpos[:, r.head_q] = r.head_start
+    qpos[:, r.head_q], qpos[:, r.hand_q] = r.head_start, r.hand_shut
     everyone = torch.ones(r.count, dtype=torch.bool, device=r.device)
     r.place(everyone, qpos, 0 * r.qvel, r.start.repeat(r.count, 1))
     for _ in range(40):
@@ -138,6 +138,54 @@ def feet_under(
     return flat * torch.exp(-away / 0.12)
 
 
+def balanced(robots: Robots, count: int = 2048) -> torch.Tensor:
+    """Balanced poses on flat feet, from standing (the first) to a deep squat."""
+    r, rng = robots, np.random.default_rng(0)
+    data, start = mj.MjData(r.host), r.start.cpu().numpy()
+    names = [j["name"] for j in r.joints]
+    low, high = r.low.cpu().numpy(), r.high.cpu().numpy()
+    foot = int(r.feet[0])
+    mj.mj_forward(r.host, data)
+    flat = data.geom_xmat[foot].reshape(3, 3).copy()
+    size = r.host.geom_size[foot]
+    corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * size
+    poses = []
+    while len(poses) < count:
+        angles = start.copy()
+        if poses:
+            bend = rng.uniform(0, 1)
+            legs = {
+                "knee": 0.4 + 1.9 * bend,
+                "hip_pitch": -0.2 - 1.6 * bend + rng.normal(0, 0.2),
+                "ankle_pitch": -0.3 - 0.45 * bend + rng.normal(0, 0.1),
+            }
+            for i, name in enumerate(names):
+                if name.startswith("arm"):
+                    angles[i] = rng.uniform(low[i], high[i]) * rng.uniform()
+                for part, angle in legs.items():
+                    if part in name:
+                        angles[i] = angle
+            angles = np.clip(angles, low, high)
+        data.qpos[:7] = [0, 0, 0, 1, 0, 0, 0]
+        data.qpos[r._q.cpu().numpy()] = angles
+        data.qpos[r.head_q.cpu().numpy()] = r.head_start.cpu().numpy()
+        data.qpos[r.hand_q.cpu().numpy()] = r.hand_shut.cpu().numpy()
+        mj.mj_forward(r.host, data)
+        # Turn the robot until its foot is flat.
+        turn = flat @ data.geom_xmat[foot].reshape(3, 3).T
+        middle = (data.geom_xpos[r.feet.cpu().numpy()] @ turn.T).mean(0)
+        ahead = (turn @ data.subtree_com[1])[1] - middle[1]
+        if poses and not -0.04 < ahead < 0.05:
+            continue
+        bottom = (corners @ flat.T)[:, 2].min() + middle[2]
+        quat = np.empty(4)
+        mj.mju_mat2Quat(quat, turn.flatten())
+        pose = data.qpos.copy()
+        pose[:7] = [0, 0, 0.002 - bottom, *quat]
+        poses.append(pose)
+    return torch.tensor(np.array(poses), device=r.device, dtype=torch.float32)
+
+
 class GetUp:
     """An environment for rsl-rl."""
 
@@ -152,7 +200,7 @@ class GetUp:
         seed: int = 0,
     ) -> None:
         torch.manual_seed(seed)
-        body = [j for j in robot["joints"] if not j["name"].startswith("head_")]
+        body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
         limits = [torque_limits_nm[j["motor"]] for j in body]
         spread_by = Spread() if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES, contacts=60)
@@ -177,7 +225,7 @@ class GetUp:
         self._low, self._high = r.low - reach, r.high + reach
 
         self.stand_m, self._foot_up = standing(r)
-        crouches = self._crouches()
+        crouches = balanced(r)
         rise, roll = [], []
         if movements:
             found = json.loads(Path(movements).read_text())
@@ -197,52 +245,6 @@ class GetUp:
         """A network that can do most of it already begins everywhere."""
         self._starts.success.fill_(0.5)
 
-    def _crouches(self, count: int = 2048) -> torch.Tensor:
-        """Balanced poses on flat feet, from standing (the first) to a deep squat."""
-        r, rng = self.robots, np.random.default_rng(0)
-        data, start = mj.MjData(r.host), r.start.cpu().numpy()
-        names = [j["name"] for j in r.joints]
-        low, high = r.low.cpu().numpy(), r.high.cpu().numpy()
-        foot = int(r.feet[0])
-        mj.mj_forward(r.host, data)
-        flat = data.geom_xmat[foot].reshape(3, 3).copy()
-        size = r.host.geom_size[foot]
-        corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * size
-        poses = []
-        while len(poses) < count:
-            angles = start.copy()
-            if poses:
-                bend = rng.uniform(0, 1)
-                legs = {
-                    "knee": 0.4 + 1.9 * bend,
-                    "hip_pitch": -0.2 - 1.6 * bend + rng.normal(0, 0.2),
-                    "ankle_pitch": -0.3 - 0.45 * bend + rng.normal(0, 0.1),
-                }
-                for i, name in enumerate(names):
-                    if name.startswith("arm"):
-                        angles[i] = rng.uniform(low[i], high[i]) * rng.uniform()
-                    for part, angle in legs.items():
-                        if part in name:
-                            angles[i] = angle
-                angles = np.clip(angles, low, high)
-            data.qpos[:7] = [0, 0, 0, 1, 0, 0, 0]
-            data.qpos[r._q.cpu().numpy()] = angles
-            data.qpos[r.head_q.cpu().numpy()] = r.head_start.cpu().numpy()
-            mj.mj_forward(r.host, data)
-            # Turn the robot until its foot is flat.
-            turn = flat @ data.geom_xmat[foot].reshape(3, 3).T
-            middle = (data.geom_xpos[r.feet.cpu().numpy()] @ turn.T).mean(0)
-            ahead = (turn @ data.subtree_com[1])[1] - middle[1]
-            if poses and not -0.04 < ahead < 0.05:
-                continue
-            bottom = (corners @ flat.T)[:, 2].min() + middle[2]
-            quat = np.empty(4)
-            mj.mju_mat2Quat(quat, turn.flatten())
-            pose = data.qpos.copy()
-            pose[:7] = [0, 0, 0.002 - bottom, *quat]
-            poses.append(pose)
-        return torch.tensor(np.array(poses), device=r.device, dtype=torch.float32)
-
     def _squats(self, crouches: torch.Tensor) -> list[Group]:
         ordered = crouches[crouches[:, 2].argsort(descending=True)]
         return [("crouch", part, 0 * part[:, 1:], None) for part in ordered.chunk(4)]
@@ -257,7 +259,7 @@ class GetUp:
             qpos[:, 2] = 0.6
             quat = torch.randn(n, 4, device=r.device)
             qpos[:, 3:7] = quat / quat.norm(dim=1, keepdim=True)
-            qpos[:, r.head_q] = r.head_start
+            qpos[:, r.head_q], qpos[:, r.hand_q] = r.head_start, r.hand_shut
             span = r.high - r.low
             qpos[:, r._q] = r.low + span * torch.rand(n, self.num_actions, device=r.device)
             # It goes for its stance while it waits until it lies still.
@@ -280,6 +282,7 @@ class GetUp:
         everyone = torch.ones(r.count, dtype=torch.bool, device=r.device)
         stand = r.qpos[0].clone()
         stand[r._q], stand[r.head_q] = r.start, r.head_start
+        stand[r.hand_q] = r.hand_shut
         poses, things = [], []
         for _ in range(max(1, math.ceil(4096 / r.count))):
             near, toss = around(place, r.count, r.device)

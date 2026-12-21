@@ -117,7 +117,7 @@ def main() -> None:
     args = parser.parse_args()
     robot = json.loads(args.robot.read_text())
     strength = tomllib.loads(args.config.read_text())["env"]["torque_limits_nm"]
-    body = [j for j in robot["joints"] if not j["name"].startswith("head_")]
+    body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
     limits = [strength[j["motor"]] for j in body]
     # They all differ, so that what wins doesn't depend on one robot.
     robots = Robots(robot, 4096, limits, Spread())

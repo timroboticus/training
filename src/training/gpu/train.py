@@ -22,6 +22,7 @@ TASKS = {
     "course": "training.gpu.course:Course",
     "duck": "training.gpu.duck:Duck",
     "getup": "training.gpu.getup:GetUp",
+    "kneel": "training.gpu.kneel:Kneel",
     "legs": "training.gpu.legs:Legs",
     "pick": "training.gpu.pick:Pick",
     "roam": "training.gpu.roam:Roam",
@@ -74,9 +75,15 @@ def save_network(policy: Any, file: Path) -> None:
 
 def widened(saved: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
     """A saved model for a network that has got more inputs since, at the end. It ignores them at
-    first."""
+    first. A critic that sees other things starts anew."""
     for part in ("actor_state_dict", "critic_state_dict"):
         old, new = saved[part], now[part]
+        if (
+            part == "critic_state_dict"
+            and old["mlp.0.weight"].shape[1] > new["mlp.0.weight"].shape[1]
+        ):
+            saved[part] = new
+            continue
         for name in ("mlp.0.weight", *(f"obs_normalizer.{k}" for k in ("_mean", "_var", "_std"))):
             more = new[name].shape[1] - old[name].shape[1]
             filler = 0.0 if name.endswith(("weight", "mean")) else 1.0
