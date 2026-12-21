@@ -313,8 +313,9 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
     robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
     signals = robots.signals
     action = np.zeros((each, KNEEL_AT + 6), np.float32)
-    action[:, KNEEL_AT + 4] = 0.25
-    for _ in range(2 * HZ):
+    for second in range(3 * HZ):
+        # It settles after it is put down, then stands still.
+        action[:, KNEEL_AT + 4] = 0.25 if second >= HZ else 0.0
         signals = robots.step(action)
     middle, facing = feet(signals)
     heading = signals["true_heading"][:, 0]
@@ -323,7 +324,7 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
     ahead_m, left_m = far * np.cos(way), far * np.sin(way)
     goal = middle + ahead * ahead_m[:, None] + left_of * left_m[:, None]
     goal_facing = facing - turn
-    fell = np.zeros(each, np.bool_)
+    fell, fell_stepping = np.zeros(each, np.bool_), np.zeros(each, np.bool_)
     for step in range(int((step_s + settle_s) * HZ)):
         stepping = step < step_s * HZ
         position, heading = signals["true_position"], signals["true_heading"][:, 0]
@@ -337,6 +338,8 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
         action[:, KNEEL_AT + 5] = 1.0 if stepping else 0.0
         signals = robots.step(action)
         fell |= signals["mode"][:, 0] == FALLEN
+        if stepping:
+            fell_stepping |= fell
     middle, facing = feet(signals)
     miss = np.linalg.norm(middle - goal, axis=1)
     turned = np.abs(wrap(facing - goal_facing))
@@ -351,7 +354,7 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
     turning = (turn != 0) & ~fell
     print(f"  turned 0.3 rad: off by {np.median(turned[turning]):.2f} rad (median)", end="")
     print(f", not turning: {np.median(turned[(turn == 0) & ~fell]):.2f} rad")
-    print(f"  fell {fell.sum()} of {each}")
+    print(f"  fell {fell.sum()} of {each}, {fell_stepping.sum()} of them while stepping")
     harm(robots, world)
 
 
