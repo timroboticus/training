@@ -155,9 +155,10 @@ class Kneel:
         qpos[:, r.hand_q] = 0.0
         qpos[:, 2] = self.stand_m - 0.03
         r.place(torch.ones(n, dtype=torch.bool, device=r.device), qpos, 0 * r.qvel, target)
-        for _ in range(2 * DECISION_HZ):
+        # Not balanced by themselves: taken while still upright, on their way.
+        for _ in range(DECISION_HZ // 2):
             r.step()
-        fine = torch.isfinite(r.qpos).all(1) & (r.up[:, 2] > 0.9)
+        fine = torch.isfinite(r.qpos).all(1) & (r.up[:, 2] > 0.8)
         return r.qpos[fine].clone()
 
     def resumed(self) -> None:
