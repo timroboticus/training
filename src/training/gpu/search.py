@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 
 from training.gpu.getup import feet_under, lying, standing
-from training.gpu.robots import DECISION_HZ, Robots, Spread
+from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints
 
 BEST = 32
 
@@ -28,7 +28,8 @@ class Search:
         self.tries, self.crowds = tries, r.count // tries
         self.stand_m, self.foot_up = standing(r)
         names = [j["name"] for j in r.joints]
-        free = [i for i, n in enumerate(names) if not symmetric or "right" not in n]
+        right = {other for _, other in r.roles.mirrors}
+        free = [i for i, n in enumerate(names) if not symmetric or n not in right]
         self._free = free
         where = {joint: k for k, joint in enumerate(free)}
         self._source = [where.get(i, where.get(r.mirror[i], 0)) for i in range(len(names))]
@@ -117,7 +118,7 @@ def main() -> None:
     args = parser.parse_args()
     robot = json.loads(args.robot.read_text())
     strength = tomllib.loads(args.config.read_text())["env"]["torque_limits_nm"]
-    body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
+    body = body_joints(robot)
     limits = [strength[j["motor"]] for j in body]
     # They all differ, so that what wins doesn't depend on one robot.
     robots = Robots(robot, 4096, limits, Spread())

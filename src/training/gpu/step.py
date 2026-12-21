@@ -12,7 +12,7 @@ from training.gpu.getup import FRAMES, WAYS, observe, standing
 from training.gpu.kneel import HEAD_M
 from training.gpu.kneel import mirrored as kneel_mirrored
 from training.gpu.legs import OthersArms
-from training.gpu.robots import DECISION_HZ, Robots, Spread, rotation
+from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints, rotation
 
 ACTION_RAD = 0.5
 ACROSS = (1.0, -1.0, -1.0, 1.0)
@@ -45,7 +45,7 @@ class Step:
         seed: int = 0,
     ) -> None:
         torch.manual_seed(seed)
-        body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
+        body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
         self.robots = r = Robots(robot, num_envs, limits, Spread() if spread else None)
         self.num_envs, self.num_actions = num_envs, len(r.joints)

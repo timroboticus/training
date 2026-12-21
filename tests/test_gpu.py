@@ -12,8 +12,32 @@ if not torch.cuda.is_available():
 
 from robots_gym import HUMANOID, WorldConfig
 
-from training.gpu import course, kneel, legs, roam, stairs
+from training.gpu import course, kneel, legs, roam, stairs, table
 from training.gpu.robots import Robots, cast
+
+
+@pytest.fixture(scope="module")
+def with_hands() -> dict:
+    try:
+        world = WorldConfig(robot=HUMANOID, obstacles=0, picture_px=None, hands=True)
+        return world.build().practice()
+    except ValueError as error:
+        pytest.skip(str(error))
+
+
+def test_a_block_between_the_pads_counts_as_gripped(with_hands: dict) -> None:
+    env = table.TablePick(with_hands, 4, spread=False)
+    r = env.robots
+    assert not env.gripped().any()
+    # One hand's pads, and a cube a little wider than the gap between them, in the middle.
+    pads = r.geom_pos[:, env._pads[0]]
+    gap = (pads[:, 1] - pads[:, 0]).norm(dim=1)
+    half = (gap / 2 + 0.002)[:, None].expand(4, 3)
+    r.shape_things(torch.ones(4, dtype=torch.bool, device=r.device), half[:, None])
+    q = r.thing_q[0]
+    r.qpos[:, q : q + 3] = pads.mean(1)
+    r.forward()
+    assert env.gripped().all()
 
 
 @pytest.fixture(scope="module")

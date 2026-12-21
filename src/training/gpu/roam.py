@@ -15,6 +15,7 @@ from training.gpu.robots import (
     Robots,
     Spread,
     ahead_left_up,
+    body_joints,
     camera_rays,
     rotation,
 )
@@ -68,7 +69,7 @@ class Roam:
     ) -> None:
         torch.manual_seed(seed)
         strong = torque_limits_nm or {}
-        body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
+        body = body_joints(robot)
         limits = [strong.get(j["motor"], j["torque_limit_nm"]) for j in body]
         spread_by = Spread() if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES, contacts=60)

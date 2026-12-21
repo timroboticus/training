@@ -120,7 +120,8 @@ class Ducks:
         self._sole_half = numbers(self.host.geom_size)[self.soles]
         switches = [self.host.sensor(f"{side} switch").adr[0] for side in ("left", "right")]
         self._switches = ids(switches)
-        self.mirror, signs = mirrored_joints(self.host, legs)
+        mirrors = [(left, right) for left, right in robot["roles"]["mirrors"]]
+        self.mirror, signs = mirrored_joints(self.host, legs, mirrors)
         self.mirror_sign = numbers(signs)
         self.stand_m, self._flat = self._standing()
 
@@ -341,7 +342,9 @@ class Duck:
         self._old_imu, self._feet_were, self._off = per_env(6), per_env(2, 2), per_env()
         self.level = torch.rand(num_envs, device=r.device) * 0.2
         names = [j["name"] for j in robot["joints"][: r.legs]]
-        sideways = [n.endswith(("hip_yaw", "hip_roll")) for n in names]
+        # What doesn't bend a leg ahead and back moves it to a side.
+        bends = {b for leg in robot["roles"]["legs"] for b in leg["bends"] or []}
+        sideways = [n not in bends for n in names]
         self._sideways = torch.tensor(sideways, device=r.device)
         self._restart(torch.ones(num_envs, dtype=torch.bool, device=r.device))
         r.forward()

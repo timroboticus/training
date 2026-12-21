@@ -12,7 +12,7 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu.places import BOXES, PLACES, Things, around, drop, nothing
-from training.gpu.robots import DECISION_HZ, Robots, Spread, cast, rotation
+from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints, cast, rotation
 
 FRAMES = 5
 ACTION_RAD = 0.5
@@ -154,16 +154,17 @@ def balanced(robots: Robots, count: int = 2048) -> torch.Tensor:
         angles = start.copy()
         if poses:
             bend = rng.uniform(0, 1)
-            legs = {
-                "knee": 0.4 + 1.9 * bend,
-                "hip_pitch": -0.2 - 1.6 * bend + rng.normal(0, 0.2),
-                "ankle_pitch": -0.3 - 0.45 * bend + rng.normal(0, 0.1),
-            }
+            # At the hip, the knee and the ankle.
+            legs = (
+                -0.2 - 1.6 * bend + rng.normal(0, 0.2),
+                0.4 + 1.9 * bend,
+                -0.3 - 0.45 * bend + rng.normal(0, 0.1),
+            )
             for i, name in enumerate(names):
-                if name.startswith("arm"):
+                if name in r.roles.arm_joints:
                     angles[i] = rng.uniform(low[i], high[i]) * rng.uniform()
-                for part, angle in legs.items():
-                    if part in name:
+                for at, angle in enumerate(legs):
+                    if name in r.roles.bends(at):
                         angles[i] = angle
             angles = np.clip(angles, low, high)
         data.qpos[:7] = [0, 0, 0, 1, 0, 0, 0]
@@ -202,7 +203,7 @@ class GetUp:
     ) -> None:
         torch.manual_seed(seed)
         self.hand_price = hand_price
-        body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
+        body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
         spread_by = Spread() if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES, contacts=60)

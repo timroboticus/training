@@ -10,7 +10,15 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu.getup import standing
-from training.gpu.robots import DECISION_HZ, Network, Robots, Spread, ahead_left_up, rotation
+from training.gpu.robots import (
+    DECISION_HZ,
+    Network,
+    Robots,
+    Spread,
+    ahead_left_up,
+    body_joints,
+    rotation,
+)
 
 WALK_RAD = 0.25
 MOST = 8.0
@@ -73,7 +81,7 @@ class Stairs:
         seed: int = 0,
     ) -> None:
         torch.manual_seed(seed)
-        limits = [torque_limits_nm[j["motor"]] for j in robot["joints"] if "head" not in j["name"]]
+        limits = [torque_limits_nm[j["motor"]] for j in body_joints(robot)]
         spread_by = Spread(friction=(0.45, 1.0)) if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES + RAILS, contacts=60)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
@@ -308,7 +316,7 @@ class Stairs:
         self._air = torch.where(down, 0.0, self._air + 1 / DECISION_HZ)
         beyond = (r.low + 0.02 - r.angles).clamp(0) + (r.angles - r.high + 0.02).clamp(0)
         apart = (place[:, 0] - place[:, 1]).norm(dim=1)
-        arms = torch.tensor([j["name"].startswith("arm") for j in r.joints], device=r.device)
+        arms = torch.tensor([j["name"] in r.roles.arm_joints for j in r.joints], device=r.device)
         parts = {
             "speed": 2.0 * torch.exp(-off / 0.04),
             "progress": 1.5 * progress * ~self._flat,

@@ -74,7 +74,7 @@ class Legs:
         self._stand[:3] = torch.tensor([0.0, 0.0, self.stand_m + 0.005], device=r.device)
         self._stand[r._q] = r.start
         names = [j["name"] for j in r.joints]
-        self._arms = torch.tensor([n.startswith("arm") for n in names], device=r.device)
+        self._arms = torch.tensor([n in r.roles.arm_joints for n in names], device=r.device)
         self.arms = OthersArms(r, num_envs, arms_moved, load_kg)
         everyone = torch.ones(num_envs, dtype=torch.bool, device=r.device)
         self._restart(everyone)
@@ -293,7 +293,7 @@ class OthersArms:
         self.r, self.count, self.share, self.load_kg = r, count, share, load_kg
         names = [j["name"] for j in r.joints]
         self.arm = torch.tensor(
-            [i for i, n in enumerate(names) if n.startswith("arm")], device=r.device
+            [i for i, n in enumerate(names) if n in r.roles.arm_joints], device=r.device
         )
         self.low, self.high = r.low[self.arm], r.high[self.arm]
         holding = torch.tensor(HOLDING, device=r.device)
@@ -301,8 +301,9 @@ class OthersArms:
         self.others = torch.zeros(count, dtype=torch.bool, device=r.device)
         self.goal = r.start[self.arm].repeat(count, 1)
         self.at = self.goal.clone()
-        sides = ("left", "right") if share and load_kg else ()
-        palms = [r.host.body(f"hand_{side}_palm").id for side in sides]
+        hands = r.pads if share and load_kg else []
+        # Each hand's fixed finger.
+        palms = [int(r.host.geom_bodyid[int(pads[0])]) for pads in hands]
         self.palms = torch.tensor(palms, dtype=torch.long, device=r.device)
         self.loads = torch.zeros(count, len(palms), device=r.device)
         self.pushes = wp.to_torch(r.data.xfrc_applied)

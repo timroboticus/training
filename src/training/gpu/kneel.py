@@ -7,30 +7,20 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu.getup import FRAMES, WAYS, balanced, feet_under, observe, standing
-from training.gpu.robots import DECISION_HZ, Robots, Spread, rotation
+from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints, rotation
 
 ACTION_RAD = 0.5
 TARGET = 4
 """Inputs after those of getting up: where the hand should go from the trunk's origin (ahead and
 left as the trunk is turned, and up), and whether to be down there (1) or to stand (0)."""
-GRIP = {
-    "left": ("hand_left_palm shape 3", "hand_left_jaw shape 5"),
-    "right": ("hand_right_palm shape 3", "hand_right_jaw shape 5"),
-}
-"""The two pads of each gripper: the hand is between them."""
-PAD = "knee_{}_pad shape 0"
 PAD_RADIUS_M = 0.045
 SAFE_KNEE_MPS = 0.3
 """Below this a knee may touch down. A first guess, until the physicist measures the pad."""
 HEAD_M = 0.28
-LUNGE = {"hip_pitch": (-0.4, 0.3), "knee_pitch": (0.8, 0.5), "ankle_pitch": (-0.3, 0.0)}
-"""The physicist's top of the lunge: the front leg's angles and the rear's."""
+LUNGE = ((-0.4, 0.3), (0.8, 0.5), (-0.3, 0.0))
+"""The physicist's top of the lunge, at the hip, the knee and the ankle: the front leg's angles and
+the rear's."""
 SIT_M = 0.1
-
-
-def geom(robots: Robots, name: str) -> int:
-    body = name.rsplit(" shape", 1)[0]
-    return robots.host.geom(f"{body}/{name}").id
 
 
 class Kneel:
@@ -57,7 +47,7 @@ class Kneel:
     ) -> None:
         torch.manual_seed(seed)
         self.safe_knee_mps, self.hip_price, self.knee_first = safe_knee_mps, hip_price, knee_first
-        body = [j for j in robot["joints"] if not j["name"].startswith(("head_", "hand_"))]
+        body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
         self.robots = r = Robots(robot, num_envs, limits, Spread() if spread else None, contacts=60)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
@@ -68,17 +58,16 @@ class Kneel:
         self.down_s, self.ahead_m, self.aside_m, self.high_m = down_s, ahead_m, aside_m, high_m
         self.kneeling_share, self.crouching_share = kneeling_share, crouching_share
         self._hips = torch.tensor(
-            [i for i, j in enumerate(r.joints) if "hip_pitch" in j["name"]], device=r.device
+            [i for i, j in enumerate(r.joints) if j["name"] in r.roles.bends(0)], device=r.device
         )
         # Jaws open, parallel, as the higher rule holds them until it closes them.
         r.hand_target.zero_()
         r.qpos[:, r.hand_q] = 0.0
-        self._pads = torch.tensor(
-            [[geom(r, n) for n in GRIP[side]] for side in ("left", "right")], device=r.device
-        )
-        self._knees = torch.tensor(
-            [geom(r, PAD.format(s)) for s in ("left", "right")], device=r.device
-        )
+        self._pads = torch.stack(r.pads)
+        # What it kneels on, of each leg: one shape.
+        knees = [leg["knee"] for leg in r.roles.legs]
+        assert all(len(k) == 1 for k in knees), "a knee of one shape"
+        self._knees = torch.tensor([r.host.geom(k[0]).id for k in knees], device=r.device)
         reach = r.limits / r.stiffness
         self._low, self._high = r.low - reach, r.high + reach
         self.stand_m, self._foot_up = standing(r)
@@ -111,16 +100,12 @@ class Kneel:
         def between(low: float, high: float) -> torch.Tensor:
             return low + (high - low) * torch.rand(n, device=r.device)
 
-        legs = {
-            "knee": between(1.3, 2.3),
-            "hip_pitch": between(-1.4, 0.2),
-            "ankle_pitch": between(-0.78, 0.6),
-        }
+        legs = (between(-1.4, 0.2), between(1.3, 2.3), between(-0.78, 0.6))
         for i, name in enumerate(names):
-            for part, angle in legs.items():
-                if part in name:
+            for at, angle in enumerate(legs):
+                if name in r.roles.bends(at):
                     target[:, i] = angle
-            if name.startswith("arm"):
+            if name in r.roles.arm_joints:
                 target[:, i] = (
                     r.low[i] + (r.high[i] - r.low[i]) * torch.rand(n, device=r.device) * 0.5
                 )
@@ -144,9 +129,9 @@ class Kneel:
         front = torch.rand(n, device=r.device) < 0.5
         share = 0.5 + 0.5 * torch.rand(n, device=r.device)
         for i, name in enumerate(names):
-            for part, (ahead, back) in LUNGE.items():
-                if name.endswith(part) and name.startswith("leg_"):
-                    left = "left" in name
+            for at, (ahead, back) in enumerate(LUNGE):
+                if name in r.roles.bends(at):
+                    left = name in r.roles.legs[0]["joints"]
                     angle = torch.where(front == left, ahead, back)
                     target[:, i] = r.start[i] + share * (angle - r.start[i])
         target += 0.05 * torch.randn_like(target)

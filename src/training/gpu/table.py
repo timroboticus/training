@@ -13,7 +13,6 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
-from training.gpu.kneel import geom
 from training.gpu.legs import ARM_RAD_S, FRAMES, Legs
 from training.gpu.robots import DECISION_HZ, Network, rotation
 from training.gpu.stairs import FALLEN_M, FALLEN_UP, MOST, WALK_RAD
@@ -33,11 +32,6 @@ BLOCK_HALF_M = ((0.015, 0.04), (0.015, 0.04), (0.025, 0.06))
 IN_M = (0.05, 0.25)
 """From the table's near edge to the block's middle."""
 LIFTED_M = 0.05
-PADS = {
-    "left": ("hand_left_palm shape 6", "hand_left_jaw shape 5"),
-    "right": ("hand_right_palm shape 6", "hand_right_jaw shape 5"),
-}
-"""The fixed jaw's pad and the moving one's, of each gripper."""
 
 
 def width_m(angle: torch.Tensor) -> torch.Tensor:
@@ -69,24 +63,22 @@ class TablePick(Legs):
         self,
         robot: dict[str, Any],
         num_envs: int,
-        legs: str,
+        legs: str | None = None,
         episode_s: float = 15.0,
         spread: bool = True,
         seed: int = 0,
     ) -> None:
         super().__init__(robot, num_envs, episode_s, spread, seed, boxes=1, things=1, contacts=80)
         r, n, device = self.robots, num_envs, self.device
-        self.legs = Network(Path(legs), device)
+        self.legs = Network(Path(legs), device) if legs else None
         names = [j["name"] for j in r.joints]
         self._arm = torch.tensor(
-            [i for i, m in enumerate(names) if m.startswith("arm")], device=device
+            [i for i, m in enumerate(names) if m in r.roles.arm_joints], device=device
         )
         self._arm_low, self._arm_high = r.low[self._arm], r.high[self._arm]
-        jaws = r.host.jnt_range[[r.host.joint(f"hand_{s}_jaw").id for s in ("left", "right")]]
+        jaws = r.host.jnt_range[[r.host.joint(h["joint"]).id for h in r.roles.hands]]
         self._jaw_low, self._jaw_high = torch.tensor(jaws.T, device=device, dtype=torch.float32)
-        self._pads = torch.tensor(
-            [[geom(r, m) for m in PADS[side]] for side in ("left", "right")], device=device
-        )
+        self._pads = torch.stack(r.pads)
         self.num_actions = 3 + len(self._arm) + 2
         # Random steps near a table knock it over; random arms only miss.
         self.noise_shares = (0.3, 0.3, 0.3) + (1.0,) * (self.num_actions - 3)
@@ -194,6 +186,10 @@ class TablePick(Legs):
         aside = (off - t[..., None] * across).norm(dim=-1)
         return (t > 0.1) & (t < 0.9) & (aside < 0.03)
 
+    def gripped(self) -> torch.Tensor:
+        """Whether a hand holds the thing between both its pads."""
+        return self._touching().reshape(self.num_envs, 2, 2).all(2).any(1)
+
     def _touching(self) -> torch.Tensor:
         """Which of the four pads, left hand's first, touch the block."""
         return self.robots.pairs_touch(self._pads.flatten(), self.robots.things)
@@ -240,7 +236,8 @@ class TablePick(Legs):
         self._wish = a[:, :3] * torch.tensor(WALK, device=self.device)
         row = self._row()
         self._frames = torch.cat([self._frames[:, :-1], row[:, None]], 1)
-        self._raw = self._base + self.legs(self._frames.flatten(1))
+        corrections = self.legs(self._frames.flatten(1)) if self.legs else 0.0
+        self._raw = self._base + corrections
         whole = self._raw.clamp(-MOST, MOST)
         r.target.copy_(r.start + WALK_RAD * whole)
         goal = (r.start[self._arm] + ARM_REACH_RAD * a[:, 3:13]).clamp(
@@ -262,7 +259,7 @@ class TablePick(Legs):
         fallen = broken | (r.up[:, 2] < FALLEN_UP) | (r.qpos[:, 2] < FALLEN_M)
         dropped = block[:, 2] < self._table[:, 3] - 0.05
         touching = self._touching().reshape(n, 2, 2)
-        gripped = touching.all(2).any(1)
+        gripped = self.gripped()
         lift = (block[:, 2] - self._rest[:, 2]).clamp(0.0, 0.15)
         held = gripped & (lift > LIFTED_M)
         self._held_s = torch.where(held, self._held_s + 1 / DECISION_HZ, 0.0)

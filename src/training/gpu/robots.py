@@ -1,5 +1,6 @@
 """Many copies of one robot in MuJoCo Warp, with the drives of the simulated real one. Its
-joints are those of the body; a head has its own, and grippers (`hand_*`) are held shut.
+joints are those of the body; a head has its own, and grippers are held shut. Parts are found by
+their roles (ADR 0035), never by name.
 
 Vectors are in the robot's frame: ahead, left, up.
 """
@@ -21,6 +22,48 @@ wp.config.quiet = True
 DECISION_HZ = 25
 PHYSICS_HZ = 250
 SUBSTEPS = PHYSICS_HZ // DECISION_HZ
+
+
+@dataclass(frozen=True)
+class Roles:
+    """What a robot's parts are for, as `practice()` in robots-gym says, with their names in its
+    MJCF."""
+
+    legs: list[dict[str, Any]]
+    arms: list[dict[str, Any]]
+    head: dict[str, Any] | None
+    mirrors: list[tuple[str, str]]
+
+    @staticmethod
+    def of(robot: dict[str, Any]) -> "Roles":
+        if "roles" not in robot:
+            raise ValueError("this robot has no roles: write it again with robots_gym.practice")
+        r = robot["roles"]
+        return Roles(r["legs"], r["arms"], r["head"], [tuple(m) for m in r["mirrors"]])
+
+    @property
+    def head_joints(self) -> list[str]:
+        head = self.head or {}
+        return [j for j in (head.get("pan"), head.get("tilt")) if j]
+
+    @property
+    def hands(self) -> list[dict[str, Any]]:
+        return [a["hand"] for a in self.arms if a["hand"]]
+
+    @property
+    def arm_joints(self) -> list[str]:
+        return [j for a in self.arms for j in a["joints"]]
+
+    def bends(self, at: int) -> list[str]:
+        """Of every leg, the joint that bends it at the hip (0), the knee (1) or the ankle (2)."""
+        return [leg["bends"][at] for leg in self.legs if leg["bends"]]
+
+
+def body_joints(robot: dict[str, Any]) -> list[dict[str, Any]]:
+    """The joints of a robot without those of its head and its hands."""
+    roles = Roles.of(robot)
+    others = set(roles.head_joints) | {h["joint"] for h in roles.hands}
+    return [j for j in robot["joints"] if j["name"] not in others]
 
 
 @dataclass(frozen=True)
@@ -157,10 +200,12 @@ def host_model(
     return spec.compile()
 
 
-def mirrored_joints(host: mj.MjModel, names: list[str]) -> tuple[list[int], np.ndarray]:
+def mirrored_joints(
+    host: mj.MjModel, names: list[str], mirrors: list[tuple[str, str]]
+) -> tuple[list[int], np.ndarray]:
     """For each joint, the one on the other side and the sign that its angle has there."""
-    swap = {"left": "right", "right": "left"}
-    other = [names.index("_".join(swap.get(w, w) for w in n.split("_"))) for n in names]
+    swap = dict(mirrors) | {right: left for left, right in mirrors}
+    other = [names.index(swap.get(n, n)) for n in names]
     data = mj.MjData(host)
     mj.mj_forward(host, data)
     axes = np.array([data.xaxis[host.joint(n).id] for n in names])
@@ -183,10 +228,11 @@ class Robots:
         things: int = 0,
     ) -> None:
         self.count = count
+        self.roles = roles = Roles.of(robot)
         everything = robot["joints"]
-        self.joints = [j for j in everything if not j["name"].startswith(("head_", "hand_"))]
-        head = [j for j in everything if j["name"].startswith("head_")]
-        hands = [j for j in everything if j["name"].startswith("hand_")]
+        self.joints = body_joints(robot)
+        head = [j for j in everything if j["name"] in roles.head_joints]
+        hands = [j for j in everything if j["name"] in {h["joint"] for h in roles.hands}]
         assert everything == self.joints + head + hands
         limits = list(torque_limits_nm or [j["torque_limit_nm"] for j in self.joints])
         every_limit = limits + [j["torque_limit_nm"] for j in head + hands]
@@ -211,24 +257,28 @@ class Robots:
         self.stiffness = torch.tensor(
             [j["stiffness_nm_per_rad"] for j in self.joints], device=self.device
         )
-        self.feet = ids([g for g in range(self.host.ngeom) if "ankle_roll" in self._geom(g)])
+        self.feet = ids([self.host.geom(g).id for leg in roles.legs for g in leg["foot"]])
         self.boxes = ids([self.host.geom(f"box {i}").id for i in range(boxes)])
         self.things = ids([self.host.geom(f"thing {i}").id for i in range(things)])
         self.thing_q = ids([self.host.joint(f"thing {i}").qposadr[0] for i in range(things)])
         self.thing_v = ids([self.host.joint(f"thing {i}").dofadr[0] for i in range(things)])
         self.bumps = self.boxes
-        hand_bodies = [
-            b for b in range(self.host.nbody) if self.host.body(b).name.startswith("hand_")
+        self.pads = [
+            ids([[self.host.geom(g).id for g in pads[:1]] for pads in hand["pads"]])[:, 0]
+            for hand in roles.hands
         ]
+        """Of each hand, a pad of the fixed finger and one of the moving finger."""
+        fingers = {int(self.host.geom_bodyid[p]) for pads in self.pads for p in pads.tolist()}
         self.hand_geoms = ids(
-            [g for g in range(self.host.ngeom) if self.host.geom_bodyid[g] in hand_bodies]
+            [g for g in range(self.host.ngeom) if self.host.geom_bodyid[g] in fingers]
         )
-        """The boxes that it shouldn't touch."""
-        self.mirror, signs = mirrored_joints(self.host, names)
+        self.mirror, signs = mirrored_joints(self.host, names, roles.mirrors)
         self.mirror_sign = torch.tensor(signs, device=self.device)
         # What the camera sees of the robot. A box stands in for a cylinder.
         # Not what it is mounted on.
-        others = (0, self.host.body("camera").id, self.host.body("head_tilt").id)
+        camera = (roles.head or {}).get("camera")
+        mount = self.host.body(camera).id if camera else -1
+        others = (0, mount, int(self.host.body_parentid[mount]) if camera else -1)
         limbs = [g for g in range(self.host.ngeom) if self.host.geom_bodyid[g] not in others]
         size = self.host.geom_size[limbs].copy()
         tube = self.host.geom_type[limbs] == mj.mjtGeom.mjGEOM_CYLINDER
@@ -254,7 +304,7 @@ class Robots:
         self.hand_target.copy_(self.hand_shut.expand_as(self.hand_target))
         self.qpos[:, self.head_q] = self.head_start
         self.qpos[:, self.hand_q] = self.hand_shut
-        self._camera = self.host.body("camera").id
+        self._camera = mount
         self.spread = spread
         if spread:
             self._differ(spread)
