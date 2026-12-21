@@ -14,6 +14,7 @@ from pathlib import Path
 import torch
 from rsl_rl.modules import EmpiricalNormalization
 
+from training.gpu.devices import prepare
 from training.gpu.robots import Network, camera_rays
 from training.gpu.stairs import MOST, Stairs, mirrored_senses
 from training.gpu.train import make_env, save_network
@@ -49,7 +50,7 @@ class Senses:
     def __init__(self, env: Stairs) -> None:
         self.env = env
         n, device = env.num_envs, env.device
-        self.rays = camera_rays(WIDTH, HEIGHT, FOV_DEG)
+        self.rays = camera_rays(WIDTH, HEIGHT, FOV_DEG, device)
         self.pictures = torch.zeros(n, (PICTURES - 1) * AGO + 4, ROW, device=device)
         self.frames = self._row()[:, None].repeat(1, FRAMES, 1)
         self.look(torch.ones(n, dtype=torch.bool, device=device))
@@ -104,7 +105,7 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, default=20)
     parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
     args = parser.parse_args()
-    torch.backends.cuda.matmul.allow_tf32 = True
+    prepare()
     config = tomllib.loads(args.config.read_text())
     run = Path("runs") / args.name
     run.mkdir(parents=True)
@@ -116,7 +117,7 @@ def main() -> None:
     r = env.robots
     student = Student(senses.all().shape[1], config["net_arch"], env.num_actions).to(env.device)
     if args.resume:
-        student.load_state_dict(torch.load(args.resume))
+        student.load_state_dict(torch.load(args.resume, map_location=env.device))
     adam = torch.optim.Adam(student.mlp.parameters(), 1e-3)
     began, round_ = time.monotonic(), 0
     over = fell = 0.0

@@ -14,7 +14,8 @@ import numpy as np
 import torch
 import warp as wp
 
-from training.gpu.robots import _command, rotation
+from training.gpu.devices import sim_device
+from training.gpu.robots import _command, recorded, rotation
 
 wp.config.quiet = True
 
@@ -102,11 +103,11 @@ class Arms:
         count: int,
         spread: Spread | None = None,
         contacts: int = 24,
-        device: str = "cuda",
+        device: str | None = None,
     ) -> None:
         self.count, self.joints, self.spread = count, robot["joints"], spread
         self.host = host_model(robot)
-        self.device = torch.device(device)
+        self.device = torch.device(device or sim_device())
         names = [j["name"] for j in self.joints]
 
         def ids(values: Any) -> torch.Tensor:
@@ -138,7 +139,7 @@ class Arms:
                            and self.host.body_weldid[self.host.geom_bodyid[g]]])  # fmt: skip
         self._limb_size = numbers(self.host.geom_size)[self._limbs]
 
-        with wp.ScopedDevice(device):
+        with wp.ScopedDevice(str(self.device)):
             self.model = mjw.put_model(self.host)
             self.model.opt.warn_overflow = False
             self.data = mjw.make_data(
@@ -156,16 +157,8 @@ class Arms:
             self._differ(spread)
         self._gain, self._bias = self._own("actuator_gainprm"), self._own("actuator_biasprm")
         self._strong = self._gain.clone(), self._bias.clone()
-        self._graph = self._record(self._physics)
-        self._forward = self._record(lambda: mjw.forward(self.model, self.data))
-
-    def _record(self, work: Any) -> Any:
-        """A function that does it, recorded for the graphics card if there is one."""
-        if self.device.type != "cuda":
-            return work
-        with wp.ScopedCapture() as capture:
-            work()
-        return lambda: wp.capture_launch(capture.graph)
+        self._graph = recorded(self.device, self._physics)
+        self._forward = recorded(self.device, lambda: mjw.forward(self.model, self.data))
 
     def _physics(self) -> None:
         for substep in range(SUBSTEPS):

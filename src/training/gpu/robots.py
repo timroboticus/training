@@ -6,7 +6,7 @@ Vectors are in the robot's frame: ahead, left, up.
 """
 
 import struct
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +16,8 @@ import mujoco_warp as mjw
 import numpy as np
 import torch
 import warp as wp
+
+from training.gpu.devices import sim_device
 
 wp.config.quiet = True
 
@@ -90,6 +92,15 @@ def _command(
     ctrl[world, i] = after[world, i] if substep >= delay[world] else before[world, i]
 
 
+def recorded(device: torch.device, work: Callable[[], None]) -> Callable[[], None]:
+    """A function that does it, recorded for the graphics card if there is one."""
+    if device.type != "cuda":
+        return work
+    with wp.ScopedCapture(device=str(device)) as capture:
+        work()
+    return lambda: wp.capture_launch(capture.graph)
+
+
 def rotation(quat: torch.Tensor) -> torch.Tensor:
     w, x, y, z = quat.unbind(-1)
     rows = [
@@ -125,11 +136,11 @@ class Network(torch.nn.Module):
         return x
 
 
-def camera_rays(width: int, height: int, fov_deg: tuple[float, float]) -> torch.Tensor:
+def camera_rays(width: int, height: int, fov_deg: tuple[float, float], device: Any) -> torch.Tensor:
     """One per pixel from the top left, each a metre long along the camera's axis."""
     wide, high = np.tan(np.radians(fov_deg) / 2)
-    x = (2 * torch.arange(width, device="cuda") + 1) / width - 1
-    y = (2 * torch.arange(height, device="cuda") + 1) / height - 1
+    x = (2 * torch.arange(width, device=device) + 1) / width - 1
+    y = (2 * torch.arange(height, device=device) + 1) / height - 1
     rows, columns = torch.meshgrid(y, x, indexing="ij")
     rays = torch.stack([columns * wide, torch.ones_like(rows), -rows * high], -1)
     return rays.reshape(-1, 3)
@@ -238,7 +249,7 @@ class Robots:
         every_limit = limits + [j["torque_limit_nm"] for j in head + hands]
         self.host = host_model(robot["mjcf"], everything, every_limit, boxes, things)
         names = [j["name"] for j in self.joints]
-        self.device = torch.device("cuda")
+        self.device = torch.device(sim_device())
 
         def ids(values: Any) -> torch.Tensor:
             return torch.tensor(np.array(values, np.int64), device=self.device)
@@ -286,17 +297,18 @@ class Robots:
         self._limbs = ids(limbs)
         self._limb_half = torch.tensor(size, device=self.device, dtype=torch.float32)
 
-        self.model = mjw.put_model(self.host)
-        self.model.opt.warn_overflow = False
-        self.data = mjw.make_data(
-            self.host, nworld=count, nconmax=contacts, njmax=110 + 4 * contacts
-        )
+        with wp.ScopedDevice(str(self.device)):
+            self.model = mjw.put_model(self.host)
+            self.model.opt.warn_overflow = False
+            self.data = mjw.make_data(
+                self.host, nworld=count, nconmax=contacts, njmax=110 + 4 * contacts
+            )
+            self._old = wp.zeros((count, len(everything)), dtype=float)
+            self._new = wp.zeros((count, len(everything)), dtype=float)
+            self._delay = wp.zeros(count, dtype=int)
         self.qpos = wp.to_torch(self.data.qpos)
         self.qvel = wp.to_torch(self.data.qvel)
         self.qpos[:, 3:7] = torch.tensor([1.0, 0, 0, 0], device=self.device)
-        self._old = wp.zeros((count, len(everything)), dtype=float)
-        self._new = wp.zeros((count, len(everything)), dtype=float)
-        self._delay = wp.zeros(count, dtype=int)
         self.target = wp.to_torch(self._new)[:, : len(names)]
         self.head_target = wp.to_torch(self._new)[:, len(names) : len(names) + len(head)]
         self.head_target.copy_(self.head_start.expand_as(self.head_target))
@@ -311,15 +323,14 @@ class Robots:
         if boxes or things:
             self._own_boxes()
         self._own_strength()
-        with wp.ScopedCapture() as capture:
-            for substep in range(SUBSTEPS):
-                inputs = [substep, self._delay, self._old, self._new]
-                wp.launch(_command, self._new.shape, inputs, [self.data.ctrl])
-                mjw.step(self.model, self.data)
-        self._graph = capture.graph
-        with wp.ScopedCapture() as capture:
-            mjw.forward(self.model, self.data)
-        self._forward = capture.graph
+        self._graph = recorded(self.device, self._physics)
+        self._forward = recorded(self.device, lambda: mjw.forward(self.model, self.data))
+
+    def _physics(self) -> None:
+        for substep in range(SUBSTEPS):
+            inputs = [substep, self._delay, self._old, self._new]
+            wp.launch(_command, self._new.shape, inputs, [self.data.ctrl], device=str(self.device))
+            mjw.step(self.model, self.data)
 
     def _geom(self, i: int) -> str:
         return self.host.geom(i).name
@@ -414,7 +425,7 @@ class Robots:
         if self.spread:
             delay = wp.to_torch(self._delay)
             delay.random_(0, self.spread.delay_steps + 1)
-        wp.capture_launch(self._graph)
+        self._graph()
         wp.copy(self._old, self._new)
 
     def place(
@@ -434,7 +445,7 @@ class Robots:
 
     def forward(self) -> None:
         """Brings everything that follows from the state up to date."""
-        wp.capture_launch(self._forward)
+        self._forward()
 
     @property
     def angles(self) -> torch.Tensor:

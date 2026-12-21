@@ -100,7 +100,7 @@ class Roam:
         self._solid = [i for i in range(BOXES) if i not in steps]
         self._near = per_env(WIDTH * HEIGHT)
 
-        self._rays = camera_rays(WIDTH, HEIGHT, FOV_DEG)
+        self._rays = camera_rays(WIDTH, HEIGHT, FOV_DEG, r.device)
         centres = (torch.arange(CELLS, device=r.device) + 0.5 - CELLS / 2) * CELL_M
         self._cells = torch.stack(torch.meshgrid(centres, centres, indexing="ij"), -1)
         self._stand = r.qpos[0].clone()

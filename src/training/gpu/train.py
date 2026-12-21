@@ -16,6 +16,8 @@ import torch
 from robots_gym.capacity import gpu_share
 from rsl_rl.runners import OnPolicyRunner
 
+from training.gpu.devices import beside_the_robots, limit_memory, net_device, prepare
+
 RESUMED_RATE = 1e-4
 
 TASKS = {
@@ -42,13 +44,13 @@ def runner_config(config: dict[str, Any]) -> dict[str, Any]:
     net = {"class_name": "MLPModel", "hidden_dims": config["net_arch"], "obs_normalization": True}
     noise = {"class_name": "GaussianDistribution", "init_std": config["init_std"]}
     noise["std_range"] = (0.05, config["init_std"])
-    module = TASKS[config["task"]].partition(":")[0]
-    symmetry = {
-        "data_augmentation_func": f"{module}:mirrored",
-        "use_data_augmentation": True,
-    }
-    if not hasattr(importlib.import_module(module), "mirrored"):
-        symmetry = None
+    module = importlib.import_module(TASKS[config["task"]].partition(":")[0])
+    symmetry = None
+    if hasattr(module, "mirrored"):
+        symmetry = {
+            "data_augmentation_func": beside_the_robots(module.mirrored),
+            "use_data_augmentation": True,
+        }
     return {
         "num_steps_per_env": config["steps_per_env"],
         "save_interval": 100,
@@ -108,14 +110,16 @@ def train(
     shutil.copy(config_path, run / "config.toml")
     shutil.copy(robot_path, run / "robot.json")
     env = make_env(config, json.loads(robot_path.read_text()))
-    runner = OnPolicyRunner(env, runner_config(config), str(run), device="cuda")
+    runner = OnPolicyRunner(env, runner_config(config), str(run), device=net_device())
     critic_s = 30 if resume else 0
     if config.get("quiet_start") and not resume:
         last = [p for n, p in runner.alg.get_policy().named_parameters() if n.startswith("mlp")]
         for value in last[-2:]:
             value.data.mul_(0.01)
     if resume:
-        saved = widened(torch.load(resume, weights_only=False), runner.alg.save())
+        saved = widened(
+            torch.load(resume, weights_only=False, map_location=runner.device), runner.alg.save()
+        )
         torch.save(saved, run / "resumed.pt")
         runner.load(str(run / "resumed.pt"))
         runner.alg.get_policy().distribution.std_param.data.fill_(config["init_std"])
@@ -124,9 +128,11 @@ def train(
         if hasattr(env, "resumed"):
             env.resumed()
     # Some actions can't bear as much noise as others.
-    most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device="cuda")
+    most = config["init_std"] * torch.tensor(
+        getattr(env, "noise_shares", 1.0), device=runner.device
+    )
     card = gpu_share()
-    torch.cuda.set_per_process_memory_fraction(card)
+    limit_memory()
     limit_s = 60 * (minutes or config["minutes"])
     began = rested = time.monotonic()
 
@@ -173,7 +179,7 @@ def main() -> None:
     parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
     args = parser.parse_args()
     np.set_printoptions(precision=3, suppress=True)
-    torch.backends.cuda.matmul.allow_tf32 = True
+    prepare()
     train(args.config, args.robot, Path("runs") / args.name, args.minutes, args.resume)
 
 

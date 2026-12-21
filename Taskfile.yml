@@ -11,7 +11,7 @@ vars:
   EXTRA:
     sh: command -v nvidia-smi >/dev/null && echo cuda || echo cpu
   RUN: uv run --extra {{.EXTRA}}
-  WARP: uv run --extra cuda --extra warp
+  WARP: uv run --extra {{.EXTRA}} --extra warp
 
 tasks:
   setup:

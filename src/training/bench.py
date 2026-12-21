@@ -76,7 +76,8 @@ def main() -> None:
     speed = simulate(config.num_envs, world, FixedRestarts(config.make_task()), args.seconds)
     print(f"simulation, {config.num_envs:>3} envs: {speed} (fixed)")
 
-    for device in ["cpu"] + ["cuda"] * torch.cuda.is_available():
+    cards = {"cuda": torch.cuda.is_available(), "xpu": torch.xpu.is_available()}
+    for device in ["cpu", *(name for name, there in cards.items() if there)]:
         run = replace(config, device=device)
         env = Sb3VecEnv(RobotVectorEnv(run.num_envs, run.world_config(), run.make_task()), 0)
         model = PPO(

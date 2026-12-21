@@ -22,6 +22,19 @@ go-task bench                                # simulation and training speed of 
 installed prebuilt; elsewhere it is compiled, which needs a Rust toolchain and
 [Bevy's Linux packages](https://github.com/bevyengine/bevy/blob/main/docs/linux_dependencies.md).
 
+## Graphics cards
+
+| Card | Rover and arm reaching (Stable-Baselines3) | Humanoid, duck and arm picking (MuJoCo Warp) |
+| --- | --- | --- |
+| NVIDIA | yes | yes |
+| AMD | with PyTorch's ROCm build, not tried | only with [AMD's build of Warp](https://rocm.docs.amd.com/projects/mujoco-warp/en/docs-26.10/), which names data centre cards; not tried |
+| Intel | with PyTorch's XPU build and `device = "xpu"` in the config; not tried | learns on the card with PyTorch's XPU build, simulates on the processor, far too slowly to train; not tried |
+| none | yes | runs, but far too slowly to train |
+
+Networks with MuJoCo Warp learn and simulate on the best there is. `$ROBOTS_SIM_DEVICE` (`cuda` or `cpu`) and
+`$ROBOTS_NET_DEVICE` (anything PyTorch knows, such as `xpu` or `mps`) choose otherwise. On 4 processor cores MuJoCo Warp
+simulated 1064 duck decisions per second and 203 of the humanoid; plain MuJoCo 27,620 and about 6000.
+
 ## Configs
 
 One TOML file describes a run; see [`configs/goal.toml`](configs/goal.toml).

@@ -8,6 +8,7 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from training.gpu.devices import sim_device
 from training.gpu.legs import FRAMES as LEG_FRAMES
 from training.gpu.legs import KNOWN_MPS
 from training.gpu.roam import (
@@ -87,7 +88,7 @@ class Course(Roam):
         spread: bool = True,
         seed: int = 0,
     ) -> None:
-        device = torch.device("cuda")
+        device = torch.device(sim_device())
 
         def per_env(*shape: int) -> torch.Tensor:
             return torch.zeros(num_envs, *shape, device=device)
@@ -107,7 +108,7 @@ class Course(Roam):
         # Every other row and column, the same from the left as from the right.
         half_way = CAMERA[0] // 2
         columns = [c + (c < half_way) for c in range(0, CAMERA[0], 2)]
-        fine = camera_rays(*CAMERA, FOV_DEG).unflatten(0, (CAMERA[1], CAMERA[0]))
+        fine = camera_rays(*CAMERA, FOV_DEG, device).unflatten(0, (CAMERA[1], CAMERA[0]))
         self._fine = fine[1::2][:, columns].flatten(0, 1)
         # Those that the smaller picture has.
         own = torch.zeros(CAMERA[1] // 2, len(columns), dtype=torch.bool, device=device)

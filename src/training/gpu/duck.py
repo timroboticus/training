@@ -13,11 +13,13 @@ import torch
 import warp as wp
 from tensordict import TensorDict
 
+from training.gpu.devices import sim_device
 from training.gpu.robots import (
     PHYSICS_HZ,
     ahead_left_up,
     host_model,
     mirrored_joints,
+    recorded,
     rotation,
 )
 
@@ -90,14 +92,14 @@ class Ducks:
         count: int,
         spread: Spread | None = None,
         contacts: int = 24,
-        device: str = "cuda",
+        device: str | None = None,
     ) -> None:
         self.count, self.spread, self.gait = count, spread, robot["gait"]
         joints = robot["joints"]
         self.legs = robot["gait"]["legs"]
         every_limit = [j["torque_limit_nm"] for j in joints]
         self.host = self._with_switches(robot["mjcf"], joints, every_limit)
-        self.device = torch.device(device)
+        self.device = torch.device(device or sim_device())
         names = [j["name"] for j in joints]
 
         def ids(values: Any) -> torch.Tensor:
@@ -125,7 +127,7 @@ class Ducks:
         self.mirror_sign = numbers(signs)
         self.stand_m, self._flat = self._standing()
 
-        with wp.ScopedDevice(device):
+        with wp.ScopedDevice(str(self.device)):
             self.model = mjw.put_model(self.host)
             self.model.opt.warn_overflow = False
             self.data = mjw.make_data(
@@ -148,8 +150,8 @@ class Ducks:
         self.friction = torch.full((count, 1), 0.7, device=self.device)
         if spread:
             self._differ(spread)
-        self._graph = self._record(self._physics)
-        self._forward = self._record(lambda: mjw.forward(self.model, self.data))
+        self._graph = recorded(self.device, self._physics)
+        self._forward = recorded(self.device, lambda: mjw.forward(self.model, self.data))
 
     @staticmethod
     def _with_switches(mjcf: str, joints: list[dict[str, Any]], limits: list[float]) -> mj.MjModel:
@@ -177,14 +179,6 @@ class Ducks:
         return float(data.qpos[2] - low.min()), torch.tensor(
             np.eye(3)[np.abs(up).argmax(1)] * np.sign(up), device=self.device, dtype=torch.float32
         )
-
-    def _record(self, work: Any) -> Any:
-        """A function that does it, recorded for the graphics card if there is one."""
-        if self.device.type != "cuda":
-            return work
-        with wp.ScopedCapture() as capture:
-            work()
-        return lambda: wp.capture_launch(capture.graph)
 
     def _physics(self) -> None:
         for substep in range(SUBSTEPS):
@@ -320,7 +314,7 @@ class Duck:
         episode_s: float = 20.0,
         spread: bool = True,
         seed: int = 0,
-        device: str = "cuda",
+        device: str | None = None,
     ) -> None:
         torch.manual_seed(seed)
         self.robots = r = Ducks(robot, num_envs, Spread() if spread else None, device=device)
