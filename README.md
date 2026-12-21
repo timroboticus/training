@@ -178,6 +178,7 @@ HANDS=1 go-task humanoid:train -- configs/humanoid-kneel.toml --name kneel   # o
 HANDS=1 go-task humanoid:train -- configs/humanoid-kneel-low.toml --name kneel   # lower, a price on the hips' heat
 HANDS=1 go-task humanoid:train -- configs/humanoid-step.toml --name step          # stepping to a place
 HANDS=1 go-task humanoid:train -- configs/humanoid-legs-arms.toml --name legs      # walking with arms held
+HANDS=1 go-task humanoid:train -- configs/humanoid-legs-precise.toml --name legs   # short turns and slow walks
 ```
 
 With hands (`hands=True`) it gets up with `getup-hands.bin`: 189 of 200 falls in the open, 38 of 50 beside a wall,

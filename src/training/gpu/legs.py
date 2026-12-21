@@ -19,6 +19,8 @@ AHEAD_MPS, BACK_MPS, SIDE_MPS, TURN_RAD_S = 1.0, 0.5, 0.5, 1.5
 KNOWN_MPS = 0.5
 EASY = 0.5
 """Share of these that it starts with."""
+CHANGES_PER_S = (0.4, 1.5)
+"""How often the pilot changes its wish, from robot to robot: a turn of a second must stick too."""
 HOLDING = [0.333, -0.667, 0.0, 0.783, -0.331, -0.333, 0.667, 0.0, -0.783, 0.331]
 """`walker::HOLDING` in robots-gym: holding things in front, -1 to 1 over each joint's range."""
 ARM_RAD_S = 2.0
@@ -58,6 +60,12 @@ class Legs:
         self._last, self._before = per_env(self.num_actions), per_env(self.num_actions)
         self._raw, self._wish = per_env(self.num_actions), per_env(3)
         self._air, self._off, self._head = per_env(2), per_env(), per_env(2)
+        # How far it is off from where the wish since it was made would have taken it:
+        # ahead, left and turned.
+        self._drift = per_env(3)
+        low, high = CHANGES_PER_S
+        share = torch.rand(num_envs, 1, device=r.device)
+        self._changes = (low + (high - low) * share) / DECISION_HZ
         self.level = torch.rand(num_envs, device=r.device) * 0.2
         self._stand = r.qpos[0].clone()
         self._stand[:3] = torch.tensor([0.0, 0.0, self.stand_m + 0.005], device=r.device)
@@ -80,7 +88,7 @@ class Legs:
         qpos[:, 3], qpos[:, 6] = torch.cos(heading / 2), torch.sin(heading / 2)
         qpos[:, r._q] += 0.05 * torch.randn(n, self.num_actions, device=self.device)
         r.place(mask, qpos, 0.1 * torch.randn_like(r.qvel), qpos[:, r._q].clone())
-        for values in (self._last, self._before, self._raw, self._air, self._off):
+        for values in (self._last, self._before, self._raw, self._air, self._off, self._drift):
             values.masked_fill_(mask.reshape(-1, *[1] * (values.dim() - 1)), 0.0)
         self._wish = torch.where(mask[:, None], self._wishes(), self._wish)
         self.episode_length_buf.masked_fill_(mask, 0)
@@ -99,7 +107,7 @@ class Legs:
         aside, still = (kind >= 0.5) & (kind < 0.6), (kind >= 0.6) & (kind < 0.7)
         # The pilot walks ahead and turns, which is the rest.
         side = torch.where(aside, side, 0.0)
-        ahead = torch.where(straight, ahead.abs().clamp(min=0.4), ahead)
+        ahead = torch.where(straight, ahead.abs().clamp(min=0.1), ahead)
         ahead = torch.where(spot | aside | still, 0.0, ahead)
         turn = torch.where(straight | aside | still, 0.0, turn)
         return torch.stack([ahead, side, turn], 1) * share[:, None]
@@ -187,8 +195,9 @@ class Legs:
             shoved = torch.rand(self.num_envs, 1, device=r.device) < 0.005
             r.qvel[:, :2] += shoved * 0.4 * torch.randn_like(r.qvel[:, :2])
         # The pilot decides 5 times per second, mostly for little changes.
-        chance = torch.rand(self.num_envs, 1, device=r.device)
-        self._wish = torch.where(chance < 0.015, self._wishes(), self._wish)
+        changed = torch.rand(self.num_envs, 1, device=r.device) < self._changes
+        self._wish = torch.where(changed, self._wishes(), self._wish)
+        self._drift = torch.where(changed, 0.0, self._drift)
         self.arms.now_and_then()
         r.forward()
         row = self._row()
@@ -209,6 +218,8 @@ class Legs:
         off = going - self._wish
         wanted = self._wish[:, 0]
         walks, spins = off[:, :2].norm(dim=1), off[:, 2].abs()
+        self._drift += off / DECISION_HZ
+        drift_m, drift_rad = self._drift[:, :2].norm(dim=1), self._drift[:, 2].abs()
         feet = r.geom_pos[:, r.feet]
         place = torch.einsum("nfi,nij->nfj", feet - r.qpos[:, None, :3], rotation(r.qpos[:, 3:7]))
         moving = self._wish.abs().sum(1) > 0.1
@@ -224,6 +235,9 @@ class Legs:
             # Without this it stays at the speed that the designers' policy knows.
             "fast": 5.0 * (torch.minimum(going[:, 0], wanted) - KNOWN_MPS) * (wanted > KNOWN_MPS),
             "turning": 1.5 * torch.exp(-spins.square() / 0.25) - 0.3 * spins,
+            # Slow walks and short turns, and not turning back after a turn.
+            "precise": torch.exp(-walks.square() / 0.01) + torch.exp(-spins.square() / 0.04),
+            "drift": -3.0 * drift_m.clamp(max=0.5) - 1.5 * drift_rad.clamp(max=1.0),
             "upright": -2.0 * (1 - r.up[:, 2]),
             "wobble": -0.05 * r.gyro[:, :2].square().sum(1),
             "strides": 3.0 * strides,

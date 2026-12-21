@@ -1,0 +1,24 @@
+# The walking corrections again (ADR 0018), for short turns that stick and slow walks: rewards for being near the
+# wish since it was made, and wishes that change up to 1.5 times a second. Goes on from the run on hard contacts.
+task = "legs"
+minutes = 45
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.3
+quiet_start = true
+
+[env]
+episode_s = 20.0
+arms_moved = 0.7
+load_kg = 0.5
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.002
+num_learning_epochs = 4
+num_mini_batches = 4
