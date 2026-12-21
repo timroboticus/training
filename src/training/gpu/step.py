@@ -40,6 +40,7 @@ class Step:
         turn_rad: float = 0.5,
         arms_moved: float = 0.7,
         load_kg: float = 0.5,
+        push_mps: float = 0.0,
         spread: bool = True,
         seed: int = 0,
     ) -> None:
@@ -52,7 +53,7 @@ class Step:
         self.max_episode_length = int(episode_s * DECISION_HZ)
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long, device=r.device)
         self.noise = 1.0 if spread else 0.0
-        self.reach_m, self.turn_rad = reach_m, turn_rad
+        self.reach_m, self.turn_rad, self.push_mps = reach_m, turn_rad, push_mps
         self.arms = OthersArms(r, num_envs, arms_moved, load_kg)
         self.ACROSS = ACROSS
         self.stand_m, _ = standing(r)
@@ -93,7 +94,10 @@ class Step:
         qpos = self._stand.repeat(n, 1)
         qpos[:, 3], qpos[:, 6] = torch.cos(heading / 2), torch.sin(heading / 2)
         qpos[:, r._q] += 0.03 * torch.randn(n, self.num_actions, device=self.device)
-        r.place(mask, qpos, 0 * r.qvel, qpos[:, r._q].clone())
+        # It may begin swaying, as after being told to stand while it settles.
+        speed = 0 * r.qvel
+        speed[:, :2] = self.push_mps * torch.randn(n, 2, device=self.device)
+        r.place(mask, qpos, speed, qpos[:, r._q].clone())
         r.forward()
         if not hasattr(self, "_left_first"):
             feet = r.geom_pos[:, r.feet, :2]
