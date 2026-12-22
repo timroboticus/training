@@ -1,8 +1,10 @@
 # training
 
-Trains robots from [robots-gym](https://github.com/timroboticus/robots-gym) with PPO
-([Stable-Baselines3](https://stable-baselines3.readthedocs.io), PyTorch), and measures how good they
-are on arenas they have never seen.
+Trains robots from [robots-gym](https://github.com/timroboticus/robots-gym) with PPO and measures how good they are
+on worlds they have never seen. Two stacks: the humanoid, the arm and the duck practise thousands at once in
+`training.gpu`, on [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp) or plain MuJoCo with
+[rsl-rl](https://github.com/leggedrobotics/rsl_rl) (`go-task humanoid:train`, `arm:train`, `duck:train`); wheeled
+robots train in robots-gym itself with [Stable-Baselines3](https://stable-baselines3.readthedocs.io) (`go-task train`).
 
 ## Use it
 

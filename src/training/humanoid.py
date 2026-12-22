@@ -41,6 +41,7 @@ from robots_gym import (
     WorldConfig,
 )
 from robots_gym.config import bodies_folder
+from robots_gym.reach import wrap
 from robots_gym.scenarios import SCENARIOS, test_seeds
 
 Array = NDArray[np.float32]
@@ -364,10 +365,6 @@ def feet(signals: Signals) -> tuple[Array, Array]:
     return soles.mean(1).astype(np.float32), np.arctan2(across[:, 1], -across[:, 0])
 
 
-def wrap(angle: Array) -> Array:
-    return (angle + np.pi) % (2 * np.pi) - np.pi
-
-
 def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) -> list[Record]:
     """Standing still, the operator asks for the middle of the feet 5 to 20 cm away, turned
     or not, and tells it where that is every step; then it stands still again."""
@@ -579,8 +576,7 @@ def stairs(robot: Path, steps_m: list[float], each: int) -> list[Record]:
             at, goal = signals["true_position"][:, [0, 2]], signals["goal"]
             off = goal - at
             wanted = np.arctan2(-off[:, 0], -off[:, 1])
-            left = wanted - signals["true_heading"][:, 0]
-            left = (left + np.pi) % (2 * np.pi) - np.pi
+            left = wrap(wanted - signals["true_heading"][:, 0])
             action = np.zeros_like(robots.still)
             action[:, 0] = np.where(down, 0.0, 0.8)
             action[:, 1] = np.where(down, 0.0, np.clip(-left, -0.5, 0.5))
@@ -717,7 +713,7 @@ def walks(robot: Path, each: int, hands: bool, seconds: float = 10.0) -> list[Re
                 went[:, 0] -= off[:, 0] * sin + off[:, 1] * cos
                 went[:, 1] += off[:, 0] * cos - off[:, 1] * sin
                 turn = signals["true_heading"][:, 0] - heading
-                turned -= (turn + np.pi) % (2 * np.pi) - np.pi
+                turned -= wrap(turn)
         left = ~fell
         ahead, right = went[left].mean(0) / (seconds - 2) if left.any() else (np.nan, np.nan)
         turn = turned[left].mean() / (seconds - 2) if left.any() else np.nan

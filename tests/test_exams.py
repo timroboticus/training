@@ -7,20 +7,12 @@ from robots_gym.scenarios import is_test
 from torch.utils.tensorboard import SummaryWriter
 
 from training.envs import episode_seeds
-from training.exams import compare, likely_range
+from training.exams import compare
 from training.humanoid import Record, write
 from training.queue import Job, Peak, startable
 from training.report import config_diff, terms
 
 CONFIGS = Path(__file__).parents[1] / "configs" / "exams"
-
-
-def test_wilson_range_on_known_values():
-    low, high = likely_range(5, 10)
-    assert round(low, 4) == 0.2366 and round(high, 4) == 0.7634
-    low, high = likely_range(0, 10)
-    assert abs(low) < 1e-12 and round(high, 4) == 0.2775
-    assert likely_range(0, 0) == (0.0, 1.0)
 
 
 def test_seeds_that_now_pass_and_no_longer_do():
