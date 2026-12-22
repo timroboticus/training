@@ -15,22 +15,23 @@ vars:
 
 tasks:
   setup:
-    desc: Install dependencies
+    desc: Install dependencies, install the git hooks
     cmds:
       - task: sync
+      - pre-commit install --config "${ROBOTS_HOOKS:?run this in the devcontainer}"
 
   sync:
     desc: Install dependencies (EXTRA=cpu|cuda, detected by default)
     cmds:
       - uv sync --extra {{.EXTRA}}
 
+  # With the warp extra: its practices run on the processor too.
   check:
-    desc: Lint, format check, type check, test
+    desc: The git hooks on every file (lint, format, types), then the tests
     cmds:
-      - "{{.RUN}} ruff check ."
-      - "{{.RUN}} ruff format --check ."
-      - "{{.RUN}} pyright"
-      - "{{.RUN}} pytest -q"
+      - uv sync --locked --inexact --extra {{.EXTRA}} --extra warp
+      - pre-commit run --all-files --config "${ROBOTS_HOOKS:?run this in the devcontainer}"
+      - uv run --no-sync pytest -q
 
   fmt:
     desc: Format and autofix

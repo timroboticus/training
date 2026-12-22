@@ -1,35 +1,4 @@
 {
   "name": "robots (cpu)",
-  "build": {
-    "dockerfile": "../Dockerfile",
-    "context": ".."
-  },
-  "features": {
-    "ghcr.io/devcontainers/features/rust:1": {
-      "components": "rustfmt,clippy"
-    },
-    "ghcr.io/devcontainers/features/node:1": {},
-    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
-  },
-  "remoteUser": "vscode",
-  "mounts": [
-    "source=robots-claude-config,target=/home/vscode/.claude,type=volume",
-    "source=robots-cargo-registry,target=/usr/local/cargo/registry,type=volume",
-    "source=robots-cargo-target,target=/home/vscode/.cache/cargo-target,type=volume",
-    "source=robots-sccache,target=/home/vscode/.cache/sccache,type=volume",
-    "source=robots-uv-cache,target=/home/vscode/.cache/uv,type=volume"
-  ],
-  "onCreateCommand": "sudo chown vscode:vscode /usr/local/cargo/registry /home/vscode/.cache/cargo-target /home/vscode/.cache/sccache /home/vscode/.cache/uv",
-  "postCreateCommand": "task setup",
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "rust-lang.rust-analyzer",
-        "ms-python.python",
-        "charliermarsh.ruff",
-        "tamasfe.even-better-toml",
-        "task.vscode-task"
-      ]
-    }
-  }
+  "image": "ghcr.io/timroboticus/robots-dev:0.1.0-cpu"
 }
