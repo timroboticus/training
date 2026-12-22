@@ -22,9 +22,13 @@
   "mounts": [
     "source=robots-claude-config,target=/home/vscode/.claude,type=volume",
     "source=robots-cargo-registry,target=/usr/local/cargo/registry,type=volume",
+    "source=robots-cargo-target,target=/home/vscode/.cache/cargo-target,type=volume",
+    "source=robots-sccache,target=/home/vscode/.cache/sccache,type=volume",
+    "source=robots-uv-cache,target=/home/vscode/.cache/uv,type=volume",
     "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind",
     "source=${localEnv:XDG_RUNTIME_DIR}/${localEnv:WAYLAND_DISPLAY},target=/tmp/runtime-vscode/${localEnv:WAYLAND_DISPLAY},type=bind"
   ],
+  "onCreateCommand": "sudo chown vscode:vscode /usr/local/cargo/registry /home/vscode/.cache/cargo-target /home/vscode/.cache/sccache /home/vscode/.cache/uv",
   "postCreateCommand": "task setup",
   "customizations": {
     "vscode": {
