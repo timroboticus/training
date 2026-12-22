@@ -10,14 +10,13 @@ from tensordict import TensorDict
 
 from training.gpu import preflight
 from training.gpu.checks import Checks, fallen, weights
-from training.gpu.getup import FRAMES, WAYS, observe, standing
-from training.gpu.kneel import HEAD_M
-from training.gpu.kneel import mirrored as kneel_mirrored
+from training.gpu.getup import ACTION_RAD, FRAMES, HEAD_M, MOST, WAYS, observe, standing
+from training.gpu.kneel import observed
+from training.gpu.layout import mirrored as mirrored
 from training.gpu.legs import OthersArms
 from training.gpu.robots import DECISION_HZ, Robots, body_joints, rotation
 from training.gpu.spread import ROBOTS
 
-ACTION_RAD = 0.5
 ACROSS = (1.0, -1.0, -1.0, 1.0)
 """How the wish looks in a mirror: ahead, left, turn and whether to step."""
 DOWN_M = 0.045
@@ -68,7 +67,7 @@ class Step:
         self.noise = 1.0 if spread else 0.0
         self.reach_m, self.turn_rad, self.push_mps = reach_m, turn_rad, push_mps
         self.arms = OthersArms(r, num_envs, arms_moved, load_kg)
-        self.ACROSS = ACROSS
+        self.observed = observed(r, ACROSS)
         self.stand_m, _ = standing(r)
         self._stand = r.qpos[0].clone()
         self._stand[:3] = torch.tensor([0.0, 0.0, self.stand_m + 0.005], device=r.device)
@@ -167,7 +166,7 @@ class Step:
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         r = self.robots
-        actions = actions.clamp(-6.0, 6.0)
+        actions = actions.clamp(-MOST, MOST)
         r.target.copy_((r.start + ACTION_RAD * actions).clamp(self._low, self._high))
         self.arms.drive(r.target)
         r.step()
@@ -266,10 +265,3 @@ class Step:
         self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         return torch.where(over, -10.0, 0.1 * total).nan_to_num(), log
-
-
-def mirrored(
-    env: Step, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """As kneeling, with the turn the other way too."""
-    return kneel_mirrored(env, obs, actions)  # pyright: ignore[reportArgumentType]

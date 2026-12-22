@@ -40,6 +40,7 @@ from robots_gym import (
     Task,
     WorldConfig,
 )
+from robots_gym._sim import SimConfig
 from robots_gym.config import bodies_folder
 from robots_gym.scenarios import SCENARIOS, test_seeds
 
@@ -112,6 +113,8 @@ class Robots:
         self.env = RobotVectorEnv(len(self.seeds), world, Endless())
         options = {"episode_seeds": self.seeds}
         self.signals: Signals = self.env.reset(options=options)[1]["signals"]
+        self.at = self.env.sim_config.action_at or {}
+        """Of the humanoid with hands, where each part of its action begins."""
         self.still = np.zeros(self.env.action_space.shape or (), np.float32)
         self.load = np.zeros_like(self.signals["true_load"])
         self.hottest = self.signals["true_temperatures_c"].copy()
@@ -254,8 +257,6 @@ def falls_between_things(robot: Path, places: list[str], each: int, hands: bool)
     return records
 
 
-KNEEL_AT = 19
-"""Where the 4 numbers for kneeling begin in the action of the humanoid with hands."""
 PARALLEL = 0.53
 """A gripper's action that opens its pads parallel, 8.1 cm apart, as kneeling was practised."""
 
@@ -283,6 +284,8 @@ def kneel(
     )
     count = 2 * each
     robots = Robots(world, seeds("humanoid-kneel", count))
+    kneel_at = robots.at["kneel"]
+    hands_at = slice(robots.at["hands"], robots.at["arms"])
     rng = np.random.default_rng(FIRST_SEED)
     signals = robots.signals
     for _ in range(HZ):
@@ -297,7 +300,7 @@ def kneel(
     high = rng.uniform(*high_m, count)
     hand = np.where(side > 0, 0, 1)
     action = np.zeros_like(robots.still)
-    action[:, 6:8] = PARALLEL
+    action[:, hands_at] = PARALLEL
     near_s, reached, took = np.zeros(count), np.zeros(count, np.bool_), np.full(count, np.nan)
     fell, closest, lowest = np.zeros(count, np.bool_), np.full(count, np.inf), np.full(count, 9.0)
     stood_s, stood = np.zeros(count), np.zeros(count, np.bool_)
@@ -307,13 +310,13 @@ def kneel(
         ahead = np.stack([-np.sin(heading), -np.cos(heading)], 1)
         left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
         off = at - position[:, [0, 2]]
-        action[:, KNEEL_AT] = 1.0 if down else 0.0
-        action[:, KNEEL_AT + 1] = (off * ahead).sum(1)
-        action[:, KNEEL_AT + 2] = (off * left_of).sum(1)
-        action[:, KNEEL_AT + 3] = high - position[:, 1]
+        action[:, kneel_at] = 1.0 if down else 0.0
+        action[:, kneel_at + 1] = (off * ahead).sum(1)
+        action[:, kneel_at + 2] = (off * left_of).sum(1)
+        action[:, kneel_at + 3] = high - position[:, 1]
         # The higher rule closes the gripper that is there.
         shut = reached[:, None] & (np.arange(2) == hand[:, None])
-        action[:, 6:8] = np.where(shut, -1.0, PARALLEL)
+        action[:, hands_at] = np.where(shut, -1.0, PARALLEL)
         signals = robots.step(action)
         hands = signals["true_hands_m"].reshape(count, 2, 3)[np.arange(count), hand]
         thing = np.stack([at[:, 0], high, at[:, 1]], 1)
@@ -379,11 +382,12 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
     way = rng.uniform(-np.pi, np.pi, each)
     turn = rng.choice([0.0, 0.0, -0.3, 0.3], each)
     robots = Robots(world, seeds("humanoid-step", each))
+    kneel_at, stand_at = robots.at["kneel"], robots.at["stand"]
     signals = robots.signals
     action = np.zeros_like(robots.still)
     for second in range(3 * HZ):
         # It settles after it is put down, then stands still.
-        action[:, KNEEL_AT + 4] = 0.25 if second >= HZ else 0.0
+        action[:, stand_at] = 0.25 if second >= HZ else 0.0
         signals = robots.step(action)
     middle, facing = feet(signals)
     heading = signals["true_heading"][:, 0]
@@ -400,10 +404,10 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
         left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
         off = goal - position[:, [0, 2]]
         _, facing = feet(signals)
-        action[:, KNEEL_AT + 1] = (off * ahead).sum(1)
-        action[:, KNEEL_AT + 2] = (off * left_of).sum(1)
-        action[:, KNEEL_AT + 3] = -wrap(goal_facing - facing)
-        action[:, KNEEL_AT + 5] = 1.0 if stepping else 0.0
+        action[:, kneel_at + 1] = (off * ahead).sum(1)
+        action[:, kneel_at + 2] = (off * left_of).sum(1)
+        action[:, kneel_at + 3] = -wrap(goal_facing - facing)
+        action[:, stand_at + 1] = 1.0 if stepping else 0.0
         signals = robots.step(action)
         fell |= signals["mode"][:, 0] == FALLEN
         if stepping:
@@ -436,8 +440,8 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
     ]
 
 
-HOLDING = [0.333, -0.667, 0.0, 0.783, -0.331, -0.333, 0.667, 0.0, -0.783, 0.331]
-"""`walker::HOLDING`: the arms holding things in front."""
+HOLDING = SimConfig.CONTRACT["humanoid"]["holding"]
+"""The arms holding things in front."""
 
 
 def carry(robot: Path, each: int, walk_s: float = 10.0, stop_s: float = 5.0) -> list[Record]:
@@ -504,6 +508,8 @@ def reach(robot: Path, damage: bool, hold_s: float = 6.0) -> list[Record]:
     records = []
     for how, still in (("upright", 0.75), ("leaning", 1.0)):
         robots = Robots(world, seeds("humanoid-step", count))
+        kneel_at, stand_at = robots.at["kneel"], robots.at["stand"]
+        hands_at = slice(robots.at["hands"], robots.at["arms"])
         signals = robots.signals
         for _ in range(HZ):
             signals = robots.step(robots.still)
@@ -513,17 +519,17 @@ def reach(robot: Path, damage: bool, hold_s: float = 6.0) -> list[Record]:
         start = signals["true_position"][:, [0, 2]]
         at = start + ahead * far[:, None] + left_of * aside[:, None]
         action = np.zeros_like(robots.still)
-        action[:, 6:8] = PARALLEL
-        action[:, KNEEL_AT + 4] = still
+        action[:, hands_at] = PARALLEL
+        action[:, stand_at] = still
         miss, fell = np.zeros(count), np.zeros(count, np.bool_)
         for step in range(int(hold_s * HZ)):
             position, heading = signals["true_position"], signals["true_heading"][:, 0]
             ahead = np.stack([-np.sin(heading), -np.cos(heading)], 1)
             left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
             off = at - position[:, [0, 2]]
-            action[:, KNEEL_AT + 1] = (off * ahead).sum(1)
-            action[:, KNEEL_AT + 2] = (off * left_of).sum(1)
-            action[:, KNEEL_AT + 3] = high - position[:, 1]
+            action[:, kneel_at + 1] = (off * ahead).sum(1)
+            action[:, kneel_at + 2] = (off * left_of).sum(1)
+            action[:, kneel_at + 3] = high - position[:, 1]
             signals = robots.step(action)
             fell |= signals["mode"][:, 0] == FALLEN
             if step == int(hold_s * HZ) - 1:

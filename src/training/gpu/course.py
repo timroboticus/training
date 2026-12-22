@@ -10,12 +10,15 @@ from tensordict import TensorDict
 
 from training.gpu import preflight
 from training.gpu.checks import fallen
+from training.gpu.contract import HUMANOID, walk_row
 from training.gpu.curriculum import Level, Pace
+from training.gpu.layout import Observed, Row, picture, same, signs
+from training.gpu.layout import mirrored as mirrored
 from training.gpu.legs import FRAMES as LEG_FRAMES
 from training.gpu.legs import KNOWN_MPS
 from training.gpu.physics import sim_device
+from training.gpu.places import AWAY
 from training.gpu.roam import (
-    AWAY,
     BOXES,
     FOV_DEG,
     FRAMES,
@@ -24,7 +27,6 @@ from training.gpu.roam import (
     NEAR_M,
     PAN_RAD,
     PILOT_HZ,
-    REST,
     TABLES,
     WALLS,
     WIDTH,
@@ -38,6 +40,7 @@ from training.gpu.robots import (
     DECISION_HZ,
     Network,
     ahead_left_up,
+    body_joints,
     camera_rays,
     cast,
     rotation,
@@ -47,16 +50,15 @@ from training.gpu.stairs import MOST, WALK_RAD
 POST = FURNITURE
 """Its box is one that rooms with a platform use for steps."""
 POST_M, THERE_M = (0.1, 0.1, 0.5), 0.6
-SEEN = 5
+SEEN = HUMANOID["course_seen"]
 """Where the post is: sine and cosine to the right, distance, time since, and whether it knows."""
 ROW = ROAM_ROW + SEEN
-FAR_M, AGO_S = 5.0, 5.0
+FAR_M, AGO_S = HUMANOID["course_far_m"], HUMANOID["course_ago_s"]
 PIXELS = WIDTH * HEIGHT
-PART, CAMERA = 6, (96, 54)
+PART, CAMERA = 2 * HUMANOID["finer"], HUMANOID["camera_px"]
 """The camera's own picture, and how many of its rows and columns make one pixel of the pilot's."""
-EYE_M, TALL_M = 0.82, 0.1
-FLOOR_M = (0.12, 0.03)
-AHEAD_MPS, TURN_RAD_S = 1.0, 1.5
+EYE_M, TALL_M, FLOOR_M = HUMANOID["eye_m"], HUMANOID["tall_m"], HUMANOID["floor_m"]
+AHEAD_MPS, TURN_RAD_S = HUMANOID["legs_full"][:2]
 
 # How the engine reads tags, and `course.rs` in robots-gym builds slaloms.
 TAG_M, TAG_AT_M = 0.16, 0.8
@@ -105,7 +107,7 @@ class Course(Roam):
             return torch.zeros(num_envs, *shape, device=device)
 
         self.legs = Network(Path(legs), device)
-        self._leg_frames = per_env(LEG_FRAMES, 9 + 3 * 22)
+        self._leg_frames = per_env(LEG_FRAMES, 9 + 3 * len(body_joints(robot)))
         self._fresh_legs = torch.ones(num_envs, dtype=torch.bool, device=device)
         self.level = Level(num_envs, device, self.PACE.changed(curriculum))
         self._slalom = torch.arange(num_envs, device=device) % 2 == 0
@@ -128,6 +130,19 @@ class Course(Roam):
         super().__init__(robot, num_envs, platforms=0.0, episode_s=episode_s, room_m=room_m,
                          spread=spread, seed=seed, checks=checks, reward=reward)  # fmt: skip
         self.robots.bumps = self.robots.boxes[: POST + 1]
+        tall = ("tall", PIXELS, picture(WIDTH))
+        critic = self.row() + Row(
+            ("speed", 3, signs(device, 1, -1, 1)),
+            ("flags", 2, same),
+            ("around", 2 * AROUND * AROUND, picture(AROUND)),
+            ("here", 1, same),
+            tall,
+        )
+        self.observed = Observed(
+            Row(self.row().times(FRAMES), Row(tall).times(FRAMES, "talls")),
+            critic,
+            signs(device, 1, -1, -1, 1),
+        )
 
     def _slaloms(
         self, at: torch.Tensor, half: torch.Tensor, yaw: torch.Tensor, level: torch.Tensor
@@ -357,6 +372,11 @@ class Course(Roam):
         self._age = torch.where(new, 0.0, self._age)
         self._knows = torch.where(new, 1.0, self._knows)
 
+    def row(self) -> Row:
+        """The pilot's, and where the post is: sine and cosine to the right, distance, time since,
+        and whether it knows."""
+        return super().row() + Row(("post", SEEN, signs(self.robots.device, -1, 1, 1, 1, 1)))
+
     def _row(self) -> torch.Tensor:
         off = _turned(self._thinks - self._track, -self._left)
         far = off.norm(dim=1).clamp(min=1e-3)
@@ -403,7 +423,7 @@ class Course(Roam):
         gyro, speeds = rough(r.gyro, 0.05), rough(r.speeds, 0.2)
         asked = torch.stack([ahead, torch.zeros_like(ahead), -right_turn], 1)
         body = torch.cat([gyro, -rough(r.up, 0.02), rough(r.angles, 0.01) - r.start], 1)
-        row = torch.cat([asked, body, 0.05 * speeds, self._last_joints.clamp(-MOST, MOST)], 1)
+        row = walk_row(torch.cat([asked, body, speeds, self._last_joints], 1), len(r.joints))
         frames = torch.cat([self._leg_frames[:, 1:], row[:, None]], 1)
         self._leg_frames = torch.where(self._fresh_legs[:, None, None], row[:, None], frames)
         self._fresh_legs[:] = False
@@ -537,32 +557,3 @@ class Course(Roam):
             "head": preflight.shaken(self),
             preflight.SUCCESS: lambda: near_the_post(0.4),
         }
-
-
-def mirrored(
-    env: Course, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """Everything again as seen in a mirror."""
-    signs = torch.tensor([1.0, -1, 1, -1, 1, -1, -1, 1, -1, 1, -1, 1, 1, 1, 1], device=env.device)
-
-    def flipped(pictures: torch.Tensor) -> torch.Tensor:
-        return pictures.unflatten(-1, (-1, WIDTH)).flip(-1).flatten(-2)
-
-    def row(values: torch.Tensor) -> torch.Tensor:
-        picture, rest = values.split([WIDTH * HEIGHT, REST + SEEN], -1)
-        return torch.cat([flipped(picture), rest * signs], -1)
-
-    if obs is not None:
-        frames, talls = obs["policy"].split([FRAMES * ROW, FRAMES * PIXELS], 1)
-        frames = row(frames.unflatten(1, (FRAMES, ROW))).flatten(1)
-        sizes = [ROW, 3, 2, 2 * AROUND * AROUND, 1, PIXELS]
-        seen, speed, flags, around, here, tall = obs["critic"].split(sizes, 1)
-        speed = speed * torch.tensor([1.0, -1, 1], device=env.device)
-        around = around.unflatten(1, (2, AROUND, AROUND)).flip(-1).flatten(1)
-        critic = torch.cat([row(seen), speed, flags, around, here, flipped(tall)], 1)
-        both = {"policy": torch.cat([frames, flipped(talls)], 1), "critic": critic}
-        obs = TensorDict.cat([obs, TensorDict(both, obs.batch_size).to(obs.device)], 0)
-    if actions is not None:
-        turn = torch.tensor([1.0, -1, -1, 1], device=env.device)
-        actions = torch.cat([actions, actions * turn], 0)
-    return obs, actions

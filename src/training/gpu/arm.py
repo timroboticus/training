@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from training.gpu import physics
+from training.gpu.batch import Batch
 from training.gpu.robots import rotation
 from training.gpu.spread import Spread, apply
 
@@ -77,7 +78,7 @@ def finger_geoms(host: mj.MjModel, fingers: list[str]) -> list[list[int]]:
     return [[g for g in range(host.ngeom) if finger(g) == name] for name in fingers]
 
 
-class Arms:
+class Arms(Batch):
     """`robot` is what `robots_gym.SimConfig.practice()` returns."""
 
     def __init__(
@@ -186,26 +187,6 @@ class Arms:
         self._subtree[:, b] = self._mass[:, b]
         self._subtree[:, 0] += self._mass[:, b] - before
 
-    def step(self) -> None:
-        """One decision: the drives go for `target`, after each arm's own delay."""
-        if self.spread:
-            self.physics.delay.random_(0, self.spread.delay_steps + 1)
-        self.physics.step()
-
-    def forward(self) -> None:
-        """Brings everything that follows from the state up to date."""
-        self.physics.forward()
-
-    def place(
-        self, mask: torch.Tensor, qpos: torch.Tensor, qvel: torch.Tensor, target: torch.Tensor
-    ) -> None:
-        """Starts the arms in `mask` again in another state."""
-        mask = mask[:, None]
-        self.qpos.copy_(torch.where(mask, qpos, self.qpos))
-        self.qvel.copy_(torch.where(mask, qvel, self.qvel))
-        self.target.copy_(torch.where(mask, target, self.target))
-        self.physics.restart(mask[:, 0])
-
     def state(self, block_at: torch.Tensor, turn_rad: torch.Tensor) -> torch.Tensor:
         """Everything where it starts, with the block at a place and turned around the vertical."""
         qpos = torch.zeros_like(self.qpos)
@@ -214,18 +195,6 @@ class Arms:
         qpos[:, b : b + 3] = self.base + theirs(block_at)
         qpos[:, b + 3], qpos[:, b + 6] = torch.cos(turn_rad / 2), torch.sin(turn_rad / 2)
         return qpos
-
-    @property
-    def angles(self) -> torch.Tensor:
-        return self.qpos[:, self._q]
-
-    @property
-    def speeds(self) -> torch.Tensor:
-        return self.qvel[:, self._v]
-
-    @property
-    def torques(self) -> torch.Tensor:
-        return self.physics.state("actuator_force")
 
     def hand(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Where it is, which way it points, and from one finger to the other."""

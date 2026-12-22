@@ -13,13 +13,17 @@ from tensordict import TensorDict
 
 from training.gpu import preflight
 from training.gpu.checks import broken, weights
+from training.gpu.contract import HUMANOID, still_row
 from training.gpu.curriculum import Draws, StartBank
+from training.gpu.layout import Observed, Row, joints, pairs, same, signs
+from training.gpu.layout import mirrored as mirrored
 from training.gpu.places import BOXES, PLACES, Things, around, drop, nothing
 from training.gpu.robots import DECISION_HZ, Robots, body_joints, cast, rotation
 from training.gpu.spread import ROBOTS
 
-FRAMES = 5
-ACTION_RAD = 0.5
+FRAMES = HUMANOID["frames"]
+ACTION_RAD = HUMANOID["getup_rad"]
+MOST = HUMANOID["getup_most"]
 HEAD_M = 0.28
 """Top of the trunk, above its origin."""
 SIT_M = 0.1
@@ -37,15 +41,36 @@ def observe(robots: Robots, last: torch.Tensor, noise: float = 1.0) -> torch.Ten
     def rough(values: torch.Tensor, size: float) -> torch.Tensor:
         return values + noise * size * torch.randn_like(values)
 
-    return torch.cat(
-        [
-            rough(robots.up, 0.02),
-            rough(robots.gyro, 0.05) * 0.25,
-            rough(robots.angles, 0.01) - robots.start,
-            rough(robots.speeds, 0.2) * 0.05,
-            last,
-        ],
-        1,
+    return still_row(
+        rough(robots.up, 0.02),
+        rough(robots.gyro, 0.05),
+        rough(robots.angles, 0.01) - robots.start,
+        rough(robots.speeds, 0.2),
+        last,
+    )
+
+
+def still(r: Robots) -> Row:
+    """`observe`'s row."""
+    count, swap = len(r.joints), joints(r)
+    return Row(
+        ("up", 3, signs(r.device, 1, -1, 1)),
+        ("gyro", 3, signs(r.device, -1, 1, -1)),
+        ("angles", count, swap),
+        ("speeds", count, swap),
+        ("last", count, swap),
+    )
+
+
+def truth(r: Robots) -> Row:
+    """Height, speed, feet, torques and the time left, for the critics of getting up, kneeling
+    and stepping."""
+    return Row(
+        ("height", 1, same),
+        ("speed", 3, signs(r.device, -1, 1, 1)),
+        ("feet", 6, pairs(r.device)),
+        ("torques", len(r.joints), joints(r)),
+        ("left", 1, same),
     )
 
 
@@ -206,7 +231,16 @@ class GetUp:
         around_it = around_it[around_it.abs().sum(1) > 0]
         self._feelers = torch.nn.functional.normalize(around_it, dim=1)
         flipped = self._feelers * torch.tensor([-1.0, 1, 1], device=r.device)
-        self.feeler_mirror = (flipped @ self._feelers.T).argmax(1)
+        feeler_mirror = (flipped @ self._feelers.T).argmax(1)
+        way = Row(("way", len(WAYS), same))
+        self.observed = Observed(
+            Row(still(r).times(FRAMES)) + way,
+            still(r)
+            + truth(r)
+            + way
+            + Row(("felt", len(feeler_mirror), lambda v: v[..., feeler_mirror])),
+            joints(r),
+        )
         # Reaches a little past the joint's end, to push against it with full torque.
         reach = r.limits / r.stiffness
         self._low, self._high = r.low - reach, r.high + reach
@@ -379,7 +413,7 @@ class GetUp:
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         r = self.robots
-        actions = actions.clamp(-6.0, 6.0)
+        actions = actions.clamp(-MOST, MOST)
         r.target.copy_((r.start + ACTION_RAD * actions).clamp(self._low, self._high))
         r.step()
         self.episode_length_buf += 1
@@ -474,39 +508,3 @@ class GetUp:
         self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         return torch.where(wrong, -10.0, 0.1 * total).nan_to_num(), log
-
-
-def mirrored(
-    env: GetUp, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """Everything again as seen in a mirror: left and right are worth the same."""
-    r = env.robots
-    joints = env.num_actions
-
-    def swap(values: torch.Tensor) -> torch.Tensor:
-        return values[..., r.mirror] * r.mirror_sign
-
-    def row(values: torch.Tensor) -> torch.Tensor:
-        up, gyro, *rest = values.split([3, 3, joints, joints, joints], -1)
-        up = up * torch.tensor([1.0, -1, 1], device=env.device)
-        gyro = gyro * torch.tensor([-1.0, 1, -1], device=env.device)
-        return torch.cat([up, gyro, *map(swap, rest)], -1)
-
-    if obs is not None:
-        policy, critic = obs["policy"], obs["critic"]
-        own, way = policy[:, : -len(WAYS)], policy[:, -len(WAYS) :]
-        frames = row(own.reshape(len(policy), FRAMES, -1)).flatten(1)
-        width = 6 + 3 * joints
-        sizes = [1, 3, 6, joints, 1, len(WAYS), len(env.feeler_mirror)]
-        height, speed, feet, torques, left, _, felt = critic[:, width:].split(sizes, 1)
-        across = torch.tensor([-1.0, 1, 1], device=env.device)
-        feet = (feet.reshape(-1, 2, 3).flip(1) * across).flatten(1)
-        truth = [row(critic[:, :width]), height, speed * across, feet, swap(torques), left]
-        truth += [way, felt[:, env.feeler_mirror]]
-        other = TensorDict(
-            {"policy": torch.cat([frames, way], 1), "critic": torch.cat(truth, 1)}, obs.batch_size
-        )
-        obs = TensorDict.cat([obs, other.to(obs.device)], 0)
-    if actions is not None:
-        actions = torch.cat([actions, swap(actions)], 0)
-    return obs, actions

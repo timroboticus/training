@@ -8,21 +8,42 @@ from tensordict import TensorDict
 
 from training.gpu import checks as check
 from training.gpu import preflight
-from training.gpu.getup import FRAMES, WAYS, balanced, feet_under, observe, standing
+from training.gpu.getup import (
+    ACTION_RAD,
+    FRAMES,
+    HEAD_M,
+    MOST,
+    SIT_M,
+    WAYS,
+    balanced,
+    feet_under,
+    observe,
+    standing,
+    still,
+    truth,
+)
+from training.gpu.layout import Observed, Row, joints, same, signs
+from training.gpu.layout import mirrored as mirrored
 from training.gpu.robots import DECISION_HZ, Robots, body_joints, rotation
 from training.gpu.spread import ROBOTS
 
-ACTION_RAD = 0.5
 TARGET = 4
 """Inputs after those of getting up: where the hand should go from the trunk's origin (ahead and
 left as the trunk is turned, and up), and whether to be down there (1) or to stand (0)."""
 SAFE_KNEE_MPS = 0.3
 """Below this a knee may touch down. A first guess, until the physicist measures the pad."""
-HEAD_M = 0.28
 LUNGE = ((-0.4, 0.3), (0.8, 0.5), (-0.3, 0.0))
 """The physicist's top of the lunge, at the hip, the knee and the ankle: the front leg's angles and
 the rear's."""
-SIT_M = 0.1
+
+
+def observed(r: Robots, across: tuple[float, ...]) -> Observed:
+    """As getting up, with the target on the other side: `across` is how it looks in a mirror."""
+    way = Row(("way", len(WAYS), same))
+    wish = Row(("wish", TARGET, signs(r.device, *across)))
+    return Observed(
+        Row(still(r).times(FRAMES)) + way + wish, still(r) + truth(r) + way + wish, joints(r)
+    )
 
 
 class Kneel:
@@ -65,6 +86,7 @@ class Kneel:
         limits = [torque_limits_nm[j["motor"]] for j in body]
         self.robots = r = Robots(robot, num_envs, limits, ROBOTS if spread else None, contacts=60)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
+        self.observed = observed(r, (1.0, -1.0, 1.0, 1.0))
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long, device=r.device)
@@ -251,7 +273,7 @@ class Kneel:
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         r = self.robots
-        actions = actions.clamp(-6.0, 6.0)
+        actions = actions.clamp(-MOST, MOST)
         r.target.copy_((r.start + ACTION_RAD * actions).clamp(self._low, self._high))
         r.step()
         self.episode_length_buf += 1
@@ -393,57 +415,3 @@ def quat_mul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         ],
         -1,
     )
-
-
-def mirrored(
-    env: Kneel, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """As getting up, with the target on the other side."""
-    across = torch.tensor(getattr(env, "ACROSS", (1.0, -1.0, 1.0, 1.0)), device=env.device)
-    if obs is not None:
-        policy, critic = obs["policy"], obs["critic"]
-        own, wish = policy[:, :-TARGET], policy[:, -TARGET:] * across
-        joints = env.num_actions
-        width = 6 + 3 * joints
-        head, truth, wished = (
-            critic[:, :width],
-            critic[:, width : -TARGET - len(WAYS)],
-            critic[:, -TARGET:],
-        )
-        height, speed, feet, torques, left = truth.split([1, 3, 6, joints, 1], 1)
-        flip = torch.tensor([-1.0, 1, 1], device=env.device)
-        feet = (feet.reshape(-1, 2, 3).flip(1) * flip).flatten(1)
-        r = env.robots
-        torques = torques[:, r.mirror] * r.mirror_sign
-        swapped, _ = getup_mirrored_row(env, head)
-        way = critic[:, -TARGET - len(WAYS) : -TARGET]
-        other = TensorDict(
-            {
-                "policy": torch.cat([getup_frames(env, own), wish], 1),
-                "critic": torch.cat(
-                    [swapped, height, speed * flip, feet, torques, left, way, wished * across], 1
-                ),
-            },
-            obs.batch_size,
-        )
-        obs = TensorDict.cat([obs, other.to(obs.device)], 0)
-    if actions is not None:
-        r = env.robots
-        actions = torch.cat([actions, actions[..., r.mirror] * r.mirror_sign], 0)
-    return obs, actions
-
-
-def getup_mirrored_row(env: Kneel, row: torch.Tensor) -> tuple[torch.Tensor, None]:
-    r, joints = env.robots, env.num_actions
-    up, gyro, *rest = row.split([3, 3, joints, joints, joints], -1)
-    up = up * torch.tensor([1.0, -1, 1], device=env.device)
-    gyro = gyro * torch.tensor([-1.0, 1, -1], device=env.device)
-    rest = [v[..., r.mirror] * r.mirror_sign for v in rest]
-    return torch.cat([up, gyro, *rest], -1), None
-
-
-def getup_frames(env: Kneel, own: torch.Tensor) -> torch.Tensor:
-    """The frames and the way, mirrored."""
-    frames, way = own[:, : -len(WAYS)], own[:, -len(WAYS) :]
-    row = getup_mirrored_row(env, frames.reshape(len(frames), FRAMES, -1))[0]
-    return torch.cat([row.flatten(1), way], 1)

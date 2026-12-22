@@ -178,12 +178,12 @@ go-task humanoid:eval -- stairs   # 50 flights of each height, up and down again
 go-task humanoid:eval -- walk     # how well it follows wishes
 go-task humanoid:eval -- course   # 50 slaloms and 50 furnished rooms, to a post
 go-task humanoid:eval -- roam     # 50 unseen furnished rooms; needs $ROBOTS_OBJECTS. --platform adds steps
-go-task humanoid:train -- configs/humanoid-roam.toml --name roam
-HANDS=1 go-task humanoid:train -- configs/humanoid-kneel.toml --name kneel   # on the body with hands
-HANDS=1 go-task humanoid:train -- configs/humanoid-kneel-low.toml --name kneel   # lower, a price on the hips' heat
-HANDS=1 go-task humanoid:train -- configs/humanoid-step.toml --name step          # stepping to a place
-HANDS=1 go-task humanoid:train -- configs/humanoid-legs-arms.toml --name legs      # walking with arms held
-HANDS=1 go-task humanoid:train -- configs/humanoid-legs-precise.toml --name legs   # short turns and slow walks
+go-task gpu:train -- configs/humanoid-roam.toml --name roam
+go-task gpu:train HANDS=1 -- configs/humanoid-kneel.toml --name kneel   # on the body with hands
+go-task gpu:train HANDS=1 -- configs/humanoid-kneel-low.toml --name kneel   # lower, a price on the hips' heat
+go-task gpu:train HANDS=1 -- configs/humanoid-step.toml --name step          # stepping to a place
+go-task gpu:train HANDS=1 -- configs/humanoid-legs-arms.toml --name legs      # walking with arms held
+go-task gpu:train HANDS=1 -- configs/humanoid-legs-precise.toml --name legs   # short turns and slow walks
 ```
 
 ### Exams that are kept
@@ -256,7 +256,7 @@ by these rooms. It knows only its last three pictures, so it doesn't remember wh
 
 In rooms it mostly touches small things on the floor, such as mugs and books. How the legs alone do is in the root's ADR 0018.
 
-`go-task humanoid:train GPU=80 -- ...` keeps the card free for a fifth of the time, and `CPU=70` uses that share of the
+`go-task gpu:train GPU=80 -- ...` keeps the card free for a fifth of the time, and `CPU=70` uses that share of the
 processor. `$ROBOTS_GPU` and `$ROBOTS_CPU` do the same for every command.
 
 The practices run on any simulator behind `training.gpu.physics` (root ADR 0036). `$ROBOTS_PHYSICS` chooses one:
@@ -282,9 +282,9 @@ Practice alone didn't find a way up from the floor, so getting up takes four ste
    it pushes itself up from its belly, and rolls over from its back (6 minutes).
    `configs/humanoid-movements.json` is what it found.
 3. `humanoid:imitate` copies these movements into the network of step 1. It then gets up in about 1 of 4 tries.
-4. `humanoid:train` with `--resume` and the result of step 3 makes it reliable (15 minutes).
+4. `gpu:train` with `--resume` and the result of step 3 makes it reliable (15 minutes).
 
-Climbing takes two steps: `humanoid:train` with `configs/humanoid-stairs.toml` makes a teacher that knows the ground,
+Climbing takes two steps: `gpu:train` with `configs/humanoid-stairs.toml` makes a teacher that knows the ground,
 and `humanoid:copy-stairs` a network that copies it with only the robot's own senses. The pilot practises with the same
 teacher, named in `configs/humanoid-roam.toml`.
 
@@ -296,7 +296,7 @@ No outside force ever helps it. The times are for an RTX 4070 Ti.
 ### Checked before practice
 
 Each practice says what counts as fallen, gripped, lifted, placed or knelt through `training.gpu.checks`, which finds
-feet, knees and pads by their roles. Before `humanoid:train`, `arm:train` and `duck:train` practise, a preflight puts 8
+feet, knees and pads by their roles. Before `gpu:train` practises, a preflight puts 8
 robots without spread in states where each term of the reward and the success test must fire, and steps once. It
 stops when one doesn't, and says which terms have no such state (root ADR 0042). `--no-preflight` skips it.
 
@@ -327,7 +327,7 @@ be in the air. `gpu/duck.py` is the exercise, with the limits of its servos at t
 differ in friction, softness and slope.
 
 ```sh
-go-task duck:train -- configs/duck-walk.toml --name duck    # then put runs/duck/policy.bin into its folder as walk.bin
+go-task gpu:train ROBOT=duck -- configs/duck-walk.toml --name duck    # then put runs/duck/policy.bin into its folder as walk.bin
 go-task duck:eval                                           # each wish 50 times for 10 s
 ```
 
@@ -340,7 +340,7 @@ observes is the same row as robots-gym's `PickTask`.
 
 ```sh
 go-task arm:scripted                                        # on the processor: does a scripted grasp hold in plain MuJoCo?
-go-task arm:train -- configs/arm-pick.toml --name pick      # an hour
+go-task gpu:train ROBOT=arm -- configs/arm-pick.toml --name pick      # an hour
 ```
 
 Then examine `runs/pick/policy.bin` in our own simulator, beside the scripted rule: `examples/arm.py eval --policy FILE` in

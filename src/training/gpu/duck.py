@@ -11,9 +11,12 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
-from training.gpu import physics, preflight
+from training.gpu import contract, physics, preflight
+from training.gpu.batch import Batch
 from training.gpu.checks import Checks, fallen, weights
 from training.gpu.curriculum import Level, Pace
+from training.gpu.layout import Observed, Row, flipped, joints, negated, pairs, same, signs
+from training.gpu.layout import mirrored as mirrored
 from training.gpu.robots import (
     PHYSICS_HZ,
     ahead_left_up,
@@ -23,13 +26,11 @@ from training.gpu.robots import (
 )
 from training.gpu.spread import DUCK, Spread, apply
 
-DECISION_HZ = 50
+DECISION_HZ = int(contract.DUCK["rate_hz"])
 SUBSTEPS = PHYSICS_HZ // DECISION_HZ
-FRAMES = 5
-ACTION_RAD = 0.25
-MOST = 4.0
-STILL = 0.05
-"""These and the rows that `Duck` remembers are the same as in `duck.rs` in robots-gym."""
+FRAMES, ACTION_RAD, MOST, STILL = (
+    contract.DUCK[k] for k in ("frames", "action_rad", "most", "still")
+)
 
 NM_PER_VOLT, NM_PER_RAD_S = 0.2746, 0.3508
 """What a STS3215 for 7.4 V can pull at most: the first times its voltage, less the second times its
@@ -40,7 +41,7 @@ LIFT_M = 0.03
 """How high a foot swings in the middle of its step."""
 
 
-class Ducks:
+class Ducks(Batch):
     """`robot` is what `robots_gym.SimConfig.practice()` returns. Its legs are the first joints."""
 
     def __init__(
@@ -73,8 +74,8 @@ class Ducks:
         self._every_q = ids([self.host.joint(n).qposadr[0] for n in names])
         self._every_start = numbers([j["start_rad"] for j in joints])
         legs = names[: self.legs]
-        self.q = self._every_q[: self.legs]
-        self.v = ids([self.host.joint(n).dofadr[0] for n in legs])
+        self._q = self._every_q[: self.legs]
+        self._v = ids([self.host.joint(n).dofadr[0] for n in legs])
         self.start = self._every_start[: self.legs]
         self.low, self.high = numbers([self.host.joint(n).range for n in legs]).T
         self.limits = numbers(every_limit)[: self.legs]
@@ -133,23 +134,11 @@ class Ducks:
             if (value := getattr(drawn, name)) is not None:
                 setattr(self, name, value)
 
-    def step(self) -> None:
-        """One decision: the servos go for `target`, after each robot's own delay."""
-        if self.spread:
-            self.physics.delay.random_(0, self.spread.delay_steps + 1)
-        self.physics.step()
-
-    def forward(self) -> None:
-        """Brings everything that follows from the state up to date."""
-        self.physics.forward()
-
-    def place(self, mask: torch.Tensor, qpos: torch.Tensor, qvel: torch.Tensor) -> None:
+    def place(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, mask: torch.Tensor, qpos: torch.Tensor, qvel: torch.Tensor
+    ) -> None:
         """Starts the robots in `mask` again in another state, which they try to keep."""
-        mask = mask[:, None]
-        self.qpos.copy_(torch.where(mask, qpos, self.qpos))
-        self.qvel.copy_(torch.where(mask, qvel, self.qvel))
-        self.target.copy_(torch.where(mask, qpos[:, self._every_q], self.target))
-        self.physics.restart(mask[:, 0])
+        super().place(mask, qpos, qvel, qpos[:, self._every_q])
 
     def standing(self) -> torch.Tensor:
         """Everything where it starts, just above the floor."""
@@ -157,18 +146,6 @@ class Ducks:
         qpos[:, 2], qpos[:, 3] = self.stand_m + 0.002, 1.0
         qpos[:, self._every_q] = self._every_start
         return qpos
-
-    @property
-    def angles(self) -> torch.Tensor:
-        return self.qpos[:, self.q]
-
-    @property
-    def speeds(self) -> torch.Tensor:
-        return self.qvel[:, self.v]
-
-    @property
-    def torques(self) -> torch.Tensor:
-        return self.physics.state("actuator_force")[:, : self.legs]
 
     @property
     def turn(self) -> torch.Tensor:
@@ -179,10 +156,6 @@ class Ducks:
         """Away from the pull of gravity, as its IMU has it."""
         up = -torch.nn.functional.normalize(self._gravity, dim=1)
         return ahead_left_up((up[:, None] @ self.turn)[:, 0])
-
-    @property
-    def gyro(self) -> torch.Tensor:
-        return ahead_left_up(self.qvel[:, 3:6])
 
     @property
     def pressed_n(self) -> torch.Tensor:
@@ -233,6 +206,26 @@ class Duck:
         self.weights = weights(self.REWARD, reward)
         self.robots = r = Ducks(robot, num_envs, DUCK if spread else None, device=device)
         self.num_envs, self.num_actions = num_envs, r.legs
+        d, swap = r.device, joints(r)
+        row = Row(
+            ("wish", 3, signs(d, 1, -1, -1)),
+            ("gyro", 3, signs(d, -1, 1, -1)),
+            ("up", 3, signs(d, 1, -1, 1)),
+            ("angles", r.legs, swap),
+            ("speeds", r.legs, swap),
+            ("last", r.legs, swap),
+            ("switches", 2, flipped),
+            ("rhythm", 2, negated),
+        )
+        critic = row + Row(
+            ("speed", 3, signs(d, 1, -1, -1)),
+            ("going", 3, signs(d, 1, -1, -1)),
+            ("feet", 6, pairs(d)),
+            ("pressed", 2, flipped),
+            ("torques", r.legs, swap),
+            ("height and friction", 2, same),
+        )
+        self.observed = Observed(Row(row.times(FRAMES)), critic, swap)
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long, device=r.device)
@@ -264,8 +257,8 @@ class Duck:
         heading = 2 * math.pi * torch.rand(n, device=self.device)
         qpos = r.standing()
         qpos[:, 3], qpos[:, 6] = torch.cos(heading / 2), torch.sin(heading / 2)
-        qpos[:, r.q] += 0.05 * self.noise * torch.randn(n, r.legs, device=self.device)
-        qpos[:, r.q] = torch.minimum(torch.maximum(qpos[:, r.q], r.low), r.high)
+        qpos[:, r._q] += 0.05 * self.noise * torch.randn(n, r.legs, device=self.device)
+        qpos[:, r._q] = torch.minimum(torch.maximum(qpos[:, r._q], r.low), r.high)
         r.place(mask, qpos, 0.1 * self.noise * torch.randn_like(r.qvel))
         for values in (self._last, self._before, self._going, self._phase, self._off):
             values.masked_fill_(mask.reshape(-1, *[1] * (values.dim() - 1)), 0.0)
@@ -317,7 +310,7 @@ class Duck:
                 self._wish,
                 seen,
                 rough(r.angles - r.zero_off, 0.008) - r.start,
-                0.05 * rough(r.speeds, 0.2),
+                contract.DUCK["speed_scale"] * rough(r.speeds, 0.2),
                 self._last,
                 (r.pressed_n > PRESSED_N).float(),
                 rhythm,
@@ -425,7 +418,7 @@ class Duck:
 
         def bent() -> None:
             self._moves.fill_(False)
-            preflight.at_limits(r, r.q, r.low)
+            preflight.at_limits(r, r._q, r.low)
 
         def touching() -> torch.Tensor:
             return r.touches_itself() >= 3
@@ -435,8 +428,8 @@ class Duck:
             reach = MOST * ACTION_RAD
             low = torch.maximum(r.low, r.start - reach)
             high = torch.minimum(r.high, r.start + reach)
-            preflight.posed(r, r.q, low, high, test)
-            return (r.qpos[:, r.q] - r.zero_off - r.start) / ACTION_RAD
+            preflight.posed(r, r._q, low, high, test)
+            return (r.qpos[:, r._q] - r.zero_off - r.start) / ACTION_RAD
 
         def narrow() -> torch.Tensor:
             place = self._places()
@@ -454,14 +447,14 @@ class Duck:
             "low": low,
             "wobble": lambda: preflight.spin(r),
             "bounces": bouncing,
-            "sideways": lambda: preflight.at_limits(r, r.q, r.low),
+            "sideways": lambda: preflight.at_limits(r, r._q, r.low),
             "still": bent,
             "jerk": preflight.shaken(self),
             "smooth": preflight.shaken(self),
             "effort": preflight.shaken(self),
-            "limits": lambda: preflight.at_limits(r, r.q, r.low),
+            "limits": lambda: preflight.at_limits(r, r._q, r.low),
             "itself": lambda: held(touching),
-            "narrow": lambda: preflight.posed(r, r.q, r.low, r.high, narrow),
+            "narrow": lambda: preflight.posed(r, r._q, r.low, r.high, narrow),
             preflight.SUCCESS: preflight.as_is,
         }
 
@@ -515,43 +508,3 @@ class Duck:
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         reward = torch.where(fell, -5.0, 0.05 * total).nan_to_num()
         return reward, (walks + 0.3 * spins).nan_to_num(), log
-
-
-def mirrored(
-    env: Duck, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """Everything again as seen in a mirror."""
-    r, legs = env.robots, env.num_actions
-
-    def signs(*values: float) -> torch.Tensor:
-        return torch.tensor(values, device=env.device)
-
-    def swap(values: torch.Tensor) -> torch.Tensor:
-        return values[..., r.mirror] * r.mirror_sign
-
-    def row(values: torch.Tensor) -> torch.Tensor:
-        sizes = [3, 3, 3, legs, legs, legs, 2, 2]
-        wish, gyro, up, angles, speeds, last, switches, rhythm = values.split(sizes, -1)
-        turned = [wish * signs(1, -1, -1), gyro * signs(-1, 1, -1), up * signs(1, -1, 1)]
-        turned += [swap(angles), swap(speeds), swap(last), switches.flip(-1), -rhythm]
-        return torch.cat(turned, -1)
-
-    if obs is not None:
-        width = 13 + 3 * legs
-        sizes = [width, 3, 3, 6, 2, legs, 2]
-        seen, speed, going, feet, pressed, torques, same = obs["critic"].split(sizes, 1)
-        critic = [
-            row(seen),
-            speed * signs(1, -1, -1),
-            going * signs(1, -1, -1),
-            (feet.unflatten(1, (2, 3)).flip(1) * signs(-1, 1, 1)).flatten(1),
-            pressed.flip(1),
-            swap(torques),
-            same,
-        ]
-        policy = row(obs["policy"].unflatten(1, (FRAMES, width))).flatten(1)
-        both = {"policy": policy, "critic": torch.cat(critic, 1)}
-        obs = TensorDict.cat([obs, TensorDict(both, obs.batch_size).to(obs.device)], 0)
-    if actions is not None:
-        actions = torch.cat([actions, swap(actions)], 0)
-    return obs, actions

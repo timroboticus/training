@@ -12,8 +12,12 @@ from tensordict import TensorDict
 
 from training.gpu import preflight
 from training.gpu.checks import Checks, fallen, weights
+from training.gpu.contract import HUMANOID, walk_row
 from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
+from training.gpu.layout import Observed, Row, flipped, joints, pairs, picture, signs
+from training.gpu.layout import mirrored as mirrored
+from training.gpu.places import AWAY
 from training.gpu.robots import (
     DECISION_HZ,
     Network,
@@ -24,8 +28,8 @@ from training.gpu.robots import (
 )
 from training.gpu.spread import ROBOTS
 
-WALK_RAD = 0.25
-MOST = 8.0
+WALK_RAD = HUMANOID["action_rad"]
+MOST = HUMANOID["most"]
 """The walking policy holds its elbows against their stops with actions of hundreds, and has to get
 those back as its last action. Everything else sees and does no more than this."""
 LOOK_RAD = -0.785
@@ -34,10 +38,22 @@ FLIGHT = 3
 """Steps below the landing, on each side."""
 BOXES = 2 * FLIGHT + 1
 RAILS = 2
-AWAY = -9.0
 LOWEST_M, HIGHEST_M = 0.02, 0.14
 AHEAD_M = torch.arange(-0.3, 0.75, 0.1)
 LEFT_M = torch.arange(-0.2, 0.25, 0.1)
+
+
+def walk(r: Robots) -> Row:
+    """The row of `walk_row`."""
+    count, swap = len(r.joints), joints(r)
+    return Row(
+        ("wish", 3, signs(r.device, 1, -1, -1)),
+        ("gyro", 3, signs(r.device, -1, 1, -1)),
+        ("down", 3, signs(r.device, 1, -1, 1)),
+        ("angles", count, swap),
+        ("speeds", count, swap),
+        ("last", count, swap),
+    )
 
 
 Ground = Callable[[torch.Tensor], torch.Tensor]
@@ -57,15 +73,13 @@ def truth(r: Robots, ground: Ground) -> tuple[torch.Tensor, ...]:
 
 def teacher_row(r: Robots, seen: torch.Tensor, stand_m: float, ground: Ground) -> torch.Tensor:
     """What the teacher gets: what the walking policy gets, and the truth about the ground."""
-    joints = len(r.joints)
-    own, speeds, last = seen.split([9 + joints, joints, joints], 1)
     forward, speed, over, place = truth(r, ground)
     left = torch.stack([-forward[:, 1], forward[:, 0]], 1)
     ahead_m, left_m = torch.meshgrid(AHEAD_M, LEFT_M, indexing="ij")
     around = torch.stack([ahead_m.flatten(), left_m.flatten()], -1).to(r.device)
     points = r.qpos[:, None, :2] + around @ torch.stack([forward, left], 1)
     scan = (r.qpos[:, 2:3] - stand_m - ground(points)).clamp(-0.5, 0.5)
-    parts = [own, 0.05 * speeds, last.clamp(-MOST, MOST), 5 * scan, speed, 5 * over]
+    parts = [walk_row(seen, len(r.joints)), 5 * scan, speed, 5 * over]
     return torch.cat([*parts, 2 * place.flatten(1)], 1)
 
 
@@ -108,6 +122,14 @@ class Stairs:
         self.noise = 1.0 if spread else 0.0
         self.walking = Network(Path(robot["walking"]), r.device)
         self.stand_m, self._foot_up = standing(r)
+        teacher = walk(r) + Row(
+            ("scan", len(AHEAD_M) * len(LEFT_M), picture(len(LEFT_M))),
+            ("speed", 3, signs(r.device, 1, -1, 1)),
+            ("over", 2, flipped),
+            ("feet", 6, pairs(r.device)),
+        )
+        torques = Row(("torques", len(r.joints), joints(r)))
+        self.observed = Observed(teacher, teacher + torques, joints(r))
 
         def per_env(*shape: int) -> torch.Tensor:
             return torch.zeros(num_envs, *shape, device=r.device)
@@ -385,42 +407,3 @@ class Stairs:
         self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         return torch.where(fallen, -10.0, 0.1 * total).nan_to_num(), log
-
-
-def mirrored_senses(env: Any, values: torch.Tensor) -> torch.Tensor:
-    r, joints = env.robots, env.num_actions
-    wish, gyro, down, *rest = values.split([3, 3, 3, joints, joints, joints], -1)
-    signs = torch.tensor([[1.0, -1, -1], [-1.0, 1, -1], [1.0, -1, 1]], device=env.device)
-    rest = [v[..., r.mirror] * r.mirror_sign for v in rest]
-    return torch.cat([wish * signs[0], gyro * signs[1], down * signs[2], *rest], -1)
-
-
-def mirrored(
-    env: Stairs, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """Everything again as seen in a mirror."""
-    r, joints = env.robots, env.num_actions
-
-    def swap(values: torch.Tensor) -> torch.Tensor:
-        return values[..., r.mirror] * r.mirror_sign
-
-    if obs is not None:
-        width, (rows, columns) = 9 + 3 * joints, (len(AHEAD_M), len(LEFT_M))
-
-        def whole(values: torch.Tensor) -> torch.Tensor:
-            sizes = [width, rows * columns, 3, 2, 6, values.shape[1] - width - rows * columns - 11]
-            own, scan, speed, over, feet, torques = values.split(sizes, 1)
-            scan = scan.unflatten(1, (rows, columns)).flip(-1).flatten(1)
-            speed = speed * torch.tensor([1.0, -1, 1], device=env.device)
-            across = torch.tensor([-1.0, 1, 1], device=env.device)
-            feet = (feet.reshape(-1, 2, 3).flip(1) * across).flatten(1)
-            torques = swap(torques) if torques.shape[1] else torques
-            return torch.cat(
-                [mirrored_senses(env, own), scan, speed, over.flip(1), feet, torques], 1
-            )
-
-        both = {name: whole(obs[name]) for name in ("policy", "critic")}
-        obs = TensorDict.cat([obs, TensorDict(both, obs.batch_size).to(obs.device)], 0)
-    if actions is not None:
-        actions = torch.cat([actions, swap(actions)], 0)
-    return obs, actions
