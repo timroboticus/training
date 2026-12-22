@@ -50,8 +50,8 @@ class Agility(Stairs):
     flat floor."""
 
     CHECKS = Checks(fallen_up=0.5, fallen_m=0.33)
-    REWARD = Stairs.REWARD | {"fast": 4.0, "flight": 1.0, "over": 20.0}
-    PACE = Pace(start=(0.0, 0.3), up=0.06, down=0.04, redraw_at_top=True)
+    REWARD = Stairs.REWARD | {"fast": 4.0, "flight": 4.0, "over": 20.0}
+    PACE = Pace(start=(0.0, 0.3), up=0.06, down=0.04, resumed=(0.4, 1.0), redraw_at_top=True)
     SLABS, CONTACTS = FIRST + SECOND, 70
 
     def _more(self) -> Row:
@@ -60,7 +60,9 @@ class Agility(Stairs):
     def _prepare(self) -> None:
         n, device = self.num_envs, self.device
         self._down[:] = False
-        self.station = torch.arange(n, device=device) % len(STATIONS)
+        # Running takes the most practice: a third of the robots.
+        self.station = torch.arange(n, device=device) % (len(STATIONS) + 2)
+        self.station[self.station >= len(STATIONS)] = SPRINT
         self._at = torch.zeros(n, self.SLABS, 3, device=device)
         self._half = torch.full((n, self.SLABS, 3), 0.01, device=device)
         self._turn = torch.eye(3, device=device).repeat(n, self.SLABS, 1, 1)

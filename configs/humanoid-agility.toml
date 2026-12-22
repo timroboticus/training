@@ -31,7 +31,7 @@ num_mini_batches = 4
 [reward]
 speed = 2.0
 fast = 4.0
-flight = 1.0
+flight = 4.0
 over = 20.0
 progress = 1.5
 turning = 0.75
@@ -56,5 +56,6 @@ fallen_m = 0.33
 [curriculum]
 start = [0.0, 0.3]
 up = 0.06
+resumed = [0.4, 1.0]
 down = 0.04
 redraw_at_top = true
