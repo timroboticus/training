@@ -129,15 +129,18 @@ class WarpPhysics(Physics):
             mjw.step(self.model, self.data)
 
     def step(self) -> None:
-        if self._decision is None:
-            self._decision = self._recorded(self._physics)
-        self._decision()
-        wp.copy(self._old, self._new)
+        # MuJoCo Warp makes some arrays as it goes, on Warp's own device unless told.
+        with wp.ScopedDevice(self._where):
+            if self._decision is None:
+                self._decision = self._recorded(self._physics)
+            self._decision()
+            wp.copy(self._old, self._new)
 
     def forward(self) -> None:
-        if self._forward is None:
-            self._forward = self._recorded(lambda: mjw.forward(self.model, self.data))
-        self._forward()
+        with wp.ScopedDevice(self._where):
+            if self._forward is None:
+                self._forward = self._recorded(lambda: mjw.forward(self.model, self.data))
+            self._forward()
 
     def contacts(self) -> Contacts:
         contact = self.data.contact

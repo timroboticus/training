@@ -12,6 +12,7 @@ pytest.importorskip("mujoco_warp")
 import warp as wp
 from robots_gym import OPEN_DUCK_MINI, WorldConfig
 
+from training.gpu import physics
 from training.gpu.duck import Ducks
 
 
@@ -32,10 +33,7 @@ def test_every_simulator_agrees_with_plain_mujoco(
     robot: dict, physics: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("ROBOTS_PHYSICS", physics)
-    try:
-        ducks = Ducks(robot, 1, device="cpu")
-    except NotImplementedError as later:
-        pytest.skip(str(later))
+    ducks = Ducks(robot, 1, device="cpu")
     start = ducks.standing()
     ducks.place(torch.ones(1, dtype=torch.bool), start, torch.zeros_like(ducks.qvel))
     data = mj.MjData(ducks.host)
@@ -52,3 +50,54 @@ def test_a_simulator_is_chosen_by_name(robot: dict, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("ROBOTS_PHYSICS", "bullet")
     with pytest.raises(SystemExit, match="warp or mujoco"):
         Ducks(robot, 1, device="cpu")
+
+
+SLIDING_BOX = """
+<mujoco>
+  <worldbody>
+    <geom type="plane" size="5 5 .1"/>
+    <body pos="0 0 .1">
+      <freejoint name="box"/>
+      <geom type="box" size=".1 .1 .1" mass="1"/>
+    </body>
+  </worldbody>
+  <actuator><motor joint="box" gear="1 0 0 0 0 0"/></actuator>
+</mujoco>
+"""
+
+
+@pytest.mark.parametrize("simulator", ["warp", "mujoco"])
+def test_each_robot_slides_on_its_own_friction(
+    simulator: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ROBOTS_PHYSICS", simulator)
+    boxes = physics.make(mj.MjModel.from_xml_string(SLIDING_BOX), 2, 10, device="cpu")
+    # A contact takes the larger friction of the two.
+    boxes.own("geom_friction")[..., 0] = torch.tensor([[0.1], [1.0]])
+    boxes.state("qvel")[:, 0] = 2.0
+    for _ in range(20):
+        boxes.step()
+    boxes.forward()
+    slid = boxes.state("qpos")[:, 0]
+    assert slid[0] > slid[1] + 0.1
+    assert len(boxes.contacts().world) > 0
+    warm = boxes.state("qacc_warmstart")
+    warm.fill_(1.0)
+    boxes.restart(torch.tensor([True, False]))
+    assert (warm[0] == 0).all() and (warm[1] == 1).all()
+
+
+@pytest.mark.parametrize("simulator", ["warp", "mujoco"])
+def test_what_does_not_move_stays_where_it_is_put(
+    simulator: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ROBOTS_PHYSICS", simulator)
+    boxes = physics.make(mj.MjModel.from_xml_string(SLIDING_BOX), 2, 10, device="cpu")
+    boxes.own("geom_size")
+    boxes.state("geom_xpos")[0, 0, 2] = -0.5
+    for _ in range(20):
+        boxes.step()
+    boxes.forward()
+    assert boxes.state("geom_xpos")[0, 0, 2] == -0.5
+    height = boxes.state("qpos")[:, 2]
+    assert height[0] < height[1] - 0.3

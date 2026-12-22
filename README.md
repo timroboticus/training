@@ -255,9 +255,17 @@ In rooms it mostly touches small things on the floor, such as mugs and books. Ho
 processor. `$ROBOTS_GPU` and `$ROBOTS_CPU` do the same for every command.
 
 The practices run on any simulator behind `training.gpu.physics` (root ADR 0036). `$ROBOTS_PHYSICS` chooses one:
-`warp` (MuJoCo Warp, the default) or `mujoco` (plain MuJoCo on the processor's threads, planned and not written yet).
-`$ROBOTS_SIM_DEVICE` (`cuda` or `cpu`) says where; by default the NVIDIA card if there is one. Without one, MuJoCo
-Warp runs on the processor, far too slowly to train. The network learns where the robots are simulated.
+`warp` (MuJoCo Warp) or `mujoco` (plain MuJoCo on the processor's threads, `robots_gym.capacity.cpu_threads()` of
+them). `$ROBOTS_SIM_DEVICE` (`cuda` or `cpu`) says where; by default the NVIDIA card if there is one. The default is
+MuJoCo Warp on the card, and plain MuJoCo without one. The network learns where the robots are simulated.
+
+`go-task gpu:bench` measures how fast each simulator runs the duck, the arm and the humanoid in furnished rooms here,
+for 64 to 4096 robots, with random actions: decisions per second, the share of the time in the simulator, and memory.
+Each case runs alone in its own process, stopped after `--limit` seconds. The results go to `runs/bench/`.
+
+`num_envs = "auto"` in a config tries more and more robots, a few seconds each, and takes the number that simulates
+fastest within 80% of the free memory (`robots_gym.capacity.probe()`). What it measured is in the run folder's
+`num_envs.json`. No shipped config uses it, so their runs stay as they were.
 
 To make another network, name your copy of the robot's file in `--robot`, and put `policy.bin` of the run folder
 beside it, in a folder named like the file, as `getup.bin`, `stairs.bin`, `pilot.bin`, `legs.bin` or `course.bin`.
