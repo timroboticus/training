@@ -179,6 +179,7 @@ go-task humanoid:eval -- carry           # with hands: walking and stopping with
 go-task humanoid:eval -- stairs   # 50 flights of each height, up and down again
 go-task humanoid:eval -- walk     # how well it follows wishes
 go-task humanoid:eval -- course   # 50 slaloms and 50 furnished rooms, to a post
+go-task humanoid:eval -- agility --levels 0.5 1.0   # each station of the ninja course, and whole courses
 go-task humanoid:eval -- roam     # 50 unseen furnished rooms; needs $ROBOTS_OBJECTS. --platform adds steps
 go-task gpu:train -- configs/humanoid-roam.toml --name roam
 go-task gpu:train HANDS=1 -- configs/humanoid-kneel.toml --name kneel   # on the body with hands
@@ -275,7 +276,8 @@ fastest within 80% of the free memory (`robots_gym.capacity.probe()`). What it m
 `num_envs.json`. No shipped config uses it, so their runs stay as they were.
 
 To make another network, name your copy of the robot's file in `--robot`, and put `policy.bin` of the run folder
-beside it, in a folder named like the file, as `getup.bin`, `stairs.bin`, `pilot.bin`, `legs.bin` or `course.bin`.
+beside it, in a folder named like the file, as `getup.bin`, `stairs.bin`, `pilot.bin`, `legs.bin`, `course.bin` or
+`agility.bin`.
 
 Practice alone didn't find a way up from the floor, so getting up takes four steps:
 
@@ -292,6 +294,12 @@ teacher, named in `configs/humanoid-roam.toml`.
 
 For the agility course, `configs/humanoid-legs.toml` comes first and `configs/humanoid-course.toml` after it, which names the
 legs that it walks on.
+
+The ninja course is learned like the stairs: `gpu:train` with `configs/humanoid-agility.toml` and `--resume` with the
+`model.pt` of the stairs teacher makes a teacher, and `humanoid:copy-stairs` with the same config its student
+(`agility.bin`). A last round with `--resume` and `configs/humanoid-agility-gaps.toml` works on what the student does
+worst: `[env.shares]` says how many robots practise each station
+([ADR 0054](https://github.com/timroboticus/robots/blob/main/docs/decisions/0054-a-ninja-course.md)).
 
 No outside force ever helps it. The times are for an RTX 4070 Ti.
 
@@ -317,7 +325,7 @@ doesn't have is an error.
 
 - `[reward]`: the weight of each term, by the name that the logs show after `/reward`.
 - `[checks]`: thresholds of `training.gpu.checks.Checks`, such as `fallen_up` or `lifted_m`.
-- `[curriculum]`: for course, duck, legs, table and stairs, how each robot's level moves: `start` (a range),
+- `[curriculum]`: for agility, course, duck, legs, table and stairs, how each robot's level moves: `start` (a range),
   `up` after an episode that went well, `down` after one that didn't (or `target`, the share that should go well),
   `resumed` (a range, for `--resume`) and `redraw_at_top`. For getting up, how its starts are drawn: `target`,
   `forget`, `spread`, `next`, `family` and `resumed`.
