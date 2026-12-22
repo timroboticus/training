@@ -55,7 +55,7 @@ def test_servos_pull_no_more_than_their_voltage_allows(robot: dict) -> None:
     ducks.place(everyone, qpos, qvel)
     ducks.target += 1.0
     before = ducks.speeds.clone()
-    ducks._physics()
+    ducks.step()
     most = (NM_PER_VOLT * 7.4 - NM_PER_RAD_S * torch.minimum(before, ducks.speeds)).clamp(max=1.91)
     assert (ducks.torques <= most + 0.05).all()
 

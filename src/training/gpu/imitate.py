@@ -74,8 +74,8 @@ def main() -> None:
     config = tomllib.loads(args.config.read_text())
     movements = json.loads(Path(config["env"]["movements"]).read_text())
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=2048)
-    runner = OnPolicyRunner(env, runner_config(config), None, device="cuda")
-    runner.load(str(args.model))
+    runner = OnPolicyRunner(env, runner_config(config), None, device=str(env.device))
+    runner.load(str(args.model), map_location=runner.device)
     policy = runner.alg.get_policy()
 
     seen, done = [], []
@@ -118,7 +118,8 @@ def main() -> None:
         total = loss.detach()
     print(f"copied {len(x)} moments, left with an error of {total.sqrt() * ACTION_RAD:.3f} rad")
     policy.distribution.std_param.data.fill_(config["init_std"])
-    saved = torch.load(args.model, weights_only=False) | runner.alg.save()
+    saved = torch.load(args.model, weights_only=False, map_location=runner.device)
+    saved |= runner.alg.save()
     saved["optimizer_state_dict"]["state"] = {}
     torch.save(saved, args.out)
 

@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import torch
-import warp as wp
 from tensordict import TensorDict
 
 from training.gpu.getup import standing
@@ -306,7 +305,7 @@ class OthersArms:
         palms = [int(r.host.geom_bodyid[int(pads[0])]) for pads in hands]
         self.palms = torch.tensor(palms, dtype=torch.long, device=r.device)
         self.loads = torch.zeros(count, len(palms), device=r.device)
-        self.pushes = wp.to_torch(r.data.xfrc_applied)
+        self.pushes = r.physics.state("xfrc_applied")
 
     def restart(self, mask: torch.Tensor) -> None:
         others = torch.rand(self.count, device=self.r.device) < self.share

@@ -1,5 +1,5 @@
-"""Many copies of a robot arm with its table and a block in MuJoCo Warp, with the drives of the
-simulated real one. Runs on the processor too, for tests.
+"""Many copies of a robot arm with its table and a block in a simulator (ADR 0036), with the
+drives of the simulated real one. Runs on the processor too, for tests.
 
 Positions are in the frame of the arm's base, as in robots-gym: x to the right, y up from the table,
 z back.
@@ -9,14 +9,11 @@ from dataclasses import dataclass
 from typing import Any
 
 import mujoco as mj
-import mujoco_warp as mjw
 import numpy as np
 import torch
-import warp as wp
 
-from training.gpu.robots import _command, rotation
-
-wp.config.quiet = True
+from training.gpu import physics
+from training.gpu.robots import rotation
 
 DECISION_HZ = 20
 PHYSICS_HZ = 240
@@ -102,11 +99,15 @@ class Arms:
         count: int,
         spread: Spread | None = None,
         contacts: int = 24,
-        device: str = "cuda",
+        device: str | None = None,
     ) -> None:
         self.count, self.joints, self.spread = count, robot["joints"], spread
         self.host = host_model(robot)
-        self.device = torch.device(device)
+        self.physics = p = physics.make(
+            self.host, count, SUBSTEPS, device=device, contacts=contacts,
+            constraints=40 + 6 * contacts,
+        )  # fmt: skip
+        self.device = p.device
         names = [j["name"] for j in self.joints]
 
         def ids(values: Any) -> torch.Tensor:
@@ -138,58 +139,26 @@ class Arms:
                            and self.host.body_weldid[self.host.geom_bodyid[g]]])  # fmt: skip
         self._limb_size = numbers(self.host.geom_size)[self._limbs]
 
-        with wp.ScopedDevice(device):
-            self.model = mjw.put_model(self.host)
-            self.model.opt.warn_overflow = False
-            self.data = mjw.make_data(
-                self.host, nworld=count, nconmax=contacts, njmax=40 + 6 * contacts
-            )
-            self._old = wp.zeros((count, len(names)), dtype=float)
-            self._new = wp.zeros((count, len(names)), dtype=float)
-            self._delay = wp.zeros(count, dtype=int)
-        self.qpos = wp.to_torch(self.data.qpos)
-        self.qvel = wp.to_torch(self.data.qvel)
-        self.target = wp.to_torch(self._new)
+        self.qpos, self.qvel = p.state("qpos"), p.state("qvel")
+        self.target = p.target
         self._own_blocks()
         self.density = torch.full((count,), 600.0, device=self.device)
         if spread:
             self._differ(spread)
-        self._gain, self._bias = self._own("actuator_gainprm"), self._own("actuator_biasprm")
+        self._gain, self._bias = (
+            self.physics.own("actuator_gainprm"),
+            self.physics.own("actuator_biasprm"),
+        )
         self._strong = self._gain.clone(), self._bias.clone()
-        self._graph = self._record(self._physics)
-        self._forward = self._record(lambda: mjw.forward(self.model, self.data))
-
-    def _record(self, work: Any) -> Any:
-        """A function that does it, recorded for the graphics card if there is one."""
-        if self.device.type != "cuda":
-            return work
-        with wp.ScopedCapture() as capture:
-            work()
-        return lambda: wp.capture_launch(capture.graph)
-
-    def _physics(self) -> None:
-        for substep in range(SUBSTEPS):
-            inputs = [substep, self._delay, self._old, self._new]
-            wp.launch(_command, self._new.shape, inputs, [self.data.ctrl], device=str(self.device))
-            mjw.step(self.model, self.data)
-
-    def _own(self, name: str) -> torch.Tensor:
-        """Gives every arm its own values of a field of the model."""
-        field = getattr(self.model, name)
-        values = wp.to_torch(field)
-        if len(values) != self.count:
-            values = values[:1].repeat(self.count, *[1] * (values.dim() - 1)).contiguous()
-            setattr(self.model, name, wp.from_torch(values, dtype=field.dtype))
-        return values
 
     def _own_blocks(self) -> None:
         sizes = ("geom_size", "geom_rbound", "geom_aabb")
-        self._size, self._bound, self._span = (self._own(name) for name in sizes)
-        self._mass, self._inertia = self._own("body_mass"), self._own("body_inertia")
-        self._subtree = self._own("body_subtreemass")
+        self._size, self._bound, self._span = (self.physics.own(name) for name in sizes)
+        self._mass, self._inertia = self.physics.own("body_mass"), self.physics.own("body_inertia")
+        self._subtree = self.physics.own("body_subtreemass")
         # What the solver takes as the weight of the block.
         self._body_weight, self._dof_weight = (
-            self._own(n) for n in ("body_invweight0", "dof_invweight0")
+            self.physics.own(n) for n in ("body_invweight0", "dof_invweight0")
         )
 
     def _differ(self, spread: Spread) -> None:
@@ -198,13 +167,13 @@ class Arms:
             return low + (high - low) * torch.rand(self.count, width, device=self.device)
 
         # The higher friction of the two counts.
-        friction = self._own("geom_friction")
+        friction = self.physics.own("geom_friction")
         friction[..., 0] = factor(spread.friction, 1)
-        self._own("dof_armature").mul_(factor(spread.armature, self.host.nv))
-        self._own("dof_frictionloss").mul_(factor(spread.joint_friction, self.host.nv))
+        self.physics.own("dof_armature").mul_(factor(spread.armature, self.host.nv))
+        self.physics.own("dof_frictionloss").mul_(factor(spread.joint_friction, self.host.nv))
         strength = factor(spread.strength, self.host.nu)[..., None]
         for name in ("actuator_gainprm", "actuator_biasprm", "actuator_forcerange"):
-            self._own(name).mul_(strength)
+            self.physics.own(name).mul_(strength)
         self.density = factor(spread.density_kg_m3, 1)[:, 0]
 
     def limp(self, failed: torch.Tensor) -> None:
@@ -243,13 +212,12 @@ class Arms:
     def step(self) -> None:
         """One decision: the drives go for `target`, after each arm's own delay."""
         if self.spread:
-            wp.to_torch(self._delay).random_(0, self.spread.delay_steps + 1)
-        self._graph()
-        wp.copy(self._old, self._new)
+            self.physics.delay.random_(0, self.spread.delay_steps + 1)
+        self.physics.step()
 
     def forward(self) -> None:
         """Brings everything that follows from the state up to date."""
-        self._forward()
+        self.physics.forward()
 
     def place(
         self, mask: torch.Tensor, qpos: torch.Tensor, qvel: torch.Tensor, target: torch.Tensor
@@ -258,11 +226,8 @@ class Arms:
         mask = mask[:, None]
         self.qpos.copy_(torch.where(mask, qpos, self.qpos))
         self.qvel.copy_(torch.where(mask, qvel, self.qvel))
-        for values in (wp.to_torch(self.data.qacc_warmstart), wp.to_torch(self.data.qacc)):
-            values.masked_fill_(mask, 0.0)
         self.target.copy_(torch.where(mask, target, self.target))
-        old = wp.to_torch(self._old)
-        old.copy_(torch.where(mask, self.target, old))
+        self.physics.restart(mask[:, 0])
 
     def state(self, block_at: torch.Tensor, turn_rad: torch.Tensor) -> torch.Tensor:
         """Everything where it starts, with the block at a place and turned around the vertical."""
@@ -283,12 +248,12 @@ class Arms:
 
     @property
     def torques(self) -> torch.Tensor:
-        return wp.to_torch(self.data.actuator_force)
+        return self.physics.state("actuator_force")
 
     def hand(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Where it is, which way it points, and from one finger to the other."""
-        turn = rotation(wp.to_torch(self.data.xquat)[:, self._hand])
-        at = wp.to_torch(self.data.xpos)[:, self._hand] + turn @ self._hand_at - self.base
+        turn = rotation(self.physics.state("xquat")[:, self._hand])
+        at = self.physics.state("xpos")[:, self._hand] + turn @ self._hand_at - self.base
         return ours(at), ours(turn @ self._hand_points), ours(turn @ self._hand_across)
 
     def block(self) -> torch.Tensor:
@@ -305,24 +270,19 @@ class Arms:
 
     def touches(self) -> torch.Tensor:
         """Whether the first finger, the other one and the table touch the block."""
-        contact = self.data.contact
-        used = int(self.data.nacon.numpy()[0])
-        pair = wp.to_torch(contact.geom)[:used].long()
-        world = wp.to_torch(contact.worldid)[:used].long()
-        touching = wp.to_torch(contact.dist)[:used] < 0
-        with_block = touching & (pair == self.block_geom).any(1)
+        c = self.physics.contacts()
+        with_block = (c.dist < 0) & (c.geom == self.block_geom).any(1)
         table = torch.tensor([self.table_geom], device=self.device)
         columns = []
         for geoms in (*self._fingers, table):
-            hit = with_block & torch.isin(pair, geoms).any(1)
-            total = torch.zeros(self.count, device=self.device).index_add_(0, world, hit.float())
-            columns.append(total > 0)
+            hit = with_block & torch.isin(c.geom, geoms).any(1)
+            columns.append(c.count(hit, self.count) > 0)
         return torch.stack(columns, 1)
 
     def hides(self, eye: torch.Tensor, at: torch.Tensor) -> torch.Tensor:
         """Whether the arm may be between a camera at `eye` and a place: a ball around each of its
         shapes stands in for the shape."""
-        where = ours(wp.to_torch(self.data.geom_xpos)[:, self._limbs] - self.base)
+        where = ours(self.physics.state("geom_xpos")[:, self._limbs] - self.base)
         way = at - eye
         along = ((where - eye) * way[:, None]).sum(2) / way.square().sum(1, keepdim=True)
         off = (where - eye - along.clamp(0, 1)[..., None] * way[:, None]).norm(dim=2)

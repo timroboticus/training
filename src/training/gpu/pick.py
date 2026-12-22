@@ -76,7 +76,7 @@ class Pick:
         spread: bool = True,
         fails: float = 0.0,
         seed: int = 0,
-        device: str = "cuda",
+        device: str | None = None,
     ) -> None:
         torch.manual_seed(seed)
         self.arms = a = Arms(robot, num_envs, Spread() if spread else None, device=device)

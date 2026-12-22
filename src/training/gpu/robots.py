@@ -1,6 +1,6 @@
-"""Many copies of one robot in MuJoCo Warp, with the drives of the simulated real one. Its
-joints are those of the body; a head has its own, and grippers are held shut. Parts are found by
-their roles (ADR 0035), never by name.
+"""Many copies of one robot in a simulator (ADR 0036), with the drives of the simulated real one.
+Its joints are those of the body; a head has its own, and grippers are held shut. Parts are found
+by their roles (ADR 0035), never by name.
 
 Vectors are in the robot's frame: ahead, left, up.
 """
@@ -12,12 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import mujoco as mj
-import mujoco_warp as mjw
 import numpy as np
 import torch
-import warp as wp
 
-wp.config.quiet = True
+from training.gpu import physics
 
 DECISION_HZ = 25
 PHYSICS_HZ = 250
@@ -78,18 +76,6 @@ class Spread:
     delay_steps: int = 4
 
 
-@wp.kernel
-def _command(
-    substep: int,
-    delay: wp.array[int],
-    before: wp.array2d[float],
-    after: wp.array2d[float],
-    ctrl: wp.array2d[float],
-):
-    world, i = wp.tid()
-    ctrl[world, i] = after[world, i] if substep >= delay[world] else before[world, i]
-
-
 def rotation(quat: torch.Tensor) -> torch.Tensor:
     w, x, y, z = quat.unbind(-1)
     rows = [
@@ -125,11 +111,13 @@ class Network(torch.nn.Module):
         return x
 
 
-def camera_rays(width: int, height: int, fov_deg: tuple[float, float]) -> torch.Tensor:
+def camera_rays(
+    width: int, height: int, fov_deg: tuple[float, float], device: torch.device
+) -> torch.Tensor:
     """One per pixel from the top left, each a metre long along the camera's axis."""
     wide, high = np.tan(np.radians(fov_deg) / 2)
-    x = (2 * torch.arange(width, device="cuda") + 1) / width - 1
-    y = (2 * torch.arange(height, device="cuda") + 1) / height - 1
+    x = (2 * torch.arange(width, device=device) + 1) / width - 1
+    y = (2 * torch.arange(height, device=device) + 1) / height - 1
     rows, columns = torch.meshgrid(y, x, indexing="ij")
     rays = torch.stack([columns * wide, torch.ones_like(rows), -rows * high], -1)
     return rays.reshape(-1, 3)
@@ -238,7 +226,10 @@ class Robots:
         every_limit = limits + [j["torque_limit_nm"] for j in head + hands]
         self.host = host_model(robot["mjcf"], everything, every_limit, boxes, things)
         names = [j["name"] for j in self.joints]
-        self.device = torch.device("cuda")
+        self.physics = p = physics.make(
+            self.host, count, SUBSTEPS, contacts=contacts, constraints=110 + 4 * contacts
+        )
+        self.device = p.device
 
         def ids(values: Any) -> torch.Tensor:
             return torch.tensor(np.array(values, np.int64), device=self.device)
@@ -286,21 +277,12 @@ class Robots:
         self._limbs = ids(limbs)
         self._limb_half = torch.tensor(size, device=self.device, dtype=torch.float32)
 
-        self.model = mjw.put_model(self.host)
-        self.model.opt.warn_overflow = False
-        self.data = mjw.make_data(
-            self.host, nworld=count, nconmax=contacts, njmax=110 + 4 * contacts
-        )
-        self.qpos = wp.to_torch(self.data.qpos)
-        self.qvel = wp.to_torch(self.data.qvel)
+        self.qpos, self.qvel = p.state("qpos"), p.state("qvel")
         self.qpos[:, 3:7] = torch.tensor([1.0, 0, 0, 0], device=self.device)
-        self._old = wp.zeros((count, len(everything)), dtype=float)
-        self._new = wp.zeros((count, len(everything)), dtype=float)
-        self._delay = wp.zeros(count, dtype=int)
-        self.target = wp.to_torch(self._new)[:, : len(names)]
-        self.head_target = wp.to_torch(self._new)[:, len(names) : len(names) + len(head)]
+        self.target = p.target[:, : len(names)]
+        self.head_target = p.target[:, len(names) : len(names) + len(head)]
         self.head_target.copy_(self.head_start.expand_as(self.head_target))
-        self.hand_target = wp.to_torch(self._new)[:, len(names) + len(head) :]
+        self.hand_target = p.target[:, len(names) + len(head) :]
         self.hand_target.copy_(self.hand_shut.expand_as(self.hand_target))
         self.qpos[:, self.head_q] = self.head_start
         self.qpos[:, self.hand_q] = self.hand_shut
@@ -310,16 +292,7 @@ class Robots:
             self._differ(spread)
         if boxes or things:
             self._own_boxes()
-        self._own_strength()
-        with wp.ScopedCapture() as capture:
-            for substep in range(SUBSTEPS):
-                inputs = [substep, self._delay, self._old, self._new]
-                wp.launch(_command, self._new.shape, inputs, [self.data.ctrl])
-                mjw.step(self.model, self.data)
-        self._graph = capture.graph
-        with wp.ScopedCapture() as capture:
-            mjw.forward(self.model, self.data)
-        self._forward = capture.graph
+        self._most = p.own("actuator_forcerange").clone()
 
     def _geom(self, i: int) -> str:
         return self.host.geom(i).name
@@ -330,15 +303,10 @@ class Robots:
             return low + (high - low) * torch.rand(self.count, width, device=self.device)
 
         def scale(name: str, by: torch.Tensor) -> None:
-            field = getattr(self.model, name)
-            values = wp.to_torch(field)
-            by = by.reshape(*by.shape, *[1] * (values.dim() - 2))
-            changed = (values * by).contiguous()
-            setattr(self.model, name, wp.from_torch(changed, dtype=field.dtype))
+            values = self.physics.own(name)
+            values.mul_(by.reshape(*by.shape, *[1] * (values.dim() - 2)))
 
-        friction = wp.to_torch(self.model.geom_friction).repeat(self.count, 1, 1)
-        friction[..., 0] = factor(spread.friction, 1)
-        self.model.geom_friction = wp.from_torch(friction.contiguous(), dtype=wp.vec3f)
+        self.physics.own("geom_friction")[..., 0] = factor(spread.friction, 1)
         mass = factor(spread.mass, self.host.nbody)
         scale("body_mass", mass)
         scale("body_inertia", mass)
@@ -351,71 +319,55 @@ class Robots:
     def _own_boxes(self) -> None:
         """Gives every robot boxes of its own sizes."""
         for name in ("geom_size", "geom_rbound", "geom_aabb"):
-            field = getattr(self.model, name)
-            values = wp.to_torch(field)
-            values = values.repeat(self.count, *[1] * (values.dim() - 1)).contiguous()
-            setattr(self.model, name, wp.from_torch(values, dtype=field.dtype))
-
-    def _own_strength(self) -> None:
-        field = self.model.actuator_forcerange
-        values = wp.to_torch(field)
-        values = values.expand(self.count, -1, -1).clone().contiguous()
-        self.model.actuator_forcerange = wp.from_torch(values, dtype=field.dtype)
-        self._most = values.clone()
+            self.physics.own(name)
 
     def use(self, share: torch.Tensor) -> None:
         """Lets every joint of each robot use only this share of its torque limit."""
         own = len(self.joints)
-        now = wp.to_torch(self.model.actuator_forcerange)
+        now = self.physics.own("actuator_forcerange")
         now[:, :own] = self._most[:, :own] * share[..., None]
 
     def furnish(
         self, mask: torch.Tensor, at: torch.Tensor, quat: torch.Tensor, half: torch.Tensor
     ) -> None:
         """Puts the boxes of the robots in `mask` somewhere else, with other half sizes."""
-        size = wp.to_torch(self.model.geom_size)
-        bound = wp.to_torch(self.model.geom_rbound)
-        span = wp.to_torch(self.model.geom_aabb)
+        p = self.physics
+        size, bound, span = (p.own(n) for n in ("geom_size", "geom_rbound", "geom_aabb"))
         which = torch.nonzero(mask)
         # What doesn't move keeps its place in the data, not in the model.
-        wp.to_torch(self.data.geom_xpos)[which, self.boxes] = at[mask]
-        wp.to_torch(self.data.geom_xquat)[which, self.boxes] = quat[mask]
+        p.state("geom_xpos")[which, self.boxes] = at[mask]
+        p.state("geom_xquat")[which, self.boxes] = quat[mask]
         size[which, self.boxes] = half[mask]
         bound[which, self.boxes] = half[mask].norm(dim=-1)
         span[which, self.boxes, 1] = half[mask]
 
     def shape_things(self, mask: torch.Tensor, half: torch.Tensor) -> None:
         """Gives the things of the robots in `mask` other half sizes."""
-        which = torch.nonzero(mask)
-        wp.to_torch(self.model.geom_size)[which, self.things] = half[mask]
-        wp.to_torch(self.model.geom_rbound)[which, self.things] = half[mask].norm(dim=-1)
-        wp.to_torch(self.model.geom_aabb)[which, self.things, 1] = half[mask]
+        which, p = torch.nonzero(mask), self.physics
+        p.own("geom_size")[which, self.things] = half[mask]
+        p.own("geom_rbound")[which, self.things] = half[mask].norm(dim=-1)
+        p.own("geom_aabb")[which, self.things, 1] = half[mask]
 
     def pairs_touch(self, ours: torch.Tensor, theirs: torch.Tensor) -> torch.Tensor:
         """For each robot and each geom of `ours`, whether it touches one of `theirs`."""
-        contact = self.data.contact
-        used = int(self.data.nacon.numpy()[0])
-        pair = wp.to_torch(contact.geom)[:used].long()
-        near = wp.to_torch(contact.dist)[:used] < 0.002
-        world = wp.to_torch(contact.worldid)[:used].long()
+        c = self.physics.contacts()
+        near = c.dist < 0.002
         touching = torch.zeros(self.count, len(ours), device=self.device)
         for a, b in ((0, 1), (1, 0)):
-            mine = pair[:, a, None] == ours
-            other = (pair[:, b, None] == theirs).any(-1, keepdim=True)
+            mine = c.geom[:, a, None] == ours
+            other = (c.geom[:, b, None] == theirs).any(-1, keepdim=True)
             hit = (mine & other & near[:, None]).float()
-            touching.index_add_(0, world, hit)
+            touching.index_add_(0, c.world, hit)
         return touching > 0
 
     def box_half(self) -> torch.Tensor:
-        return wp.to_torch(self.model.geom_size)[:, self.boxes]
+        return self.physics.own("geom_size")[:, self.boxes]
 
     def step(self) -> None:
         """One decision: the drives go for `target`, after each robot's own delay."""
         if self.spread:
-            delay = wp.to_torch(self._delay)
-            delay.random_(0, self.spread.delay_steps + 1)
-        wp.capture_launch(self._graph)
-        wp.copy(self._old, self._new)
+            self.physics.delay.random_(0, self.spread.delay_steps + 1)
+        self.physics.step()
 
     def place(
         self, mask: torch.Tensor, qpos: torch.Tensor, qvel: torch.Tensor, target: torch.Tensor
@@ -424,17 +376,14 @@ class Robots:
         mask = mask[:, None]
         self.qpos.copy_(torch.where(mask, qpos, self.qpos))
         self.qvel.copy_(torch.where(mask, qvel, self.qvel))
-        for values in (wp.to_torch(self.data.qacc_warmstart), wp.to_torch(self.data.qacc)):
-            values.masked_fill_(mask, 0.0)
         self.target.copy_(torch.where(mask, target, self.target))
         head = torch.where(mask, qpos[:, self.head_q], self.head_target)
         self.head_target.copy_(head)
-        old = wp.to_torch(self._old)
-        old.copy_(torch.where(mask, wp.to_torch(self._new), old))
+        self.physics.restart(mask[:, 0])
 
     def forward(self) -> None:
         """Brings everything that follows from the state up to date."""
-        wp.capture_launch(self._forward)
+        self.physics.forward()
 
     @property
     def angles(self) -> torch.Tensor:
@@ -454,13 +403,13 @@ class Robots:
 
     @property
     def torques(self) -> torch.Tensor:
-        return wp.to_torch(self.data.actuator_force)[:, : len(self.joints)]
+        return self.physics.state("actuator_force")[:, : len(self.joints)]
 
     @property
     def camera(self) -> tuple[torch.Tensor, torch.Tensor]:
         """Where it is, and how it is turned."""
-        at = wp.to_torch(self.data.xpos)[:, self._camera]
-        return at, rotation(wp.to_torch(self.data.xquat)[:, self._camera])
+        at = self.physics.state("xpos")[:, self._camera]
+        return at, rotation(self.physics.state("xquat")[:, self._camera])
 
     def sight(
         self, eye: torch.Tensor, turn: torch.Tensor, rays: torch.Tensor, who: Any = slice(None)
@@ -477,32 +426,24 @@ class Robots:
 
     @property
     def geom_pos(self) -> torch.Tensor:
-        return wp.to_torch(self.data.geom_xpos)
+        return self.physics.state("geom_xpos")
 
     def geom_rotation(self, which: torch.Tensor) -> torch.Tensor:
-        return rotation(wp.to_torch(self.data.geom_xquat)[:, which])
+        return rotation(self.physics.state("geom_xquat")[:, which])
 
     def hand_touches(self) -> torch.Tensor:
         """How many places of each robot's grippers touch something that isn't the robot."""
-        contact = self.data.contact
-        used = int(self.data.nacon.numpy()[0])
-        pair = wp.to_torch(contact.geom)[:used].long()
-        own = torch.as_tensor(self.host.geom_bodyid, device=self.device)[pair] != 0
-        hand = (pair[..., None] == self.hand_geoms).any(-1)
+        c = self.physics.contacts()
+        own = torch.as_tensor(self.host.geom_bodyid, device=self.device)[c.geom] != 0
+        hand = (c.geom[..., None] == self.hand_geoms).any(-1)
         wanted = (hand & own).any(1) & ~own.all(1)
-        wanted &= wp.to_torch(contact.dist)[:used] < 0
-        world = wp.to_torch(contact.worldid)[:used].long()
-        return torch.zeros(self.count, device=self.device).index_add_(0, world, wanted.float())
+        return c.count(wanted & (c.dist < 0), self.count)
 
     def touches(self, *, boxes: bool) -> torch.Tensor:
         """How many places of each robot touch the boxes, or another part of itself."""
-        contact = self.data.contact
-        used = int(self.data.nacon.numpy()[0])
-        pair = wp.to_torch(contact.geom)[:used].long()
-        body = torch.as_tensor(self.host.geom_bodyid, device=self.device)[pair] != 0
-        body &= ~(pair[..., None] == self.things).any(-1)
-        box = (pair[..., None] == self.bumps).any(-1)
+        c = self.physics.contacts()
+        body = torch.as_tensor(self.host.geom_bodyid, device=self.device)[c.geom] != 0
+        body &= ~(c.geom[..., None] == self.things).any(-1)
+        box = (c.geom[..., None] == self.bumps).any(-1)
         wanted = (body.any(1) & box.any(1)) if boxes else body.all(1)
-        wanted &= wp.to_torch(contact.dist)[:used] < 0
-        world = wp.to_torch(contact.worldid)[:used].long()
-        return torch.zeros(self.count, device=self.device).index_add_(0, world, wanted.float())
+        return c.count(wanted & (c.dist < 0), self.count)

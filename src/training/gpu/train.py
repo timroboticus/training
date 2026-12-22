@@ -108,14 +108,15 @@ def train(
     shutil.copy(config_path, run / "config.toml")
     shutil.copy(robot_path, run / "robot.json")
     env = make_env(config, json.loads(robot_path.read_text()))
-    runner = OnPolicyRunner(env, runner_config(config), str(run), device="cuda")
+    runner = OnPolicyRunner(env, runner_config(config), str(run), device=str(env.device))
     critic_s = 30 if resume else 0
     if config.get("quiet_start") and not resume:
         last = [p for n, p in runner.alg.get_policy().named_parameters() if n.startswith("mlp")]
         for value in last[-2:]:
             value.data.mul_(0.01)
     if resume:
-        saved = widened(torch.load(resume, weights_only=False), runner.alg.save())
+        loaded = torch.load(resume, weights_only=False, map_location=runner.device)
+        saved = widened(loaded, runner.alg.save())
         torch.save(saved, run / "resumed.pt")
         runner.load(str(run / "resumed.pt"))
         runner.alg.get_policy().distribution.std_param.data.fill_(config["init_std"])
@@ -124,9 +125,10 @@ def train(
         if hasattr(env, "resumed"):
             env.resumed()
     # Some actions can't bear as much noise as others.
-    most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device="cuda")
+    most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device=env.device)
     card = gpu_share()
-    torch.cuda.set_per_process_memory_fraction(card)
+    if env.device.type == "cuda":
+        torch.cuda.set_per_process_memory_fraction(card, env.device)
     limit_s = 60 * (minutes or config["minutes"])
     began = rested = time.monotonic()
 

@@ -49,7 +49,7 @@ class Senses:
     def __init__(self, env: Stairs) -> None:
         self.env = env
         n, device = env.num_envs, env.device
-        self.rays = camera_rays(WIDTH, HEIGHT, FOV_DEG)
+        self.rays = camera_rays(WIDTH, HEIGHT, FOV_DEG, device)
         self.pictures = torch.zeros(n, (PICTURES - 1) * AGO + 4, ROW, device=device)
         self.frames = self._row()[:, None].repeat(1, FRAMES, 1)
         self.look(torch.ones(n, dtype=torch.bool, device=device))
@@ -116,7 +116,7 @@ def main() -> None:
     r = env.robots
     student = Student(senses.all().shape[1], config["net_arch"], env.num_actions).to(env.device)
     if args.resume:
-        student.load_state_dict(torch.load(args.resume))
+        student.load_state_dict(torch.load(args.resume, map_location=env.device))
     adam = torch.optim.Adam(student.mlp.parameters(), 1e-3)
     began, round_ = time.monotonic(), 0
     over = fell = 0.0

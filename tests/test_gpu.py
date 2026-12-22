@@ -58,7 +58,7 @@ def test_drives_pull_like_the_simulators(robot: dict) -> None:
     target = robots.start + 0.5 * torch.randn(64, 22, device=robots.device)
     robots.place(torch.ones(64, dtype=torch.bool, device=robots.device), qpos, qvel, target)
     everything = torch.cat([target, robots.head_start.repeat(64, 1)], 1)
-    robots.data.ctrl.assign(everything.cpu().numpy())
+    robots.physics.state("ctrl").copy_(everything)
     robots.forward()
     damping = torch.tensor([j["damping_nm_s_per_rad"] for j in robots.joints], device="cuda")
     gears = torch.tensor([j["gear_efficiency"] for j in robots.joints], device="cuda")

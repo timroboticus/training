@@ -1,18 +1,17 @@
 """Walking for a small robot with two legs, from nothing: many copies of the Open Duck Mini in
-MuJoCo Warp with servos like those of the simulated real one. Runs on the processor too, for
-tests."""
+a simulator (ADR 0036) with servos like those of the simulated real one. Runs on the processor
+too, for tests."""
 
 import math
 from dataclasses import dataclass
 from typing import Any
 
 import mujoco as mj
-import mujoco_warp as mjw
 import numpy as np
 import torch
-import warp as wp
 from tensordict import TensorDict
 
+from training.gpu import physics
 from training.gpu.robots import (
     PHYSICS_HZ,
     ahead_left_up,
@@ -57,30 +56,6 @@ class Spread:
     delay_steps: int = 3
 
 
-@wp.kernel
-def _drive(
-    substep: int,
-    delay: wp.array[int],
-    before: wp.array2d[float],
-    after: wp.array2d[float],
-    volts: wp.array[float],
-    limits: wp.array[float],
-    speed_at: wp.array[int],
-    qvel: wp.array2d[float],
-    ctrl: wp.array2d[float],
-    force: wp.array2d[wp.vec2],
-):
-    """The target after a delay, and what the servo can pull at its speed and voltage."""
-    world, i = wp.tid()
-    ctrl[world, i] = after[world, i] if substep >= delay[world] else before[world, i]
-    stalled = NM_PER_VOLT * volts[world]
-    lost = NM_PER_RAD_S * qvel[world, speed_at[i]]
-    limit = limits[i]
-    force[world, i] = wp.vec2(
-        wp.clamp(-stalled - lost, -limit, limit), wp.clamp(stalled - lost, -limit, limit)
-    )
-
-
 class Ducks:
     """`robot` is what `robots_gym.SimConfig.practice()` returns. Its legs are the first joints."""
 
@@ -90,14 +65,19 @@ class Ducks:
         count: int,
         spread: Spread | None = None,
         contacts: int = 24,
-        device: str = "cuda",
+        device: str | None = None,
     ) -> None:
         self.count, self.spread, self.gait = count, spread, robot["gait"]
         joints = robot["joints"]
         self.legs = robot["gait"]["legs"]
         every_limit = [j["torque_limit_nm"] for j in joints]
         self.host = self._with_switches(robot["mjcf"], joints, every_limit)
-        self.device = torch.device(device)
+        servo = physics.Servo(NM_PER_VOLT, NM_PER_RAD_S, every_limit)
+        self.physics = p = physics.make(
+            self.host, count, SUBSTEPS, device=device, contacts=contacts,
+            constraints=50 + 4 * contacts, servo=servo,
+        )  # fmt: skip
+        self.device = p.device
         names = [j["name"] for j in joints]
 
         def ids(values: Any) -> torch.Tensor:
@@ -107,10 +87,10 @@ class Ducks:
             return torch.tensor(np.array(values, np.float32), device=self.device)
 
         self._every_q = ids([self.host.joint(n).qposadr[0] for n in names])
-        speed_at = [int(self.host.joint(n).dofadr[0]) for n in names]
         self._every_start = numbers([j["start_rad"] for j in joints])
         legs = names[: self.legs]
-        self.q, self.v = self._every_q[: self.legs], ids(speed_at)[: self.legs]
+        self.q = self._every_q[: self.legs]
+        self.v = ids([self.host.joint(n).dofadr[0] for n in legs])
         self.start = self._every_start[: self.legs]
         self.low, self.high = numbers([self.host.joint(n).range for n in legs]).T
         self.limits = numbers(every_limit)[: self.legs]
@@ -125,31 +105,15 @@ class Ducks:
         self.mirror_sign = numbers(signs)
         self.stand_m, self._flat = self._standing()
 
-        with wp.ScopedDevice(device):
-            self.model = mjw.put_model(self.host)
-            self.model.opt.warn_overflow = False
-            self.data = mjw.make_data(
-                self.host, nworld=count, nconmax=contacts, njmax=50 + 4 * contacts
-            )
-            self._old = wp.zeros((count, len(names)), dtype=float)
-            self._new = wp.zeros((count, len(names)), dtype=float)
-            self._delay = wp.zeros(count, dtype=int)
-            self._volts = wp.full(count, 7.4, dtype=float)
-            self._most = wp.array(np.array(every_limit, np.float32), dtype=float)
-            self._speed_at = wp.array(np.array(speed_at, np.int32), dtype=int)
-        self.qpos, self.qvel = wp.to_torch(self.data.qpos), wp.to_torch(self.data.qvel)
-        self.target = wp.to_torch(self._new)
+        self.qpos, self.qvel = p.state("qpos"), p.state("qvel")
+        self.target = p.target
         self.target.copy_(self._every_start.expand_as(self.target))
-        self._own("actuator_forcerange")
-        self._gravity = wp.to_torch(self.model.opt.gravity)[:1].repeat(count, 1).contiguous()
-        self.model.opt.gravity = wp.from_torch(self._gravity, dtype=wp.vec3f)
+        self._gravity = p.own("opt.gravity")
         self.zero_off = torch.zeros(count, self.legs, device=self.device)
         self.tilt_off = torch.zeros(count, 3, device=self.device)
         self.friction = torch.full((count, 1), 0.7, device=self.device)
         if spread:
             self._differ(spread)
-        self._graph = self._record(self._physics)
-        self._forward = self._record(lambda: mjw.forward(self.model, self.data))
 
     @staticmethod
     def _with_switches(mjcf: str, joints: list[dict[str, Any]], limits: list[float]) -> mj.MjModel:
@@ -178,51 +142,26 @@ class Ducks:
             np.eye(3)[np.abs(up).argmax(1)] * np.sign(up), device=self.device, dtype=torch.float32
         )
 
-    def _record(self, work: Any) -> Any:
-        """A function that does it, recorded for the graphics card if there is one."""
-        if self.device.type != "cuda":
-            return work
-        with wp.ScopedCapture() as capture:
-            work()
-        return lambda: wp.capture_launch(capture.graph)
-
-    def _physics(self) -> None:
-        for substep in range(SUBSTEPS):
-            inputs = [substep, self._delay, self._old, self._new, self._volts, self._most]
-            inputs += [self._speed_at, self.data.qvel]
-            outputs = [self.data.ctrl, self.model.actuator_forcerange]
-            wp.launch(_drive, self._new.shape, inputs, outputs, device=str(self.device))
-            mjw.step(self.model, self.data)
-
-    def _own(self, name: str) -> torch.Tensor:
-        """Gives every robot its own values of a field of the model."""
-        field = getattr(self.model, name)
-        values = wp.to_torch(field)
-        if len(values) != self.count:
-            values = values[:1].repeat(self.count, *[1] * (values.dim() - 1)).contiguous()
-            setattr(self.model, name, wp.from_torch(values, dtype=field.dtype))
-        return values
-
     def _differ(self, spread: Spread) -> None:
         def within(limits: tuple[float, float], width: int) -> torch.Tensor:
             low, high = limits
             return low + (high - low) * torch.rand(self.count, width, device=self.device)
 
         self.friction = within(spread.friction, 1)
-        self._own("geom_friction")[..., 0] = self.friction
-        self._own("geom_solref")[..., 0] = within(spread.softness_s, 1)
+        self.physics.own("geom_friction")[..., 0] = self.friction
+        self.physics.own("geom_solref")[..., 0] = within(spread.softness_s, 1)
         mass = within(spread.mass, self.host.nbody)
-        self._own("body_mass").mul_(mass)
-        self._own("body_inertia").mul_(mass[..., None])
+        self.physics.own("body_mass").mul_(mass)
+        self.physics.own("body_inertia").mul_(mass[..., None])
         trunk = self.host.body("trunk").id
         off = spread.trunk_off_m * (2 * torch.rand(self.count, 3, device=self.device) - 1)
-        self._own("body_ipos")[:, trunk] += off
-        self._own("dof_armature").mul_(within(spread.armature, self.host.nv))
-        self._own("dof_frictionloss").mul_(within(spread.joint_friction, self.host.nv))
+        self.physics.own("body_ipos")[:, trunk] += off
+        self.physics.own("dof_armature").mul_(within(spread.armature, self.host.nv))
+        self.physics.own("dof_frictionloss").mul_(within(spread.joint_friction, self.host.nv))
         stiffness = within(spread.stiffness, self.host.nu)
-        self._own("actuator_gainprm")[..., 0] *= stiffness
-        self._own("actuator_biasprm")[..., 1] *= stiffness
-        wp.to_torch(self._volts).copy_(within(spread.volts, 1)[:, 0])
+        self.physics.own("actuator_gainprm")[..., 0] *= stiffness
+        self.physics.own("actuator_biasprm")[..., 1] *= stiffness
+        self.physics.volts.copy_(within(spread.volts, 1)[:, 0])
         # A floor that slopes, or the same seen from the robot: gravity that does.
         slope = spread.slope_rad * torch.rand(self.count, device=self.device)
         way = 2 * math.pi * torch.rand(self.count, device=self.device)
@@ -235,24 +174,20 @@ class Ducks:
     def step(self) -> None:
         """One decision: the servos go for `target`, after each robot's own delay."""
         if self.spread:
-            wp.to_torch(self._delay).random_(0, self.spread.delay_steps + 1)
-        self._graph()
-        wp.copy(self._old, self._new)
+            self.physics.delay.random_(0, self.spread.delay_steps + 1)
+        self.physics.step()
 
     def forward(self) -> None:
         """Brings everything that follows from the state up to date."""
-        self._forward()
+        self.physics.forward()
 
     def place(self, mask: torch.Tensor, qpos: torch.Tensor, qvel: torch.Tensor) -> None:
         """Starts the robots in `mask` again in another state, which they try to keep."""
         mask = mask[:, None]
         self.qpos.copy_(torch.where(mask, qpos, self.qpos))
         self.qvel.copy_(torch.where(mask, qvel, self.qvel))
-        for values in (wp.to_torch(self.data.qacc_warmstart), wp.to_torch(self.data.qacc)):
-            values.masked_fill_(mask, 0.0)
         self.target.copy_(torch.where(mask, qpos[:, self._every_q], self.target))
-        old = wp.to_torch(self._old)
-        old.copy_(torch.where(mask, self.target, old))
+        self.physics.restart(mask[:, 0])
 
     def standing(self) -> torch.Tensor:
         """Everything where it starts, just above the floor."""
@@ -271,7 +206,7 @@ class Ducks:
 
     @property
     def torques(self) -> torch.Tensor:
-        return wp.to_torch(self.data.actuator_force)[:, : self.legs]
+        return self.physics.state("actuator_force")[:, : self.legs]
 
     @property
     def turn(self) -> torch.Tensor:
@@ -289,25 +224,21 @@ class Ducks:
 
     @property
     def pressed_n(self) -> torch.Tensor:
-        return wp.to_torch(self.data.sensordata)[:, self._switches]
+        return self.physics.state("sensordata")[:, self._switches]
 
     def feet(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """The middle of each sole, how far its lowest corner is above the floor, and how much of it
         points up."""
-        at = wp.to_torch(self.data.geom_xpos)[:, self.soles]
-        turn = rotation(wp.to_torch(self.data.geom_xquat)[:, self.soles])
+        at = self.physics.state("geom_xpos")[:, self.soles]
+        turn = rotation(self.physics.state("geom_xquat")[:, self.soles])
         low = at[..., 2] - (turn[..., 2, :].abs() * self._sole_half).sum(-1)
         return at, low, (turn[..., 2, :] * self._flat).sum(-1)
 
     def touches_itself(self) -> torch.Tensor:
         """How many places of each robot touch another part of it."""
-        contact = self.data.contact
-        used = int(self.data.nacon.numpy()[0])
-        pair = wp.to_torch(contact.geom)[:used].long()
-        body = torch.as_tensor(self.host.geom_bodyid, device=self.device)[pair] != 0
-        hit = body.all(1) & (wp.to_torch(contact.dist)[:used] < 0)
-        world = wp.to_torch(contact.worldid)[:used].long()
-        return torch.zeros(self.count, device=self.device).index_add_(0, world, hit.float())
+        c = self.physics.contacts()
+        body = torch.as_tensor(self.host.geom_bodyid, device=self.device)[c.geom] != 0
+        return c.count(body.all(1) & (c.dist < 0), self.count)
 
 
 class Duck:
@@ -320,7 +251,7 @@ class Duck:
         episode_s: float = 20.0,
         spread: bool = True,
         seed: int = 0,
-        device: str = "cuda",
+        device: str | None = None,
     ) -> None:
         torch.manual_seed(seed)
         self.robots = r = Ducks(robot, num_envs, Spread() if spread else None, device=device)

@@ -230,6 +230,11 @@ In rooms it mostly touches small things on the floor, such as mugs and books. Ho
 `go-task humanoid:train GPU=80 -- ...` keeps the card free for a fifth of the time, and `CPU=70` uses that share of the
 processor. `$ROBOTS_GPU` and `$ROBOTS_CPU` do the same for every command.
 
+The practices run on any simulator behind `training.gpu.physics` (root ADR 0036). `$ROBOTS_PHYSICS` chooses one:
+`warp` (MuJoCo Warp, the default) or `mujoco` (plain MuJoCo on the processor's threads, planned and not written yet).
+`$ROBOTS_SIM_DEVICE` (`cuda` or `cpu`) says where; by default the NVIDIA card if there is one. Without one, MuJoCo
+Warp runs on the processor, far too slowly to train. The network learns where the robots are simulated.
+
 To make another network, name your copy of the robot's file in `--robot`, and put `policy.bin` of the run folder
 beside it, in a folder named like the file, as `getup.bin`, `stairs.bin`, `pilot.bin`, `legs.bin` or `course.bin`.
 
