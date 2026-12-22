@@ -72,7 +72,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 [tool.pyright]
 include = ["src", "tests"]
 # Needs the `warp` extra, whose packages hardly have types.
-exclude = ["src/training/gpu", "tests/test_gpu.py", "tests/test_arm.py", "tests/test_duck.py", "tests/test_physics.py"]
+exclude = ["src/training/gpu", "tests/test_gpu.py", "tests/test_arm.py", "tests/test_duck.py", "tests/test_physics.py", "tests/test_spread.py"]
 typeCheckingMode = "standard"
 
 [tool.pytest.ini_options]
