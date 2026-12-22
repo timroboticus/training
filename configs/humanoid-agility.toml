@@ -12,6 +12,10 @@ quiet_start = true
 episode_s = 24.0
 flat = 0.1
 
+# Robots per station, 1 for the others. Running takes the most practice.
+[env.shares]
+sprint = 3
+
 # By motor, as for getting up.
 [env.torque_limits_nm]
 mad-m6c12-150kv = 12.0

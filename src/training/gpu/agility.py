@@ -3,6 +3,7 @@ teacher that knows the shape of the ground goes on from the one for stairs; `cop
 teaches its ways to a network that only has the robot's own senses."""
 
 import math
+from typing import Any
 
 import torch
 from tensordict import TensorDict
@@ -54,15 +55,22 @@ class Agility(Stairs):
     PACE = Pace(start=(0.0, 0.3), up=0.06, down=0.04, resumed=(0.4, 1.0), redraw_at_top=True)
     SLABS, CONTACTS = FIRST + SECOND, 70
 
+    def __init__(self, *args: Any, shares: dict[str, int] | None = None, **more: Any) -> None:
+        """`shares`: how many robots practise each station, 1 where it doesn't say."""
+        self.shares = shares or {}
+        if unknown := set(self.shares) - set(STATIONS):
+            raise ValueError(f"no station {', '.join(sorted(unknown))}")
+        super().__init__(*args, **more)
+
     def _more(self) -> Row:
         return Row(("fine", len(FINE_M) * len(FINE_LEFT_M), picture(len(FINE_LEFT_M))))
 
     def _prepare(self) -> None:
         n, device = self.num_envs, self.device
         self._down[:] = False
-        # Running takes the most practice: a third of the robots.
-        self.station = torch.arange(n, device=device) % (len(STATIONS) + 2)
-        self.station[self.station >= len(STATIONS)] = SPRINT
+        each = torch.tensor([self.shares.get(name, 1) for name in STATIONS], device=device)
+        turns = torch.arange(len(STATIONS), device=device).repeat_interleave(each)
+        self.station = turns[torch.arange(n, device=device) % len(turns)]
         self._at = torch.zeros(n, self.SLABS, 3, device=device)
         self._half = torch.full((n, self.SLABS, 3), 0.01, device=device)
         self._turn = torch.eye(3, device=device).repeat(n, self.SLABS, 1, 1)

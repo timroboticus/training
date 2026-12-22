@@ -613,12 +613,14 @@ def agility(robot: Path, levels: list[float], each: int, whole: int) -> list[Rec
     that knows where the robot is. A fall ends it."""
     print("Over each station, and whole courses, without a fall:")
     records = []
+    # A flight is shorter than a decision at the usual rate.
+    hz = 3 * HZ
     for level in levels:
         for name in (*NINJA_STATIONS, "whole course"):
             alone = name != "whole course"
             world = WorldConfig(
                 robot=robot,
-                control_hz=HZ,
+                control_hz=hz,
                 obstacles=0,
                 arena_size_m=36.0,
                 picture_px=None,
@@ -632,14 +634,14 @@ def agility(robot: Path, levels: list[float], each: int, whole: int) -> list[Rec
             took, fastest, flight = np.full(count, np.nan), np.zeros(count), np.zeros(count)
             fell_at = np.full(count, -1)
             was, along = signals["true_along_m"][:, 0].copy(), []
-            for step in range((30 if alone else 120) * HZ):
+            for step in range((30 if alone else 120) * hz):
                 signals = robots.step(rule(signals))
                 live = ~there & ~fell
                 now = signals["true_along_m"][:, 0].copy()
                 along.append(now)
                 # Over a second, so that a sway doesn't count.
-                if len(along) > HZ:
-                    fastest = np.where(live, np.maximum(fastest, now - along[-1 - HZ]), fastest)
+                if len(along) > hz:
+                    fastest = np.where(live, np.maximum(fastest, now - along[-1 - hz]), fastest)
                 flight = np.where(
                     live & (now > was + 0.3),
                     np.maximum(flight, signals["true_airborne_s"][:, 0]),
@@ -649,7 +651,7 @@ def agility(robot: Path, levels: list[float], each: int, whole: int) -> list[Rec
                 fell_at[down] = signals["true_station"][down, 0]
                 fell |= down
                 new = live & ~down & (now >= signals["true_lane_m"][:, 0])
-                took[new], there = (step + 1) / HZ, there | new
+                took[new], there = (step + 1) / hz, there | new
                 if (there | fell).all():
                     break
             line = (
