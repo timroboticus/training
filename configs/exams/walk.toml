@@ -1,0 +1,6 @@
+# Following wishes of speed ahead, turning and stepping aside (legs.bin).
+exam = "walk"
+practice = "humanoid-legs.toml"
+scenario = "humanoid-walk"
+args = ["--each", "20"]
+metric = "did not fall"

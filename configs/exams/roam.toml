@@ -1,0 +1,7 @@
+# Two minutes in each of 20 furnished rooms, with its own pilot and with a simple rule (pilot.bin).
+# Needs $ROBOTS_OBJECTS.
+exam = "roam"
+practice = "humanoid-roam.toml"
+scenario = "humanoid-rooms"
+args = ["--rooms", "20"]
+metric = "touched nothing, without falling"

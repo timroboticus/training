@@ -1,0 +1,7 @@
+# Getting up after a fall: of 50 drops onto its back, belly and either side each, how many stand
+# within 10 s and still stand 3 s later (getup.bin).
+exam = "getup"
+practice = "humanoid-getup.toml"
+scenario = "humanoid-getup"
+args = ["--each", "50"]
+metric = "stood within 10 s and 3 s more"

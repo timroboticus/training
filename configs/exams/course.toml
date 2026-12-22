@@ -1,0 +1,6 @@
+# To the post of an agility course, in a slalom and in a furnished room (course.bin). Needs $ROBOTS_OBJECTS.
+exam = "course"
+practice = "humanoid-course.toml"
+scenario = "humanoid-course"
+args = ["--rooms", "20"]
+metric = "got there within 60 s, touching nothing, without falling"

@@ -15,11 +15,18 @@ roaming the folder of the objects module in `$ROBOTS_OBJECTS`.
 
 `--hands` gives the humanoid its grippers and knee pads, and says how much they were loaded.
 `walk` also examines the Open Duck Mini: humanoid walk --robot open-duck-mini
+`--run runs/x` also writes every robot's result to `runs/x/exams/<exam>.json` (`--name` to name it
+otherwise), with the hashes of the robot's file and networks. The worlds are those of the test seeds
+of `robots_gym.scenarios`.
 """
 
 import argparse
+import hashlib
+import json
 import warnings
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import asdict, dataclass
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -33,12 +40,51 @@ from robots_gym import (
     Task,
     WorldConfig,
 )
+from robots_gym.config import bodies_folder
+from robots_gym.scenarios import SCENARIOS, test_seeds
 
 Array = NDArray[np.float32]
 HZ = 20
 FIRST_SEED = 10_000
+"""Seeds the exams' own random choices, such as where things are put."""
 KINDS = ("back", "belly", "left side", "right side")
 WALKING, FALLEN, GETTING_UP, CLIMBING, KNEELING = range(5)
+
+
+@dataclass(frozen=True)
+class Record:
+    """One robot's result in an exam: `pass`, `fail` or `fell`, when it passed, and a measure."""
+
+    seed: int
+    kind: str
+    outcome: str
+    time_s: float | None = None
+    value: float | None = None
+
+
+def outcome(passed: bool, fell: bool = False) -> str:
+    return "fell" if fell else "pass" if passed else "fail"
+
+
+def record(
+    seed: int,
+    kind: str,
+    passed: bool | np.bool_,
+    fell: bool | np.bool_ = False,
+    **more: float | None,
+) -> Record:
+    clean = {
+        k: None if v is None or not np.isfinite(v) else round(float(v), 3) for k, v in more.items()
+    }
+    return Record(int(seed), kind, outcome(bool(passed), bool(fell)), **clean)
+
+
+def seeds(scenario: str, count: int) -> list[int]:
+    return list(SCENARIOS[scenario].seeds(count))
+
+
+def seed_stream(scenario: str) -> Iterator[int]:
+    return test_seeds(SCENARIOS[scenario].base)
 
 
 class Endless(Task):
@@ -62,9 +108,10 @@ class Endless(Task):
 
 class Robots:
     def __init__(self, world: WorldConfig, seeds: Iterable[int]) -> None:
-        seeds = list(seeds)
-        self.env = RobotVectorEnv(len(seeds), world, Endless())
-        self.signals: Signals = self.env.reset(options={"episode_seeds": seeds})[1]["signals"]
+        self.seeds = list(seeds)
+        self.env = RobotVectorEnv(len(self.seeds), world, Endless())
+        options = {"episode_seeds": self.seeds}
+        self.signals: Signals = self.env.reset(options=options)[1]["signals"]
         self.still = np.zeros(self.env.action_space.shape or (), np.float32)
         self.load = np.zeros_like(self.signals["true_load"])
         self.hottest = self.signals["true_temperatures_c"].copy()
@@ -114,13 +161,15 @@ def lies_on(accel_mps2: Array) -> NDArray[np.int64]:
     return np.select([behind < -6, behind > 6, right > 6, right < -6], [0, 1, 2, 3], -1)
 
 
-def falls(robot: Path, each: int, hands: bool, at_most: int = 30_000) -> None:
+def falls(robot: Path, each: int, hands: bool, at_most: int = 30_000) -> list[Record]:
     world = humanoid(robot, hands)
     found: list[list[int]] = [[] for _ in KINDS]
-    seed, batch = FIRST_SEED, 512
+    stream, batch, tried = seed_stream("humanoid-getup"), 512, 0
     # It rarely ends up on its side, so this takes thousands of drops.
-    while min(map(len, found)) < each and seed < FIRST_SEED + at_most:
-        robots = Robots(world, range(seed, seed + batch))
+    while min(map(len, found)) < each and tried < at_most:
+        drops = list(islice(stream, batch))
+        tried += batch
+        robots = Robots(world, drops)
         kind = np.full(batch, -1)
         waiting = np.ones(batch, np.bool_)
         for _ in range(5 * HZ):
@@ -130,14 +179,13 @@ def falls(robot: Path, each: int, hands: bool, at_most: int = 30_000) -> None:
             waiting &= ~starts
             if not waiting.any():
                 break
-        for i, seeds in enumerate(found):
-            seeds.extend((seed + np.flatnonzero(kind == i)).tolist())
-        seed += batch
+        for i, chosen in enumerate(found):
+            chosen.extend(drops[j] for j in np.flatnonzero(kind == i))
 
-    chosen = [seeds[:each] for seeds in found]
-    kind = np.repeat(np.arange(len(KINDS)), [len(seeds) for seeds in chosen])
+    chosen = [kinds[:each] for kinds in found]
+    kind = np.repeat(np.arange(len(KINDS)), [len(kinds) for kinds in chosen])
     count = len(kind)
-    robots = Robots(world, [s for seeds in chosen for s in seeds])
+    robots = Robots(world, [s for kinds in chosen for s in kinds])
     began, took, stood_s = np.full(count, np.nan), np.full(count, np.nan), np.zeros(count)
     for step in range(17 * HZ):
         signals, now = robots.step(robots.still), step / HZ
@@ -157,6 +205,10 @@ def falls(robot: Path, each: int, hands: bool, at_most: int = 30_000) -> None:
     print(f"  all {good.mean():18.0%}")
     if hands:
         harm(robots, world)
+    return [
+        record(s, KINDS[k], g, time_s=t)
+        for s, k, g, t in zip(robots.seeds, kind, good, took, strict=True)
+    ]
 
 
 def stood_up(robots: Robots, limit_s: float = 10.0) -> Array:
@@ -176,25 +228,30 @@ def stood_up(robots: Robots, limit_s: float = 10.0) -> Array:
     return took
 
 
-def falls_between_things(robot: Path, places: list[str], each: int, hands: bool) -> None:
+def falls_between_things(robot: Path, places: list[str], each: int, hands: bool) -> list[Record]:
     print("Standing within 10 s, and still 3 s later, after falling:")
+    records = []
     for place in places:
         world = humanoid(robot, hands, place)
-        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + 4 * each))
+        robots = Robots(world, seeds("humanoid-getup", 4 * each))
         lay = np.zeros(4 * each, np.bool_)
         for _ in range(5 * HZ):
             signals = robots.step(robots.still)
             height = signals["true_position"][:, 1] - signals["true_ground_m"][:, 0]
             lay |= (signals["mode"][:, 0] == GETTING_UP) & (height < 0.35)
         # Some end up on top of a thing, or never fall.
-        seeds = (FIRST_SEED + np.flatnonzero(lay))[:each]
-        robots = Robots(world, seeds.tolist())
+        lying = [robots.seeds[i] for i in np.flatnonzero(lay)][:each]
+        robots = Robots(world, lying)
         took = stood_up(robots)
         good = took <= 10.0
         typical = f", typically after {np.median(took[good]):.1f} s" if good.any() else ""
-        print(f"  {place:7} {good.sum():3} of {len(seeds)}{typical}")
+        print(f"  {place:7} {good.sum():3} of {len(lying)}{typical}")
         if hands:
             harm(robots, world)
+        records += [
+            record(s, place, g, time_s=t) for s, g, t in zip(lying, good, took, strict=True)
+        ]
+    return records
 
 
 KNEEL_AT = 19
@@ -212,7 +269,7 @@ def kneel(
     damage: bool,
     down_s: float = 6.0,
     up_s: float = 8.0,
-) -> None:
+) -> list[Record]:
     """Things on the floor beside it, as many to the left as to the right, placed from the trunk's
     origin: it kneels, holds the hand at the thing, closes the gripper and stands up again."""
     world = WorldConfig(
@@ -225,7 +282,7 @@ def kneel(
         damage=damage,
     )
     count = 2 * each
-    robots = Robots(world, range(FIRST_SEED, FIRST_SEED + count))
+    robots = Robots(world, seeds("humanoid-kneel", count))
     rng = np.random.default_rng(FIRST_SEED)
     signals = robots.signals
     for _ in range(HZ):
@@ -239,7 +296,7 @@ def kneel(
     at = signals["true_position"][:, [0, 2]] + ahead * far[:, None] + left_of * side[:, None]
     high = rng.uniform(*high_m, count)
     hand = np.where(side > 0, 0, 1)
-    action = np.zeros((count, KNEEL_AT + 6), np.float32)
+    action = np.zeros_like(robots.still)
     action[:, 6:8] = PARALLEL
     near_s, reached, took = np.zeros(count), np.zeros(count, np.bool_), np.full(count, np.nan)
     fell, closest, lowest = np.zeros(count, np.bool_), np.full(count, np.inf), np.full(count, 9.0)
@@ -287,6 +344,17 @@ def kneel(
     for i in np.argsort(hottest)[::-1][:3]:
         print(f"  hottest motor               {hottest[i]:5.1f} C  {names[motors[i]]}")
     harm(robots, world)
+    return [
+        record(
+            robots.seeds[i],
+            "left" if side[i] > 0 else "right",
+            reached[i] & stood[i],
+            fell[i],
+            time_s=took[i],
+            value=closest[i],
+        )
+        for i in range(count)
+    ]
 
 
 def feet(signals: Signals) -> tuple[Array, Array]:
@@ -300,7 +368,7 @@ def wrap(angle: Array) -> Array:
     return (angle + np.pi) % (2 * np.pi) - np.pi
 
 
-def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) -> None:
+def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) -> list[Record]:
     """Standing still, the operator asks for the middle of the feet 5 to 20 cm away, turned
     or not, and tells it where that is every step; then it stands still again."""
     world = WorldConfig(
@@ -310,9 +378,9 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
     far = rng.choice([0.05, 0.1, 0.15, 0.2], each)
     way = rng.uniform(-np.pi, np.pi, each)
     turn = rng.choice([0.0, 0.0, -0.3, 0.3], each)
-    robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
+    robots = Robots(world, seeds("humanoid-step", each))
     signals = robots.signals
-    action = np.zeros((each, KNEEL_AT + 6), np.float32)
+    action = np.zeros_like(robots.still)
     for second in range(3 * HZ):
         # It settles after it is put down, then stands still.
         action[:, KNEEL_AT + 4] = 0.25 if second >= HZ else 0.0
@@ -356,13 +424,23 @@ def steps(robot: Path, each: int, step_s: float = 4.0, settle_s: float = 2.0) ->
     print(f", not turning: {np.median(turned[(turn == 0) & ~fell]):.2f} rad")
     print(f"  fell {fell.sum()} of {each}, {fell_stepping.sum()} of them while stepping")
     harm(robots, world)
+    return [
+        record(
+            robots.seeds[i],
+            f"{100 * far[i]:.0f} cm" + (" turning" if turn[i] else ""),
+            miss[i] < 0.02,
+            fell[i],
+            value=miss[i],
+        )
+        for i in range(each)
+    ]
 
 
 HOLDING = [0.333, -0.667, 0.0, 0.783, -0.331, -0.333, 0.667, 0.0, -0.783, 0.331]
 """`walker::HOLDING`: the arms holding things in front."""
 
 
-def carry(robot: Path, each: int, walk_s: float = 10.0, stop_s: float = 5.0) -> None:
+def carry(robot: Path, each: int, walk_s: float = 10.0, stop_s: float = 5.0) -> list[Record]:
     """Walking ahead at 0.4 m/s and stopping, with the arms where an operator holds them."""
     elbows = list(HOLDING)
     elbows[3] = elbows[8] = 0.0
@@ -375,8 +453,9 @@ def carry(robot: Path, each: int, walk_s: float = 10.0, stop_s: float = 5.0) -> 
         robot=robot, control_hz=HZ, obstacles=0, arena_size_m=40.0, picture_px=None, hands=True
     )
     print(f"{walk_s:g} s ahead at 0.4 m/s, then {stop_s:g} s standing, {each} times each:")
+    records = []
     for name, pose in poses.items():
-        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
+        robots = Robots(world, seeds("humanoid-walk", each))
         signals, action = robots.signals, np.zeros_like(robots.still)
         start = signals["true_position"][:, [0, 2]]
         fell_walking, fell = np.zeros(each, np.bool_), np.zeros(each, np.bool_)
@@ -396,9 +475,14 @@ def carry(robot: Path, each: int, walk_s: float = 10.0, stop_s: float = 5.0) -> 
             f"  {name:18} fell {fell_walking.sum():2} walking and {(fell & ~fell_walking).sum():2}"
             f" stopping, of {each}; went {np.median(went):.2f} m (median)"
         )
+        records += [
+            record(s, name, True, f, value=w)
+            for s, f, w in zip(robots.seeds, fell, went, strict=True)
+        ]
+    return records
 
 
-def reach(robot: Path, damage: bool, hold_s: float = 6.0) -> None:
+def reach(robot: Path, damage: bool, hold_s: float = 6.0) -> list[Record]:
     """Places ahead of it at heights of a table and a counter, to the left and the right: where its
     hand gets to standing upright, and leaning, bending and turning as well."""
     aheads, heights, side = (0.3, 0.4, 0.5, 0.6, 0.7), (0.45, 0.6, 0.75, 0.9), 0.15
@@ -417,8 +501,9 @@ def reach(robot: Path, damage: bool, hold_s: float = 6.0) -> None:
     hand = np.where(aside > 0, 0, 1)
     print(f"Reaching to {count} places, {hold_s:.0f} s each, gripper pointing down:")
     print("  ahead of the trunk (m)      " + "".join(f"{a:6.1f}" for a in aheads))
+    records = []
     for how, still in (("upright", 0.75), ("leaning", 1.0)):
-        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + count))
+        robots = Robots(world, seeds("humanoid-step", count))
         signals = robots.signals
         for _ in range(HZ):
             signals = robots.step(robots.still)
@@ -427,7 +512,7 @@ def reach(robot: Path, damage: bool, hold_s: float = 6.0) -> None:
         left_of = np.stack([-np.cos(heading), np.sin(heading)], 1)
         start = signals["true_position"][:, [0, 2]]
         at = start + ahead * far[:, None] + left_of * aside[:, None]
-        action = np.zeros((count, KNEEL_AT + 6), np.float32)
+        action = np.zeros_like(robots.still)
         action[:, 6:8] = PARALLEL
         action[:, KNEEL_AT + 4] = still
         miss, fell = np.zeros(count), np.zeros(count, np.bool_)
@@ -460,10 +545,23 @@ def reach(robot: Path, damage: bool, hold_s: float = 6.0) -> None:
         print(f"    within 2 cm {(miss < 0.02).sum()} of {count}, fell {fell.sum()}", end="")
         print(f", trunk moved at most {100 * moved.max():.0f} cm")
         harm(robots, world)
+        records += [
+            record(
+                robots.seeds[i],
+                f"{how} {far[i]:.1f} m ahead {high[i]:.2f} m high"
+                f" {'left' if aside[i] > 0 else 'right'}",
+                miss[i] < 0.02,
+                fell[i],
+                value=miss[i],
+            )
+            for i in range(count)
+        ]
+    return records
 
 
-def stairs(robot: Path, steps_m: list[float], each: int) -> None:
+def stairs(robot: Path, steps_m: list[float], each: int) -> list[Record]:
     print("Up 4 steps, over the landing and down again, without falling:")
+    records = []
     for rise in steps_m:
         world = WorldConfig(
             robot=robot,
@@ -473,7 +571,7 @@ def stairs(robot: Path, steps_m: list[float], each: int) -> None:
             picture_px=None,
             stairs_m=(rise, rise),
         )
-        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
+        robots = Robots(world, seeds("humanoid-stairs", each))
         signals = robots.signals
         up, down, fell = np.zeros((3, each), np.bool_)
         took = np.full(each, np.nan)
@@ -497,6 +595,11 @@ def stairs(robot: Path, steps_m: list[float], each: int) -> None:
             f"  {100 * rise:4.0f} cm: up {up.sum():3} of {each}, down again {down.sum():3} of"
             f" {up.sum()}; {fell.sum()} fell{typical}"
         )
+        records += [
+            record(robots.seeds[i], f"{100 * rise:.0f} cm", down[i], fell[i], time_s=took[i])
+            for i in range(each)
+        ]
+    return records
 
 
 class TurnAway:
@@ -527,7 +630,7 @@ def own_way(signals: Signals) -> Array:
     return action
 
 
-def rooms(robot: Path, count: int, platform: bool, minutes: float = 2.0) -> None:
+def rooms(robot: Path, count: int, platform: bool, minutes: float = 2.0) -> list[Record]:
     world = WorldConfig(
         robot=robot,
         control_hz=HZ,
@@ -539,8 +642,9 @@ def rooms(robot: Path, count: int, platform: bool, minutes: float = 2.0) -> None
     )
     pilots: dict[str, Callable[[Signals], Array]] = {"pilot": own_way, "rule": TurnAway()}
     print(f"{count} furnished rooms, {minutes:g} minutes each, on average per room:")
+    records = []
     for name, pilot in pilots.items():
-        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + count))
+        robots = Robots(world, seeds("humanoid-rooms", count))
         signals = robots.signals
         fell, rose, touched = np.zeros((3, count))
         highest = np.zeros(count)
@@ -566,9 +670,14 @@ def rooms(robot: Path, count: int, platform: bool, minutes: float = 2.0) -> None
         if platform:
             # Four steps of at least 5 cm.
             print(f"         got onto the platform in {(highest >= 0.2).sum()} rooms")
+        records += [
+            record(s, name, not t, f > 0, value=v)
+            for s, t, f, v in zip(robots.seeds, touched, fell, floor, strict=True)
+        ]
+    return records
 
 
-def walks(robot: Path, each: int, hands: bool, seconds: float = 10.0) -> None:
+def walks(robot: Path, each: int, hands: bool, seconds: float = 10.0) -> list[Record]:
     """How well it follows wishes: of the speed ahead, of turning right and of stepping right."""
     wishes = {
         "half ahead": (0.5, 0.0, 0.0),
@@ -590,8 +699,9 @@ def walks(robot: Path, each: int, hands: bool, seconds: float = 10.0) -> None:
         hands=hands,
     )
     print(f"{seconds:g} s of each wish, {each} times; speeds after the first 2 s:")
+    records = []
     for name, wish in wishes.items():
-        robots = Robots(world, range(FIRST_SEED, FIRST_SEED + each))
+        robots = Robots(world, seeds("humanoid-walk", each))
         signals, action = robots.signals, np.zeros_like(robots.still)
         went, turned, fell = np.zeros((each, 2)), np.zeros(each), np.zeros(each, np.bool_)
         for step in range(int(seconds * HZ)):
@@ -615,6 +725,8 @@ def walks(robot: Path, each: int, hands: bool, seconds: float = 10.0) -> None:
             f"  {name:25} ahead {ahead:+.2f} m/s, right {right:+.2f} m/s, turns right"
             f" {turn:+.2f} rad/s, fell {fell.sum():2} of {each}"
         )
+        records += [record(s, name, True, f) for s, f in zip(robots.seeds, fell, strict=True)]
+    return records
 
 
 class Seek:
@@ -650,12 +762,13 @@ def to_post(signals: Signals) -> Array:
 THERE_M = 0.6
 
 
-def course(robot: Path, count: int, limit_s: float = 60.0) -> None:
+def course(robot: Path, count: int, limit_s: float = 60.0) -> list[Record]:
     pilots: dict[str, Callable[[], Callable[[Signals], Array]]] = {
         "pilot": lambda: to_post,
         "rule": Seek,
     }
     print(f"To the post within {limit_s:g} s, {count} times each, clean if it touches nothing:")
+    records = []
     for place in ("slalom", "furnished"):
         world = WorldConfig(
             robot=robot,
@@ -668,7 +781,7 @@ def course(robot: Path, count: int, limit_s: float = 60.0) -> None:
             picture_px=None,
         )
         for name, pilot in pilots.items():
-            robots, steer = Robots(world, range(FIRST_SEED, FIRST_SEED + count)), pilot()
+            robots, steer = Robots(world, seeds("humanoid-course", count)), pilot()
             signals = robots.signals
             took, fell = np.full(count, np.nan), np.zeros(count, np.bool_)
             touched, seen = np.zeros(count, np.bool_), np.zeros(count)
@@ -691,6 +804,36 @@ def course(robot: Path, count: int, limit_s: float = 60.0) -> None:
                 f" {there.sum()}, fell {fell.sum()}, touched {touched.sum()};"
                 f" saw the post {(seen / HZ / lasted).mean():.0%} of the time"
             )
+            records += [
+                record(robots.seeds[i], f"{place} {name}", clean[i], fell[i], time_s=took[i])
+                for i in range(count)
+            ]
+    return records
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def networks(robot: Path) -> dict[str, str]:
+    """The hash of every network beside the robot's file and in its downloaded body."""
+    folders = [robot.with_suffix(""), bodies_folder() / robot.stem]
+    return {str(p): sha256(p) for f in folders if f.is_dir() for p in sorted(f.glob("*.bin"))}
+
+
+def write(run: Path, name: str, args: dict, records: list[Record]) -> Path:
+    robot = Path(args["robot"])
+    path = run / "exams" / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    found = {
+        "exam": args["exam"],
+        "args": {k: str(v) if isinstance(v, Path) else v for k, v in args.items()},
+        "robot": {"path": str(robot), "sha256": sha256(robot)},
+        "networks": networks(robot),
+        "records": [asdict(r) for r in records],
+    }
+    path.write_text(json.dumps(found, indent=1) + "\n")
+    return path
 
 
 def main() -> None:
@@ -712,30 +855,38 @@ def main() -> None:
     parser.add_argument("--aside", nargs=2, type=float, default=(0.15, 0.3), metavar="M")
     parser.add_argument("--high", nargs=2, type=float, default=(0.02, 0.08), metavar="M")
     parser.add_argument("--damage", action="store_true", help="damage changes what it does")
+    parser.add_argument("--run", type=Path, help="writes the records to RUN/exams/NAME.json")
+    parser.add_argument("--name", help="of the file of records, by default the exam's")
     args = parser.parse_args()
     warnings.filterwarnings("ignore", module="robots_gym")
     if str(args.robot) == OPEN_DUCK_MINI.stem:
         args.robot = OPEN_DUCK_MINI
+    records = examine(args)
+    if args.run:
+        settings = {k: v for k, v in vars(args).items() if k not in ("run", "name")}
+        print(f"Wrote {write(args.run, args.name or args.exam, settings, records)}")
+
+
+def examine(args: argparse.Namespace) -> list[Record]:
     if args.exam == "walk":
-        walks(args.robot, args.each, args.hands)
-    elif args.exam == "course":
-        course(args.robot, args.rooms)
-    elif args.exam == "kneel":
-        kneel(args.robot, args.each, args.ahead, args.aside, args.high, args.damage)
-    elif args.exam == "reach":
-        reach(args.robot, args.damage)
-    elif args.exam == "carry":
-        carry(args.robot, args.each)
-    elif args.exam == "step":
-        steps(args.robot, args.each)
-    elif args.exam == "stairs":
-        stairs(args.robot, args.steps, args.each)
-    elif args.where:
-        falls_between_things(args.robot, args.where, args.each, args.hands)
-    elif args.exam == "getup":
-        falls(args.robot, args.each, args.hands)
-    else:
-        rooms(args.robot, args.rooms, args.platform)
+        return walks(args.robot, args.each, args.hands)
+    if args.exam == "course":
+        return course(args.robot, args.rooms)
+    if args.exam == "kneel":
+        return kneel(args.robot, args.each, args.ahead, args.aside, args.high, args.damage)
+    if args.exam == "reach":
+        return reach(args.robot, args.damage)
+    if args.exam == "carry":
+        return carry(args.robot, args.each)
+    if args.exam == "step":
+        return steps(args.robot, args.each)
+    if args.exam == "stairs":
+        return stairs(args.robot, args.steps, args.each)
+    if args.where:
+        return falls_between_things(args.robot, args.where, args.each, args.hands)
+    if args.exam == "getup":
+        return falls(args.robot, args.each, args.hands)
+    return rooms(args.robot, args.rooms, args.platform)
 
 
 if __name__ == "__main__":

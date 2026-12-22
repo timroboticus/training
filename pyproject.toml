@@ -28,6 +28,9 @@ watch = "training.watch:main"
 generations = "training.generations:main"
 bench = "training.bench:main"
 humanoid = "training.humanoid:main"
+exams = "training.exams:main"
+exams-all = "training.queue:main"
+report = "training.report:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pyright>=1.1.400", "ruff>=0.14"]

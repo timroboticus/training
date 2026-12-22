@@ -1,0 +1,6 @@
+# Walking ahead and stopping, with the arms where an operator holds them.
+exam = "carry"
+practice = "humanoid-legs-arms.toml"
+scenario = "humanoid-walk"
+args = ["--each", "20"]
+metric = "did not fall"

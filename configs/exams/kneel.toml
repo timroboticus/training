@@ -1,0 +1,6 @@
+# Kneeling to things on the floor beside it, holding the hand there and standing up again (kneel.bin).
+exam = "kneel"
+practice = "humanoid-kneel.toml"
+scenario = "humanoid-kneel"
+args = ["--each", "25"]
+metric = "hand within 3 cm for 0.5 s, then stood 3 s, without falling"

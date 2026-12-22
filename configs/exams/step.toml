@@ -1,0 +1,6 @@
+# Short steps to a place 5 to 20 cm away, turned or not (step.bin).
+exam = "step"
+practice = "humanoid-step.toml"
+scenario = "humanoid-step"
+args = ["--each", "40"]
+metric = "feet within 2 cm of the place, without falling"

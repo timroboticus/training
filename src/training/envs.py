@@ -2,11 +2,13 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
+from itertools import islice
 from typing import Any
 
 import numpy as np
 from gymnasium import spaces
 from robots_gym import RobotVectorEnv, WorldConfig
+from robots_gym.scenarios import test_seeds
 from stable_baselines3.common.policies import ActorCriticPolicy
 from stable_baselines3.common.vec_env import VecEnv
 
@@ -100,6 +102,6 @@ def world_for_policy(config: RunConfig) -> WorldConfig:
 
 
 def episode_seeds(count: int) -> Sequence[int]:
-    """Fixed evaluation arenas. Training draws from 63-bit seeds, so it practically never sees
-    these."""
-    return range(count)
+    """Fixed evaluation arenas: the first test seeds of `robots_gym.scenarios`, which training on
+    `RobotVectorEnv(..., train_only=True)` never meets."""
+    return list(islice(test_seeds(0), count))

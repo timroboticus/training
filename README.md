@@ -10,7 +10,7 @@ are on arenas they have never seen.
 go-task sync                                 # CUDA PyTorch with an NVIDIA driver, otherwise CPU
 go-task train -- configs/goal.toml --check   # finds mistakes in a config in seconds, without training
 go-task train -- configs/goal.toml --name goal
-go-task eval -- runs/goal                    # 200 unseen arenas, next to a scripted driver
+go-task eval -- runs/goal                    # 200 unseen arenas (test seeds), next to a scripted driver
 go-task watch -- runs/goal                   # see it drive
 go-task generations -- configs/rover-generations.toml  # breed robot designs, see below
 go-task tensorboard                          # learning curves
@@ -180,6 +180,30 @@ HANDS=1 go-task humanoid:train -- configs/humanoid-step.toml --name step        
 HANDS=1 go-task humanoid:train -- configs/humanoid-legs-arms.toml --name legs      # walking with arms held
 HANDS=1 go-task humanoid:train -- configs/humanoid-legs-precise.toml --name legs   # short turns and slow walks
 ```
+
+### Exams that are kept
+
+The exams run on the test seeds of robots-gym's scenarios (`robots_gym.scenarios`, ADR 0044), which training never
+draws, each exam on seeds of its own. Their numbers before ADR 0044 came from seeds 10000 and up and differ by chance.
+
+```sh
+go-task humanoid:eval -- getup --run runs/x     # also writes runs/x/exams/getup.json
+go-task exams:all -- runs/x                     # every exam of configs/exams/, as many at once as memory allows
+go-task exams -- runs/x runs/y                  # passed of all with Wilson's 95 % range; seeds that now pass or fail
+go-task report -- runs/x runs/y                 # settings and code that differ, reward terms, terms that never moved
+```
+
+- `--run runs/x` (and `--name`) writes `runs/x/exams/<name>.json`: the exam and its settings, the robot's file and its
+  sha256, the sha256 of every network (`*.bin`) beside it and in its downloaded body, and one record per robot:
+  `seed`, `kind` (such as `back` or `12 cm`), `outcome` (`pass`, `fail` or `fell`), `time_s` and `value` (such as how
+  far the hand stayed), `null` where they don't apply.
+- `configs/exams/*.toml` has one exam each: `exam`, its `args`, the `practice` config whose network it examines, the
+  `scenario` whose seeds it takes and the `metric` that `pass` means.
+- `exams:all` runs each exam alone the first time and keeps its peak memory and graphics memory in
+  `runs/x/exams/peaks.json`. Later it starts an exam only when that peak and a quarter more fit into what is free beside
+  what the running ones may still take, three at most (`--at-most`). Logs go to `runs/x/exams/<name>.log`.
+- `go-task report` reads `config.toml`, `git/training.diff` and the learning curves of each run: the last and best value
+  of every reward term and of the level, and terms that never moved, which usually means one that can't fire.
 
 With hands (`hands=True`) it gets up with `getup-hands.bin`: 189 of 200 falls in the open, 38 of 50 beside a wall,
 32 in a corner, 40 on steps. Its jaws break in most falls. Kneeling

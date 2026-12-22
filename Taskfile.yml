@@ -129,6 +129,21 @@ tasks:
     cmds:
       - "{{.RUN}} humanoid {{.CLI_ARGS}}"
 
+  exams:
+    desc: "Compare the exams of runs: passed, Wilson 95 % range, seeds that now pass or fail (pass -- runs/a runs/b)"
+    cmds:
+      - "{{.RUN}} exams {{.CLI_ARGS}}"
+
+  exams:all:
+    desc: "Run every exam of configs/exams for runs, as many at once as memory allows (pass -- runs/x [--only getup])"
+    cmds:
+      - "{{.RUN}} exams-all {{.CLI_ARGS}}"
+
+  report:
+    desc: "Settings, code and reward terms of runs side by side (pass -- runs/a runs/b)"
+    cmds:
+      - "{{.RUN}} report {{.CLI_ARGS}}"
+
   bench:
     desc: Measure simulation and training speed on this computer
     cmds:

@@ -1,0 +1,6 @@
+# Getting up after falling against a wall, into a corner, into a gap, under a table and on steps.
+exam = "getup"
+practice = "humanoid-getup.toml"
+scenario = "humanoid-getup"
+args = ["--each", "20", "--where", "wall", "corner", "gap", "table", "steps"]
+metric = "stood within 10 s and 3 s more"

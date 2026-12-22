@@ -1,0 +1,6 @@
+# Reaching to 40 places at the heights of a table and a counter, upright and leaning.
+exam = "reach"
+practice = "humanoid-legs-arms.toml"
+scenario = "humanoid-step"
+args = []
+metric = "hand within 2 cm after 6 s, without falling"

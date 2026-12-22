@@ -1,0 +1,6 @@
+# Up four steps of 4 to 18 cm, over the landing and down again (stairs.bin).
+exam = "stairs"
+practice = "humanoid-stairs.toml"
+scenario = "humanoid-stairs"
+args = ["--each", "20"]
+metric = "up and down again without falling"
