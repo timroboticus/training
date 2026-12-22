@@ -101,3 +101,22 @@ def test_what_does_not_move_stays_where_it_is_put(
     assert boxes.state("geom_xpos")[0, 0, 2] == -0.5
     height = boxes.state("qpos")[:, 2]
     assert height[0] < height[1] - 0.3
+
+
+def test_plain_mujoco_gives_the_same_bits_on_any_number_of_threads(
+    robot: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from training.gpu import mujoco_physics
+
+    monkeypatch.setenv("ROBOTS_PHYSICS", "mujoco")
+    runs = []
+    for threads in (1, 4):
+        monkeypatch.setattr(mujoco_physics, "cpu_threads", lambda threads=threads: threads)
+        ducks = Ducks(robot, 8, device="cpu")
+        torch.manual_seed(0)
+        for _ in range(10):
+            ducks.target.add_(0.1 * torch.randn_like(ducks.target))
+            ducks.step()
+            ducks.forward()
+        runs.append(torch.cat([ducks.qpos, ducks.physics.state("sensordata")], 1))
+    assert torch.equal(*runs)

@@ -101,6 +101,8 @@ class Course(Roam):
         reward: dict[str, float] | None = None,
         curriculum: dict[str, Any] | None = None,
     ) -> None:
+        # The levels are drawn before `Roam` seeds.
+        torch.manual_seed(seed)
         device = sim_device()
 
         def per_env(*shape: int) -> torch.Tensor:

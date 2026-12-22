@@ -276,6 +276,8 @@ class MujocoPhysics(Physics):
                 mj.mj_setState(model, data, self._state[i], FULL)
                 data.ctrl[:] = self._ctrl[i]
                 data.xfrc_applied[:] = xfrc[i]
+                # The solver starts from it; else from the robot this data had before.
+                data.qacc_warmstart[:] = warm[i]
                 mj.mj_forward(model, data)
                 for name, out in derived:
                     out[i] = getattr(data, name)
