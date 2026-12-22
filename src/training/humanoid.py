@@ -12,6 +12,7 @@ roaming the folder of the objects module in `$ROBOTS_OBJECTS`.
     humanoid roam [--robot ROBOT.ron] [--rooms 50]
     humanoid walk [--robot ROBOT.ron] [--each 50] [--hands]
     humanoid course [--robot ROBOT.ron] [--rooms 50]
+    humanoid agility [--robot ROBOT.ron] [--each 50] [--levels 0.5 1.0]
 
 `--hands` gives the humanoid its grippers and knee pads, and says how much they were loaded.
 `walk` also examines the Open Duck Mini: humanoid walk --robot open-duck-mini
@@ -33,12 +34,15 @@ import numpy as np
 from numpy.typing import NDArray
 from robots_gym import (
     HUMANOID,
+    NINJA_STATIONS,
     OPEN_DUCK_MINI,
+    LaneRule,
     RobotVectorEnv,
     Signals,
     StepResult,
     Task,
     WorldConfig,
+    full_speeds,
 )
 from robots_gym._sim import SimConfig
 from robots_gym.config import bodies_folder
@@ -604,6 +608,69 @@ def stairs(robot: Path, steps_m: list[float], each: int) -> list[Record]:
     return records
 
 
+def agility(robot: Path, levels: list[float], each: int, whole: int) -> list[Record]:
+    """Each station of the ninja course alone, then whole courses, steered along the lane by a rule
+    that knows where the robot is. A fall ends it."""
+    print("Over each station, and whole courses, without a fall:")
+    records = []
+    for level in levels:
+        for name in (*NINJA_STATIONS, "whole course"):
+            alone = name != "whole course"
+            world = WorldConfig(
+                robot=robot,
+                control_hz=HZ,
+                obstacles=0,
+                arena_size_m=36.0,
+                picture_px=None,
+                ninja=(level, level),
+                ninja_stations=(name,) if alone else None,
+            )
+            count = each if alone else whole
+            robots = Robots(world, seeds("humanoid-ninja", count))
+            rule, signals = LaneRule(full_speeds(robot)), robots.signals
+            there, fell = np.zeros((2, count), np.bool_)
+            took, fastest, flight = np.full(count, np.nan), np.zeros(count), np.zeros(count)
+            fell_at = np.full(count, -1)
+            was, along = signals["true_along_m"][:, 0].copy(), []
+            for step in range((30 if alone else 120) * HZ):
+                signals = robots.step(rule(signals))
+                live = ~there & ~fell
+                now = signals["true_along_m"][:, 0].copy()
+                along.append(now)
+                # Over a second, so that a sway doesn't count.
+                if len(along) > HZ:
+                    fastest = np.where(live, np.maximum(fastest, now - along[-1 - HZ]), fastest)
+                flight = np.where(
+                    live & (now > was + 0.3),
+                    np.maximum(flight, signals["true_airborne_s"][:, 0]),
+                    flight,
+                )
+                down = live & (signals["true_up"][:, 0] < 0.6)
+                fell_at[down] = signals["true_station"][down, 0]
+                fell |= down
+                new = live & ~down & (now >= signals["true_lane_m"][:, 0])
+                took[new], there = (step + 1) / HZ, there | new
+                if (there | fell).all():
+                    break
+            line = (
+                f"  {level:3.1f} {name:12} over {there.sum():3} of {count}, {fell.sum():2} fell,"
+                f" fastest {np.median(fastest):.2f} m/s over a second,"
+                f" longest in the air {np.median(flight):.2f} s (at most {flight.max():.2f})"
+            )
+            if there.any():
+                line += f", {np.median(took[there]):.0f} s"
+            if not alone and fell.any():
+                where = np.bincount(fell_at[fell], minlength=len(NINJA_STATIONS))
+                places = zip(NINJA_STATIONS, where, strict=True)
+                line += "; fell at " + ", ".join(f"{n} {c}" for n, c in places if c)
+            print(line, flush=True)
+            records += [
+                record(s, f"{name} {level}", t, f, time_s=a, value=v)
+                for s, t, f, a, v in zip(robots.seeds, there, fell, took, fastest, strict=True)
+            ]
+    return records
+
+
 class TurnAway:
     """The simple rule to compare with: walk, and turn to the freer side while something is near."""
 
@@ -844,13 +911,25 @@ def main() -> None:
     )
     parser.add_argument(
         "exam",
-        choices=["getup", "kneel", "reach", "carry", "step", "stairs", "roam", "walk", "course"],
+        choices=[
+            "getup",
+            "kneel",
+            "reach",
+            "carry",
+            "step",
+            "stairs",
+            "roam",
+            "walk",
+            "course",
+            "agility",
+        ],
     )
     parser.add_argument("--robot", type=Path, default=HUMANOID)
     parser.add_argument("--each", type=int, default=50, help="falls or flights of each kind")
     parser.add_argument("--where", nargs="+", metavar="PLACE", help="fall between things instead")
     parser.add_argument("--steps", nargs="+", type=float, default=[0.04, 0.08, 0.12, 0.15, 0.18])
     parser.add_argument("--rooms", type=int, default=50)
+    parser.add_argument("--levels", nargs="+", type=float, default=[0.5], help="agility, 0 to 1")
     parser.add_argument("--platform", action="store_true", help="steps and a platform in each room")
     parser.add_argument("--hands", action="store_true", help="with grippers and knee pads")
     parser.add_argument("--ahead", nargs=2, type=float, default=(-0.05, 0.2), metavar="M")
@@ -872,6 +951,8 @@ def main() -> None:
 def examine(args: argparse.Namespace) -> list[Record]:
     if args.exam == "walk":
         return walks(args.robot, args.each, args.hands)
+    if args.exam == "agility":
+        return agility(args.robot, args.levels, args.each, min(args.each, 20))
     if args.exam == "course":
         return course(args.robot, args.rooms)
     if args.exam == "kneel":

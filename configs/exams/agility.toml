@@ -1,0 +1,6 @@
+# Each station of the ninja course and whole courses, steered along the lane (agility.bin).
+exam = "agility"
+practice = "humanoid-agility.toml"
+scenario = "humanoid-ninja"
+args = ["--each", "20"]
+metric = "over without falling"

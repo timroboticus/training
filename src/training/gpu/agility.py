@@ -1,6 +1,6 @@
-"""An agility course for legs: sprints, hurdles, loose slabs, boxes, gaps, ramps and a beam. A teacher
-that knows the shape of the ground goes on from the one for stairs; `copy_stairs.py` then teaches its
-ways to a network that only has the robot's own senses."""
+"""An agility course for legs: sprints, hurdles, loose slabs, boxes, gaps, ramps and a beam. A
+teacher that knows the shape of the ground goes on from the one for stairs; `copy_stairs.py` then
+teaches its ways to a network that only has the robot's own senses."""
 
 import math
 

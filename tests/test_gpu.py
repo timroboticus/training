@@ -12,8 +12,10 @@ if not torch.cuda.is_available():
 
 from robots_gym import HUMANOID, WorldConfig
 
-from training.gpu import course, kneel, legs, preflight, roam, stairs, table
+from training.gpu import agility, course, kneel, legs, preflight, roam, stairs, table
 from training.gpu.robots import Robots, cast
+
+TORQUES = {"mad-m6c12-150kv": 12.0, "mad-5010-110kv": 8.0}
 
 
 @pytest.fixture(scope="module")
@@ -143,3 +145,26 @@ def test_a_mirrored_kneel_looks_mirrored() -> None:
     twice, _ = kneel.mirrored(env, kneel.mirrored(env, seen, None)[0][16:], None)
     assert torch.allclose(twice[16:]["policy"], seen["policy"])
     assert torch.allclose(twice[16:]["critic"], seen["critic"])
+
+
+def test_the_ground_of_an_agility_course_is_what_a_ray_from_above_hits(robot: dict) -> None:
+    n, points = 70, 100
+    env = agility.Agility(robot, n, TORQUES, flat=0.0, spread=False)
+    env.level.values[:] = 1.0
+    env._restart(torch.ones(n, dtype=torch.bool, device=env.device))
+    r = env.robots
+    r.forward()
+    at = torch.rand(n, points, 2, device=env.device) * torch.tensor([1.5, 8.0], device=env.device)
+    at[..., 0] -= 0.75
+    eye = torch.nn.functional.pad(at, (0, 1), value=3.0).reshape(-1, 3)
+    down = torch.tensor([0.0, 0.0, -1.0], device=env.device).expand(n * points, 1, 3)
+    boxes = (r.geom_pos[:, r.boxes], r.geom_rotation(r.boxes), r.box_half())
+    seen = 3 - cast(eye, down, *(b.repeat_interleave(points, 0) for b in boxes))[:, 0]
+    # But for the slanted sides of tilted slabs.
+    off = (seen.view(n, points) - env.height(at)).abs() > 1e-3
+    assert off.float().mean() < 0.01
+    assert env.height(at).max() > 0.2
+
+
+def test_the_preflight_of_agility_passes(robot: dict) -> None:
+    assert preflight.check(agility.Agility(robot, 8, TORQUES, spread=False)) == ([], [])
