@@ -11,7 +11,8 @@ from typing import Any
 
 import numpy as np
 from robots_gym import PickRule, Signals, WorldConfig
-from robots_gym._sim import SimConfig
+from robots_gym._sim import SimConfig, design_choices, design_variant
+from robots_gym.config import bodies_folder
 
 from training.config import RunConfig
 from training.envs import episode_seeds
@@ -26,7 +27,8 @@ Design = tuple[int, ...]
 class Choice:
     name: str
     options: dict[str, dict[str, str]]
-    """By name: what to replace in the robot file, and with what. The first changes nothing."""
+    """By name: what to replace in the robot file, and with what. The first changes nothing.
+    Empty with `variants`."""
 
 
 @dataclass(frozen=True)
@@ -41,24 +43,44 @@ class Plan:
     generations: int = 5
     episodes: int = 128
     seed: int = 0
+    variants: Path | None = None
+    """A file of framework's `Variants`, whose choices are used instead of text replacements."""
     text: str = field(default="", repr=False)
 
     @classmethod
     def load(cls, path: Path) -> "Plan":
         settings = tomllib.loads(path.read_text())
         robot = {key: settings.pop(key) for key in ("world", "task") if key in settings}
-        choices = [
-            Choice(name, {"original": {}} | options)
-            for name, options in settings.pop("choices").items()
-        ]
+        variants = settings.pop("variants", None)
+        if variants is not None:
+            variants = (path.parent / variants).resolve()
+            choices = [
+                Choice(name, {option: {} for option in options})
+                for name, options in design_choices(variants)
+            ]
+        else:
+            choices = [
+                Choice(name, {"original": {}} | options)
+                for name, options in settings.pop("choices").items()
+            ]
         config = RunConfig(**robot, folder=path.parent.resolve())
         driver = settings.pop("driver", cls.driver)
         if driver not in ("scripted", "pick"):
             driver = str(path.parent / driver)
         text = Path(config.world_config().robot).read_text()
-        return cls(config, choices, driver, **settings, text=text)
+        return cls(config, choices, driver, **settings, variants=variants, text=text)
 
     def robot(self, design: Design) -> str:
+        return self.files(design)[0]
+
+    def files(self, design: Design) -> tuple[str, str | None]:
+        """The robot file, and its body if a variant changes it."""
+        if self.variants is not None:
+            robot = Path(self.config.world_config().robot)
+            text, body = design_variant(self.variants, robot, list(design), bodies_folder())
+            original = robot.with_suffix("") / "body.ron"
+            unchanged = body is None or (original.exists() and body == original.read_text())
+            return text, None if unchanged else body
         text = self.text
         for choice, option in zip(self.choices, design, strict=True):
             changes = list(choice.options.values())[option]
@@ -66,7 +88,7 @@ class Plan:
                 if old not in text:
                     raise KeyError(f"choices.{choice.name}: the robot file has no `{old}`")
                 text = text.replace(old, new)
-        return text
+        return text, None
 
     def label(self, design: Design) -> str:
         names = [list(c.options)[i] for c, i in zip(self.choices, design, strict=True) if i]
@@ -104,9 +126,18 @@ def measure(plan: Plan, design: Design, out: Path, first_seed: int = 0) -> dict[
     # The body of an arm is in a folder beside its robot file.
     original = Path(plan.config.world_config().robot)
     file = out / f"{'-'.join(map(str, design))}.ron"
-    file.write_text(plan.robot(design))
+    text, body = plan.files(design)
+    file.write_text(text)
     extras, link = original.with_suffix(""), file.with_suffix("")
-    if extras.is_dir() and not link.exists():
+    if body is not None:
+        if not (extras / "body.ron").exists():
+            raise ValueError(f"{original.name} has no body beside it to change")
+        link.mkdir(exist_ok=True)
+        for item in extras.iterdir():
+            if item.name != "body.ron" and not (link / item.name).exists():
+                (link / item.name).symlink_to(item.resolve())
+        (link / "body.ron").write_text(body)
+    elif extras.is_dir() and not link.exists():
         link.symlink_to(extras.resolve())
     with warnings.catch_warnings(record=True) as warned:
         warnings.simplefilter("always")

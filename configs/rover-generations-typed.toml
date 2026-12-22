@@ -1,0 +1,13 @@
+# The search of rover-generations.toml, with its choices typed in rover-variants.ron.
+variants = "rover-variants.ron"
+driver = "scripted"
+population = 8
+generations = 5
+episodes = 256
+
+[world]
+obstacles = 6
+
+[task]
+time_limit_s = 30.0
+end_on_collision = false

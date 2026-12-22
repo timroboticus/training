@@ -136,6 +136,11 @@ least_success = 0.95               # share of the original's success that a desi
 aluminium = { 'chassis_material: "abs"' = 'chassis_material: "aluminium-6061"' }
 ```
 
+Instead of `[choices]`, `variants = "rover-variants.ron"` names a file of framework's `Variants`, which changes fields by
+path (`base.chassis_material`, `body.links.shin.position_m.y`) and can change the robot's body; a `range` there gives
+the options `low` and `high`. `configs/rover-generations-typed.toml` is the same search as `rover-generations.toml`
+written so.
+
 `[world]` and `[task]` are as above. Every generation mixes the best designs so far and changes one choice. All drive in the same
 arenas. Designs with wrong wiring or parts in each other are thrown out. At the end the best one and the original drive in
 new arenas, since the best of many has also been lucky. `runs/<name>` has `designs.json` and a robot file for each design.
