@@ -11,24 +11,29 @@ from tensordict import TensorDict
 
 from training.gpu import preflight
 from training.gpu.checks import Checks, fallen, weights
+from training.gpu.contract import HUMANOID, walk_row
 from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
+from training.gpu.layout import Observed, Row, joints, pairs, signs
+from training.gpu.layout import mirrored as mirrored
 from training.gpu.robots import DECISION_HZ, Network, Robots, ahead_left_up, rotation
 from training.gpu.spread import ROBOTS
-from training.gpu.stairs import MOST, WALK_RAD, mirrored_senses
+from training.gpu.stairs import MOST, WALK_RAD, walk
 
-FRAMES = 5
-AHEAD_MPS, BACK_MPS, SIDE_MPS, TURN_RAD_S = 1.0, 0.5, 0.5, 1.5
-"""What an action of 1 asks for, as in `walker.rs` in robots-gym."""
-KNOWN_MPS = 0.5
+FRAMES = HUMANOID["frames"]
+AHEAD_MPS, TURN_RAD_S, SIDE_MPS = HUMANOID["legs_full"]
+"""What an action of 1 asks for."""
+BACK_MPS = 0.5
+KNOWN_MPS = HUMANOID["full"][0]
+"""The designers' policy falls if asked for more than this."""
 EASY = 0.5
 """Share of these that it starts with."""
 CHANGES_PER_S = (0.4, 1.5)
 """How often the pilot changes its wish, from robot to robot: a turn of a second must stick too."""
-HOLDING = [0.333, -0.667, 0.0, 0.783, -0.331, -0.333, 0.667, 0.0, -0.783, 0.331]
-"""`walker::HOLDING` in robots-gym: holding things in front, -1 to 1 over each joint's range."""
-ARM_RAD_S = 2.0
-"""How fast the program of `walker.rs` turns the arms where the operator wants them."""
+HOLDING = HUMANOID["holding"]
+"""Holding things in front, -1 to 1 over each joint's range."""
+ARM_RAD_S = HUMANOID["arm_rad_s"]
+"""How fast the program of robots-gym turns the arms where the operator wants them."""
 GRAVITY = 9.81
 
 
@@ -74,6 +79,12 @@ class Legs:
         self.noise = 1.0 if spread else 0.0
         self.walking = Network(Path(robot["walking"]), r.device)
         self.stand_m, self._foot_up = standing(r)
+        critic = walk(r) + Row(
+            ("speed", 3, signs(r.device, 1, -1, 1)),
+            ("feet", 6, pairs(r.device)),
+            ("torques", len(r.joints), joints(r)),
+        )
+        self.observed = Observed(Row(walk(r).times(FRAMES)), critic, joints(r))
 
         def per_env(*shape: int) -> torch.Tensor:
             return torch.zeros(num_envs, *shape, device=r.device)
@@ -147,15 +158,13 @@ class Legs:
         return torch.cat(seen, 1)
 
     def _row(self) -> torch.Tensor:
-        """What it remembers of each moment. `walker.rs` in robots-gym builds the same row."""
-        joints = len(self.robots.joints)
+        """What it remembers of each moment."""
         self._seen = self._senses(self.noise)
         # The designers' policy falls if asked for more than it knows.
         known = self._seen.clone()
         known[:, 0].clamp_(-KNOWN_MPS, KNOWN_MPS)
         self._base = self.walking(known)
-        own, speeds, last = self._seen.split([9 + joints, joints, joints], 1)
-        return torch.cat([own, 0.05 * speeds, last.clamp(-MOST, MOST)], 1)
+        return walk_row(self._seen, len(self.robots.joints))
 
     def _going(self) -> torch.Tensor:
         """Speed ahead and to the left over the floor, and turning left."""
@@ -306,29 +315,6 @@ class Legs:
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         reward = torch.where(fell, -10.0, 0.1 * total).nan_to_num()
         return reward, (walks + 0.3 * spins).nan_to_num(), log
-
-
-def mirrored(
-    env: Legs, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """Everything again as seen in a mirror."""
-    r, joints = env.robots, env.num_actions
-    width = 9 + 3 * joints
-    if obs is not None:
-        policy = obs["policy"].unflatten(1, (FRAMES, width))
-        seen, speed, feet, torques = obs["critic"].split([width, 3, 6, joints], 1)
-        across = torch.tensor([-1.0, 1, 1], device=env.device)
-        critic = [
-            mirrored_senses(env, seen),
-            speed * torch.tensor([1.0, -1, 1], device=env.device),
-            (feet.unflatten(1, (2, 3)).flip(1) * across).flatten(1),
-            torques[:, r.mirror] * r.mirror_sign,
-        ]
-        both = {"policy": mirrored_senses(env, policy).flatten(1), "critic": torch.cat(critic, 1)}
-        obs = TensorDict.cat([obs, TensorDict(both, obs.batch_size).to(obs.device)], 0)
-    if actions is not None:
-        actions = torch.cat([actions, actions[:, r.mirror] * r.mirror_sign], 0)
-    return obs, actions
 
 
 class OthersArms:

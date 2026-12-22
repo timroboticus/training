@@ -52,7 +52,7 @@ def test_servos_pull_no_more_than_their_voltage_allows(robot: dict) -> None:
     everyone = torch.ones(2, dtype=torch.bool)
     qpos, qvel = ducks.standing(), torch.zeros_like(ducks.qvel)
     qpos[:, 2] = 1.0
-    qvel[0, ducks.v] = 4.0
+    qvel[0, ducks._v] = 4.0
     ducks.place(everyone, qpos, qvel)
     ducks.target += 1.0
     before = ducks.speeds.clone()

@@ -11,6 +11,10 @@ from tensordict import TensorDict
 
 from training.gpu import preflight
 from training.gpu.checks import Checks, fallen, weights
+from training.gpu.contract import HUMANOID
+from training.gpu.layout import Observed, Row, picture, same, signs
+from training.gpu.layout import mirrored as mirrored
+from training.gpu.places import AWAY
 from training.gpu.robots import (
     DECISION_HZ,
     Network,
@@ -21,20 +25,20 @@ from training.gpu.robots import (
     rotation,
 )
 from training.gpu.spread import ROBOTS
-from training.gpu.stairs import LOOK_RAD, MOST, teacher_row
+from training.gpu.stairs import LOOK_RAD, MOST, WALK_RAD, teacher_row
 
-PILOT_HZ = 5
-FRAMES = 3
-WIDTH, HEIGHT = 16, 9
+PILOT_HZ = int(HUMANOID["pilot_hz"])
+FRAMES = HUMANOID["pilot_frames"]
+WIDTH, HEIGHT = HUMANOID["pilot_px"]
 FOV_DEG = (87.0, 58.0)
 NEAR_M, FAR_M = 0.3, 3.0
-REST = 10
+REST = HUMANOID["pilot_rest"]
 """Beside the picture: up, turning, the last wish with that of the head, and the head's angles."""
 ROW = WIDTH * HEIGHT + REST
 
-# How `walker.rs` in robots-gym turns a wish into what the walking policy gets.
-AHEAD_MPS, TURN_RAD_S, TURNING_MPS = 0.5, 1.5, 0.35
-WALK_RAD = 0.25
+# How robots-gym turns a wish into what the walking policy gets.
+AHEAD_MPS, TURN_RAD_S = HUMANOID["full"][:2]
+TURNING_MPS = HUMANOID["turning_mps"]
 PAN_RAD, TILT_RAD = 1.5708, (-1.0472, 0.5236)
 CLIMB_S = 2.0
 """It goes on climbing for this long after the last step."""
@@ -47,8 +51,6 @@ STEPS, RAILS = 4, 2
 FURNITURE = WALLS + 5 * TABLES + BLOCKS + THINGS
 BOXES = FURNITURE + STEPS + RAILS
 STEPS_CLEAR_M = 0.9
-AWAY = -9.0
-"""Height of a box that this room doesn't have."""
 MAP = 9
 
 
@@ -85,6 +87,16 @@ class Roam:
         self._usual = (usual / r.limits).clamp(max=1.0)
         r.bumps = torch.cat([r.boxes[:FURNITURE], r.boxes[-RAILS:]])
         self.num_envs, self.num_actions = num_envs, 4
+        self.observed = Observed(
+            Row(self.row().times(FRAMES)),
+            self.row()
+            + Row(
+                ("speed", 3, signs(r.device, 1, -1, 1)),
+                ("left", 1, same),
+                ("around", 3 * MAP * MAP, picture(MAP)),
+            ),
+            signs(r.device, 1, -1, -1, 1),
+        )
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * PILOT_HZ)
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long, device=r.device)
@@ -306,6 +318,18 @@ class Roam:
         near = torch.where((depth >= NEAR_M) & (depth <= FAR_M), 1 - noisy / FAR_M, 0.0)
         self._near = torch.where(fresh[:, None], near, self._near)
 
+    def row(self) -> Row:
+        """What the pilot gets of a moment: a picture, up, turning, the last wish, with the head's,
+        and the head's angles."""
+        device = self.robots.device
+        return Row(
+            ("picture", WIDTH * HEIGHT, picture(WIDTH)),
+            ("up", 3, signs(device, 1, -1, 1)),
+            ("turning", 1, signs(device, -1)),
+            ("wish", 4, signs(device, 1, -1, -1, 1)),
+            ("head", 2, signs(device, -1, 1)),
+        )
+
     def _row(self) -> torch.Tensor:
         """What the pilot gets. `walker.rs` in robots-gym builds the same row."""
         r = self.robots
@@ -496,28 +520,3 @@ def _distance(
     off = _turned(off, -yaw[:, None].expand(-1, points.shape[1], -1))
     gap = (off.abs() - half[:, None, :, :2]).clamp(0).norm(dim=-1)
     return torch.where(at[:, None, :, 2] < 0, torch.inf, gap)
-
-
-def mirrored(
-    env: Roam, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """Everything again as seen in a mirror."""
-    signs = torch.tensor([1.0, -1, 1, -1, 1, -1, -1, 1, -1, 1], device=env.device)
-
-    def row(values: torch.Tensor) -> torch.Tensor:
-        picture, rest = values.split([WIDTH * HEIGHT, REST], -1)
-        picture = picture.unflatten(-1, (HEIGHT, WIDTH)).flip(-1).flatten(-2)
-        return torch.cat([picture, rest * signs], -1)
-
-    if obs is not None:
-        policy, critic = obs["policy"], obs["critic"]
-        frames = row(policy.reshape(len(policy), FRAMES, ROW)).flatten(1)
-        seen, speed, left, around = critic.split([ROW, 3, 1, 3 * MAP * MAP], 1)
-        speed = speed * torch.tensor([1.0, -1, 1], device=env.device)
-        around = around.unflatten(1, (3, MAP, MAP)).flip(-1).flatten(1)
-        both = {"policy": frames, "critic": torch.cat([row(seen), speed, left, around], 1)}
-        obs = TensorDict.cat([obs, TensorDict(both, obs.batch_size).to(obs.device)], 0)
-    if actions is not None:
-        turn = torch.tensor([1.0, -1, -1, 1], device=env.device)
-        actions = torch.cat([actions, actions * turn], 0)
-    return obs, actions

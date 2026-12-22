@@ -16,9 +16,11 @@ import numpy as np
 import torch
 
 from training.gpu import physics
+from training.gpu.batch import Batch, ahead_left_up
+from training.gpu.contract import HUMANOID
 from training.gpu.spread import Spread, apply
 
-DECISION_HZ = 25
+DECISION_HZ = int(HUMANOID["rate_hz"])
 PHYSICS_HZ = 250
 SUBSTEPS = PHYSICS_HZ // DECISION_HZ
 
@@ -73,11 +75,6 @@ def rotation(quat: torch.Tensor) -> torch.Tensor:
         2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
     ]  # fmt: skip
     return torch.stack(rows, -1).reshape(*quat.shape[:-1], 3, 3)
-
-
-def ahead_left_up(v: torch.Tensor) -> torch.Tensor:
-    """From the model's x right, y ahead, z up."""
-    return torch.stack([v[..., 1], -v[..., 0], v[..., 2]], -1)
 
 
 class Network(torch.nn.Module):
@@ -191,7 +188,7 @@ def mirrored_joints(
     return other, signs.astype(np.float32)
 
 
-class Robots:
+class Robots(Batch):
     """`robot` is what `robots_gym.SimConfig.practice()` returns."""
 
     def __init__(
@@ -336,47 +333,12 @@ class Robots:
     def box_half(self) -> torch.Tensor:
         return self.physics.own("geom_size")[:, self.boxes]
 
-    def step(self) -> None:
-        """One decision: the drives go for `target`, after each robot's own delay."""
-        if self.spread:
-            self.physics.delay.random_(0, self.spread.delay_steps + 1)
-        self.physics.step()
-
-    def place(
-        self, mask: torch.Tensor, qpos: torch.Tensor, qvel: torch.Tensor, target: torch.Tensor
-    ) -> None:
-        """Starts the robots in `mask` again in another state."""
-        mask = mask[:, None]
-        self.qpos.copy_(torch.where(mask, qpos, self.qpos))
-        self.qvel.copy_(torch.where(mask, qvel, self.qvel))
-        self.target.copy_(torch.where(mask, target, self.target))
-        head = torch.where(mask, qpos[:, self.head_q], self.head_target)
-        self.head_target.copy_(head)
-        self.physics.restart(mask[:, 0])
-
-    def forward(self) -> None:
-        """Brings everything that follows from the state up to date."""
-        self.physics.forward()
-
-    @property
-    def angles(self) -> torch.Tensor:
-        return self.qpos[:, self._q]
-
-    @property
-    def speeds(self) -> torch.Tensor:
-        return self.qvel[:, self._v]
+    def _placed(self, mask: torch.Tensor, qpos: torch.Tensor) -> None:
+        self.head_target.copy_(torch.where(mask, qpos[:, self.head_q], self.head_target))
 
     @property
     def up(self) -> torch.Tensor:
         return ahead_left_up(rotation(self.qpos[:, 3:7])[:, 2])
-
-    @property
-    def gyro(self) -> torch.Tensor:
-        return ahead_left_up(self.qvel[:, 3:6])
-
-    @property
-    def torques(self) -> torch.Tensor:
-        return self.physics.state("actuator_force")[:, : len(self.joints)]
 
     @property
     def camera(self) -> tuple[torch.Tensor, torch.Tensor]:

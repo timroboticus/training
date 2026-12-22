@@ -14,14 +14,17 @@ from pathlib import Path
 import torch
 from rsl_rl.modules import EmpiricalNormalization
 
-from training.gpu.robots import Network, camera_rays
-from training.gpu.stairs import MOST, Stairs, mirrored_senses
+from training.gpu.contract import HUMANOID
+from training.gpu.layout import Row, picture, signs
+from training.gpu.robots import DECISION_HZ, Network, camera_rays
+from training.gpu.stairs import MOST, Stairs, walk
 from training.gpu.train import make_env, save_network
 
-WIDTH, HEIGHT, FOV_DEG = 32, 18, (87.0, 58.0)
+(WIDTH, HEIGHT), FOV_DEG = HUMANOID["depth_px"], (87.0, 58.0)
 NEAR_M, FAR_M = 0.3, 3.0
-FRAMES = 5
-PICTURES, AGO = 4, 12
+FRAMES = HUMANOID["frames"]
+PICTURES = HUMANOID["stairs_pictures"]
+AGO = round(HUMANOID["stairs_ago_s"] * DECISION_HZ)
 """It remembers what is at its feet by now, where it can't see: steps between its pictures."""
 ROW = WIDTH * HEIGHT + 2
 """A picture, and how the head was turned then."""
@@ -57,7 +60,7 @@ class Senses:
     def _row(self) -> torch.Tensor:
         row = self.env.seen.clone()
         joints = self.env.num_actions
-        row[:, 9 + joints : 9 + 2 * joints] *= 0.05
+        row[:, 9 + joints : 9 + 2 * joints] *= HUMANOID["speed_scale"]
         return row
 
     def picture(self) -> torch.Tensor:
@@ -85,12 +88,11 @@ class Senses:
         return torch.cat([self.frames.flatten(1), *seen], 1)
 
     def mirrored(self, seen: torch.Tensor) -> torch.Tensor:
-        frames, rows = seen.split([seen.shape[1] - PICTURES * ROW, PICTURES * ROW], 1)
-        frames = mirrored_senses(self.env, frames.unflatten(1, (FRAMES, -1))).flatten(1)
-        pictures, head = rows.unflatten(1, (PICTURES, ROW)).split([WIDTH * HEIGHT, 2], -1)
-        pictures = pictures.unflatten(-1, (HEIGHT, WIDTH)).flip(-1).flatten(-2)
-        head = head * torch.tensor([-1.0, 1], device=seen.device)
-        return torch.cat([frames, torch.cat([pictures, head], -1).flatten(1)], 1)
+        r = self.env.robots
+        taken = Row(
+            ("picture", WIDTH * HEIGHT, picture(WIDTH)), ("head", 2, signs(r.device, -1, 1))
+        )
+        return Row(walk(r).times(FRAMES), taken.times(PICTURES, "pictures")).mirrored(seen)
 
 
 def main() -> None:

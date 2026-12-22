@@ -9,6 +9,7 @@ import torch
 PLACES = ("open", "wall", "corner", "gap", "table", "steps")
 BOXES = 5
 AWAY = -9.0
+"""Height of a box that this room doesn't have."""
 SIDE_M, HEAD_M, FEET_M = 0.3, 0.5, 0.6
 
 

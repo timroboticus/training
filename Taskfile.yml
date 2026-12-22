@@ -1,6 +1,6 @@
 version: "3"
 
-# `go-task humanoid:train CPU=70 GPU=80` uses that much of the computer, in percent. $ROBOTS_CPU and $ROBOTS_GPU
+# `go-task gpu:train CPU=70 GPU=80` uses that much of the computer, in percent. $ROBOTS_CPU and $ROBOTS_GPU
 # do the same for everything, and win.
 env:
   ROBOTS_CPU: '{{.CPU | default (env "ROBOTS_CPU")}}'
@@ -59,42 +59,25 @@ tasks:
     cmds:
       - "{{.RUN}} generations {{.CLI_ARGS}}"
 
-  humanoid:robot:
+  robots:
     internal: true
     cmds:
       - mkdir -p runs
-      - "{{.WARP}} python -m robots_gym.practice runs/robot.json"
-      - "{{.WARP}} python -m robots_gym.practice runs/robot-hands.json --hands"
+      - for:
+          - runs/robot.json
+          - runs/robot-hands.json --hands
+          - runs/arm.json --robot so101
+          - runs/duck.json --robot open-duck-mini
+        cmd: "{{.WARP}} python -m robots_gym.practice {{.ITEM}}"
 
-  humanoid:train:
-    desc: "Practise on an NVIDIA card (pass -- configs/humanoid-roam.toml --name x [--resume MODEL.pt]); HANDS=1 with grippers and knee pads"
-    deps: ["humanoid:robot"]
+  gpu:train:
+    desc: "Practise on an NVIDIA card (pass -- configs/humanoid-roam.toml --name x [--resume MODEL.pt]): ROBOT=humanoid (HANDS=1 with grippers and knee pads), arm or duck"
+    deps: [robots]
+    vars:
+      ROBOT: '{{.ROBOT | default "humanoid"}}'
+      FILE: '{{if eq .ROBOT "humanoid"}}robot{{if .HANDS}}-hands{{end}}{{else}}{{.ROBOT}}{{end}}'
     cmds:
-      - "{{.WARP}} python -m training.gpu.train --robot runs/robot{{if .HANDS}}-hands{{end}}.json {{.CLI_ARGS}}"
-
-  arm:robot:
-    internal: true
-    cmds:
-      - mkdir -p runs
-      - "{{.WARP}} python -m robots_gym.practice runs/arm.json --robot so101"
-
-  arm:train:
-    desc: "Practise picking with an arm on an NVIDIA card (pass -- configs/arm-pick.toml --name x [--resume MODEL.pt])"
-    deps: ["arm:robot"]
-    cmds:
-      - "{{.WARP}} python -m training.gpu.train --robot runs/arm.json {{.CLI_ARGS}}"
-
-  duck:robot:
-    internal: true
-    cmds:
-      - mkdir -p runs
-      - "{{.WARP}} python -m robots_gym.practice runs/duck.json --robot open-duck-mini"
-
-  duck:train:
-    desc: "Practise walking with the Open Duck Mini on an NVIDIA card (pass -- configs/duck-walk.toml --name x [--resume MODEL.pt])"
-    deps: ["duck:robot"]
-    cmds:
-      - "{{.WARP}} python -m training.gpu.train --robot runs/duck.json {{.CLI_ARGS}}"
+      - "{{.WARP}} python -m training.gpu.train --robot runs/{{.FILE}}.json {{.CLI_ARGS}}"
 
   duck:eval:
     desc: "How well the Open Duck Mini follows wishes in the simulator (pass -- [--robot ROBOT.ron] [--each 50])"
@@ -103,37 +86,37 @@ tasks:
 
   arm:scripted:
     desc: "Let the scripted rule pick up blocks in plain MuJoCo, on the processor (pass -- [--tries 20])"
-    deps: ["arm:robot"]
+    deps: [robots]
     cmds:
       - "{{.WARP}} python -m training.gpu.scripted runs/arm.json {{.CLI_ARGS}}"
 
   preflight:
     desc: "Check that every reward term and success test of a practice can fire (pass -- configs/x.toml [--robot ROBOT.json])"
-    deps: ["humanoid:robot", "arm:robot", "duck:robot"]
+    deps: [robots]
     cmds:
       - "{{.WARP}} python -m training.gpu.preflight {{.CLI_ARGS}}"
 
   reward:audit:
     desc: "How big each reward term is and how often it fires, with random and scripted actions (pass -- configs/x.toml [--robot ROBOT.json] [--steps 200])"
-    deps: ["humanoid:robot", "arm:robot", "duck:robot"]
+    deps: [robots]
     cmds:
       - "{{.WARP}} python -m training.gpu.preflight --audit {{.CLI_ARGS}}"
 
   humanoid:search:
     desc: "Search for movements that get it up (pass -- configs/humanoid-getup.toml OUT.json)"
-    deps: ["humanoid:robot"]
+    deps: [robots]
     cmds:
       - "{{.WARP}} python -m training.gpu.search --robot runs/robot.json {{.CLI_ARGS}}"
 
   humanoid:imitate:
     desc: "Copy those movements (pass -- configs/humanoid-getup.toml --model MODEL.pt OUT.pt)"
-    deps: ["humanoid:robot"]
+    deps: [robots]
     cmds:
       - "{{.WARP}} python -m training.gpu.imitate --robot runs/robot.json {{.CLI_ARGS}}"
 
   humanoid:copy-stairs:
     desc: "Copy the stairs teacher (pass -- configs/humanoid-stairs.toml --teacher runs/x/policy.bin --name y)"
-    deps: ["humanoid:robot"]
+    deps: [robots]
     cmds:
       - "{{.WARP}} python -m training.gpu.copy_stairs --robot runs/robot.json {{.CLI_ARGS}}"
 

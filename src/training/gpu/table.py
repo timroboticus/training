@@ -15,18 +15,17 @@ from tensordict import TensorDict
 
 from training.gpu import checks as check
 from training.gpu import preflight
+from training.gpu.contract import HUMANOID
 from training.gpu.curriculum import Pace
 from training.gpu.legs import ARM_RAD_S, FRAMES, Legs
 from training.gpu.robots import DECISION_HZ, Network, rotation
 from training.gpu.stairs import MOST, WALK_RAD
 
-WALK = (1.0, 0.5, 1.5)
+WALK = tuple(HUMANOID["legs_full"][i] for i in (0, 2, 1))
 """What an action of 1 asks of the walk: ahead (m/s), to the left (m/s), turning left (rad/s)."""
 ARM_REACH_RAD = 1.5
 """The arms' actions count from where walking holds them, this far for 1, within their ends."""
-PAD = (0.0875, 0.07)
-FACE_M = 0.011
-SQUEEZE_M = 0.003
+SQUEEZE_M = HUMANOID["squeeze_m"]
 JAW_RAD_S = 6.0
 TOP_M = (0.45, 0.85)
 TABLE_HALF_M = ((0.2, 0.6), (0.2, 0.4))
@@ -36,19 +35,28 @@ IN_M = (0.05, 0.25)
 """From the table's near edge to the block's middle."""
 
 
-def width_m(angle: torch.Tensor) -> torch.Tensor:
-    """Between the pads, as `Gripper::width_m` in robots-gym."""
-    return PAD[0] * torch.sin(angle) + PAD[1] * torch.cos(angle) + FACE_M
+def grippers(hands: list[dict[str, Any]], device: Any) -> torch.Tensor:
+    """For each hand, its `width` in its roles: `pad_m` (along and across) and `face_m`."""
+    return torch.tensor([[*h["pad_m"], h["face_m"]] for h in hands], device=device)
 
 
-def jaw_angle(share: torch.Tensor, low: torch.Tensor, high: torch.Tensor) -> torch.Tensor:
+def width_m(gripper: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+    """Between the pads, as the `width` of a hand's roles has it."""
+    along, across, face = gripper.unbind(-1)
+    return along * torch.sin(angle) + across * torch.cos(angle) + face
+
+
+def jaw_angle(
+    gripper: torch.Tensor, share: torch.Tensor, low: torch.Tensor, high: torch.Tensor
+) -> torch.Tensor:
     """The jaw's angle for a gripper's action as `walker.rs` turns it: 0 presses shut, 1 is open."""
-    widest, narrowest = width_m(high - 0.03), width_m(low) - SQUEEZE_M
+    widest = width_m(gripper, high - 0.03)
+    narrowest = width_m(gripper, low) - SQUEEZE_M
     wanted = narrowest + share * (widest - narrowest)
     lo, hi = low - 0.5 + 0 * share, high + 0 * share
     for _ in range(20):
         middle = (lo + hi) / 2
-        below = width_m(middle) < wanted
+        below = width_m(gripper, middle) < wanted
         lo, hi = torch.where(below, middle, lo), torch.where(below, hi, middle)
     return (lo + hi) / 2
 
@@ -94,6 +102,7 @@ class TablePick(Legs):
         jaws = r.host.jnt_range[[r.host.joint(h["joint"]).id for h in r.roles.hands]]
         self._jaw_low, self._jaw_high = torch.tensor(jaws.T, device=device, dtype=torch.float32)
         self._pads = check.pads(r)
+        self._grippers = grippers(r.roles.hands, device)
         self.num_actions = 3 + len(self._arm) + 2
         # Random steps near a table knock it over; random arms only miss.
         self.noise_shares = (0.3, 0.3, 0.3) + (1.0,) * (self.num_actions - 3)
@@ -217,10 +226,7 @@ class TablePick(Legs):
         def grip() -> torch.Tensor:
             """A cube as wide as the first hand's jaws are apart, and a little more, between its
             pads, as `width_m` has the gripper."""
-            hand = r.roles.hands[0]
-            angle = r.qpos[:, r.hand_q[0]]
-            pad, face = hand["pad_m"], hand["face_m"]
-            width = pad[0] * torch.sin(angle) + pad[1] * torch.cos(angle) + face
+            width = width_m(self._grippers[0], r.qpos[:, r.hand_q[0]])
             half = (width / 2 + 0.002)[:, None, None].expand(-1, 1, 3)
             r.shape_things(preflight.everyone(self), half)
             r.qpos[:, q : q + 3] = r.geom_pos[:, self._pads[0]].mean(1)
@@ -318,7 +324,7 @@ class TablePick(Legs):
         most = ARM_RAD_S / DECISION_HZ
         self._arm_at = self._arm_at + (goal - self._arm_at).clamp(-most, most)
         r.target[:, self._arm] = self._arm_at
-        jaws = jaw_angle((a[:, 13:15] + 1) / 2, self._jaw_low, self._jaw_high)
+        jaws = jaw_angle(self._grippers, (a[:, 13:15] + 1) / 2, self._jaw_low, self._jaw_high)
         most = JAW_RAD_S / DECISION_HZ
         self._jaw_at = self._jaw_at + (jaws - self._jaw_at).clamp(-most, most)
         r.hand_target.copy_(self._jaw_at)
