@@ -1,10 +1,12 @@
 FROM mcr.microsoft.com/devcontainers/base:ubuntu26.04
 
+# libgl1 and libglib2.0 are for OpenCV, which YOLO's export in `room:setup` loads.
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get install -y --no-install-recommends \
         pkg-config clang mold \
         libwayland-dev libxkbcommon-dev libx11-dev \
         libvulkan1 mesa-vulkan-drivers vulkan-tools \
+        libgl1 libglib2.0-0t64 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b /usr/local/bin v3.55.0 \
