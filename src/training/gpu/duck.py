@@ -3,6 +3,7 @@ a simulator (ADR 0036) with servos like those of the simulated real one. Runs on
 too, for tests."""
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,7 +12,9 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
-from training.gpu import physics
+from training.gpu import physics, preflight
+from training.gpu.checks import Checks, fallen, weights
+from training.gpu.curriculum import Level, Pace
 from training.gpu.robots import (
     PHYSICS_HZ,
     ahead_left_up,
@@ -35,7 +38,6 @@ PRESSED_N = 1.47
 """Closes the switch under a foot."""
 LIFT_M = 0.03
 """How high a foot swings in the middle of its step."""
-FALLEN_UP = 0.5
 
 
 @dataclass(frozen=True)
@@ -244,6 +246,16 @@ class Ducks:
 class Duck:
     """An environment for rsl-rl: wishes that change all the time, shoves, and different floors."""
 
+    CHECKS = Checks(fallen_up=0.5, fallen_share=0.6)
+    REWARD = {
+        "alive": 1.0, "speed": 1.0, "turning": 1.0, "rhythm": 1.5, "lifts": 2.0, "flat": -1.0,
+        "slides": -1.0, "upright": -5.0, "low": -20.0, "wobble": -0.05, "bounces": -1.0,
+        "sideways": -0.5, "still": -1.0, "jerk": -0.02, "smooth": -0.01, "effort": -0.1,
+        "limits": -2.0, "itself": -0.5, "narrow": -10.0,
+    }  # fmt: skip
+    PACE = Pace(start=(0.0, 0.2), up=0.1, down=0.05, resumed=(0.3, 0.8))
+    """Faster wishes and harder shoves as it follows them well."""
+
     def __init__(
         self,
         robot: dict[str, Any],
@@ -252,8 +264,13 @@ class Duck:
         spread: bool = True,
         seed: int = 0,
         device: str | None = None,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
+        curriculum: dict[str, Any] | None = None,
     ) -> None:
         torch.manual_seed(seed)
+        self.checks = self.CHECKS.changed(checks)
+        self.weights = weights(self.REWARD, reward)
         self.robots = r = Ducks(robot, num_envs, Spread() if spread else None, device=device)
         self.num_envs, self.num_actions = num_envs, r.legs
         self.device, self.cfg = r.device, {}
@@ -271,7 +288,7 @@ class Duck:
         self._wish, self._going, self._phase = per_env(3), per_env(3), per_env()
         self._moves = torch.zeros(num_envs, dtype=torch.bool, device=r.device)
         self._old_imu, self._feet_were, self._off = per_env(6), per_env(2, 2), per_env()
-        self.level = torch.rand(num_envs, device=r.device) * 0.2
+        self.level = Level(num_envs, r.device, self.PACE.changed(curriculum))
         names = [j["name"] for j in robot["joints"][: r.legs]]
         # What doesn't bend a leg ahead and back moves it to a side.
         bends = {b for leg in robot["roles"]["legs"] for b in leg["bends"] or []}
@@ -281,9 +298,6 @@ class Duck:
         r.forward()
         self._feet_were.copy_(r.feet()[0][..., :2])
         self._frames = self._row()[:, None].repeat(1, FRAMES, 1)
-
-    def resumed(self) -> None:
-        self.level = 0.3 + 0.5 * torch.rand_like(self.level)
 
     def _restart(self, mask: torch.Tensor) -> None:
         r, n = self.robots, self.num_envs
@@ -316,7 +330,7 @@ class Duck:
             keep = torch.where(chosen[:, None], torch.tensor(which, device=device), keep)
         # Ahead is asked for most.
         u[:, 0] = torch.where(u[:, 0] < -0.4, (u[:, 0] + 0.4) / 0.6, (u[:, 0] + 0.4) / 1.4)
-        share = 0.6 + 0.4 * self.level
+        share = 0.6 + 0.4 * self.level.values
         return u * keep * self._fastest * share[:, None]
 
     def _row(self) -> torch.Tensor:
@@ -391,18 +405,16 @@ class Duck:
         # It sways as it steps, so what counts is its speed over about one round of the rhythm.
         self._going += (self._speed() - self._going) * min(1, 2.5 / DECISION_HZ)
 
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        fallen = broken | (r.up[:, 2] < FALLEN_UP) | (r.qpos[:, 2] < 0.6 * r.stand_m)
-        rewards, off, log = self._judge(whole, fallen)
+        fell = fallen(r, self.checks, stand_m=r.stand_m)
+        rewards, off, log = self._judge(whole, fell)
         self._before, self._last = self._last, whole.clone()
         self._off += off / self.max_episode_length
 
         late = self.episode_length_buf >= self.max_episode_length
-        done = fallen | late
-        good = late & ~fallen & (self._off < 0.35)
-        self.level = (self.level + 0.1 * good - 0.05 * (done & ~good)).clamp(0, 1)
-        log["/falls per minute"] = fallen.float().mean() * 60 * DECISION_HZ
-        log["/level"] = self.level.mean()
+        done = fell | late
+        self.level.update(done, late & self.success())
+        log["/falls per minute"] = fell.float().mean() * 60 * DECISION_HZ
+        log |= self.level.log()
         fast = self._wish[:, 0] > 0.6 * self._fastest[0]
         if fast.any():
             log["/share of a fast wish"] = (self._going[fast, 0] / self._wish[fast, 0]).mean()
@@ -411,7 +423,7 @@ class Duck:
         self._restart(done)
         if self.noise:
             shoved = torch.rand(self.num_envs, 1, device=r.device) < 0.2 / DECISION_HZ
-            push = (0.1 + 0.3 * self.level[:, None]) * torch.randn_like(r.qvel[:, :2])
+            push = (0.1 + 0.3 * self.level.values[:, None]) * torch.randn_like(r.qvel[:, :2])
             r.qvel[:, :2] += shoved * push
         change = torch.rand(self.num_envs, 1, device=r.device) < 0.25 / DECISION_HZ
         self._wish = torch.where(change, self._wishes(), self._wish)
@@ -421,10 +433,80 @@ class Duck:
         frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
         self._frames = torch.where(done[:, None, None], row[:, None], frames)
         log = {name: value.detach() for name, value in log.items()}
-        return self.get_observations(), rewards, done, {"time_outs": late & ~fallen, "log": log}
+        return self.get_observations(), rewards, done, {"time_outs": late & ~fell, "log": log}
+
+    def success(self) -> torch.Tensor:
+        """Standing, and near the wishes so far."""
+        r = self.robots
+        return ~fallen(r, self.checks, stand_m=r.stand_m) & (self._off < 0.35)
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r = self.robots
+
+        def stepping(swing: float) -> None:
+            self._wish[:] = self._fastest * torch.tensor([0.5, 0.0, 0.0], device=self.device)
+            self._moves.fill_(True)
+            self._swing = torch.full((self.num_envs,), swing, device=self.device)
+
+        def swinging() -> None:
+            stepping(1.0)
+            preflight.lift(r, LIFT_M)
+
+        def sliding() -> None:
+            self._feet_were = r.feet()[0][..., :2] + 0.05
+
+        def low() -> None:
+            preflight.lie(r)
+            r.qpos[:, 2] = 0.5 * r.stand_m
+            r.forward()
+
+        def bouncing() -> None:
+            r.qvel[:, 2] = 0.5
+
+        def bent() -> None:
+            self._moves.fill_(False)
+            preflight.at_limits(r, r.q, r.low)
+
+        def touching() -> torch.Tensor:
+            return r.touches_itself() >= 3
+
+        def held(test: Callable[[], torch.Tensor]) -> torch.Tensor:
+            """A pose that its actions can hold, so that the step doesn't undo it."""
+            reach = MOST * ACTION_RAD
+            low = torch.maximum(r.low, r.start - reach)
+            high = torch.minimum(r.high, r.start + reach)
+            preflight.posed(r, r.q, low, high, test)
+            return (r.qpos[:, r.q] - r.zero_off - r.start) / ACTION_RAD
+
+        def narrow() -> torch.Tensor:
+            place = self._places()
+            return (place[:, 0, 0] - place[:, 1, 0]).abs() < 0.1
+
+        return {
+            "alive": preflight.as_is,
+            "speed": preflight.as_is,
+            "turning": preflight.as_is,
+            "rhythm": lambda: stepping(0.0),
+            "lifts": swinging,
+            "flat": lambda: preflight.tilt(r),
+            "slides": sliding,
+            "upright": lambda: preflight.tilt(r),
+            "low": low,
+            "wobble": lambda: preflight.spin(r),
+            "bounces": bouncing,
+            "sideways": lambda: preflight.at_limits(r, r.q, r.low),
+            "still": bent,
+            "jerk": preflight.shaken(self),
+            "smooth": preflight.shaken(self),
+            "effort": preflight.shaken(self),
+            "limits": lambda: preflight.at_limits(r, r.q, r.low),
+            "itself": lambda: held(touching),
+            "narrow": lambda: preflight.posed(r, r.q, r.low, r.high, narrow),
+            preflight.SUCCESS: preflight.as_is,
+        }
 
     def _judge(
-        self, whole: torch.Tensor, fallen: torch.Tensor
+        self, whole: torch.Tensor, fell: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, dict]:
         r = self.robots
         # As shares of what it can at most.
@@ -445,31 +527,33 @@ class Duck:
         beyond = (r.low + 0.03 - r.angles).clamp(0) + (r.angles - r.high + 0.03).clamp(0)
         place = self._places()
         apart = (place[:, 0, 0] - place[:, 1, 0]).abs()
+        w = self.weights
         parts = {
-            "alive": torch.ones_like(walks),
-            "speed": 2.5 * torch.exp(-walks.square() / 0.05) - 0.5 * walks,
-            "turning": 1.5 * torch.exp(-spins.square() / 0.05) - 0.3 * spins,
-            "rhythm": 1.5 * (fits.mean(1) - 0.5) * moves,
-            "lifts": 2.0 * lifts.sum(1) * moves,
-            "flat": -1.0 * (1 - flat).sum(1),
-            "slides": -1.0 * slides,
-            "upright": -5.0 * (1 - r.up[:, 2]),
-            "low": -20.0 * (r.stand_m - 0.01 - r.qpos[:, 2]).clamp(min=0),
-            "wobble": -0.05 * r.gyro[:, :2].square().sum(1),
-            "bounces": -1.0 * r.qvel[:, 2].square(),
-            "sideways": -0.5 * angles[:, self._sideways].square().sum(1),
-            "still": -1.0 * (angles.square().sum(1) + 0.3 * (~down).sum(1)) * (1 - moves),
-            "jerk": -0.02 * (whole - self._last).square().sum(1),
-            "smooth": -0.01 * (whole - 2 * self._last + self._before).square().sum(1),
-            "effort": -0.1 * (r.torques / r.limits).square().sum(1),
-            "limits": -2.0 * beyond.sum(1),
-            "itself": -0.5 * r.touches_itself().clamp(max=4),
-            "narrow": -10.0 * (0.11 - apart).clamp(min=0),
+            "alive": w["alive"] * torch.ones_like(walks),
+            "speed": w["speed"] * (2.5 * torch.exp(-walks.square() / 0.05) - 0.5 * walks),
+            "turning": w["turning"] * (1.5 * torch.exp(-spins.square() / 0.05) - 0.3 * spins),
+            "rhythm": w["rhythm"] * (fits.mean(1) - 0.5) * moves,
+            "lifts": w["lifts"] * lifts.sum(1) * moves,
+            "flat": w["flat"] * (1 - flat).sum(1),
+            "slides": w["slides"] * slides,
+            "upright": w["upright"] * (1 - r.up[:, 2]),
+            "low": w["low"] * (r.stand_m - 0.01 - r.qpos[:, 2]).clamp(min=0),
+            "wobble": w["wobble"] * r.gyro[:, :2].square().sum(1),
+            "bounces": w["bounces"] * r.qvel[:, 2].square(),
+            "sideways": w["sideways"] * angles[:, self._sideways].square().sum(1),
+            "still": w["still"] * (angles.square().sum(1) + 0.3 * (~down).sum(1)) * (1 - moves),
+            "jerk": w["jerk"] * (whole - self._last).square().sum(1),
+            "smooth": w["smooth"] * (whole - 2 * self._last + self._before).square().sum(1),
+            "effort": w["effort"] * (r.torques / r.limits).square().sum(1),
+            "limits": w["limits"] * beyond.sum(1),
+            "itself": w["itself"] * r.touches_itself().clamp(max=4),
+            "narrow": w["narrow"] * (0.11 - apart).clamp(min=0),
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
-        reward = torch.where(fallen, -5.0, 0.05 * total).nan_to_num()
+        reward = torch.where(fell, -5.0, 0.05 * total).nan_to_num()
         return reward, (walks + 0.3 * spins).nan_to_num(), log
 
 

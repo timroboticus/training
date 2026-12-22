@@ -20,3 +20,30 @@ lam = 0.95
 entropy_coef = 0.005
 num_learning_epochs = 4
 num_mini_batches = 4
+
+# What each term of the reward weighs (ADR 0042).
+[reward]
+near = 1.0
+open = 0.3
+shut = 1.0
+facing = 0.3
+touch = 0.5
+grip = 2.0
+lift = 30.0
+held = 3.0
+pushed = -2.0
+bumps = -0.2
+change = -0.05
+beyond = -0.5
+
+# What counts as fallen, held and the like (ADR 0042).
+[checks]
+fallen_up = 0.5
+fallen_m = 0.33
+lifted_m = 0.05
+
+# How the level of each robot moves (ADR 0042).
+[curriculum]
+start = [0.0, 0.0]
+up = 0.05
+down = 0.02

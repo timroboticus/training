@@ -9,6 +9,8 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
+from training.gpu import preflight
+from training.gpu.checks import Checks, fallen, weights
 from training.gpu.robots import (
     DECISION_HZ,
     Network,
@@ -48,12 +50,14 @@ STEPS_CLEAR_M = 0.9
 AWAY = -9.0
 """Height of a box that this room doesn't have."""
 MAP = 9
-FALLEN_UP = 0.6
 
 
 class Roam:
     """An environment for rsl-rl. An action is a wish, from -1 to 1: ahead, turning right, and the
     head to the right and up."""
+
+    CHECKS = Checks(fallen_up=0.6)
+    REWARD = {"new floor": 1.0, "touching": -4.0, "steering": -0.3, "head": -0.05, "fallen": -40.0}
 
     def __init__(
         self,
@@ -66,8 +70,12 @@ class Roam:
         room_m: tuple[float, float] = (4.0, 7.0),
         spread: bool = True,
         seed: int = 0,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
     ) -> None:
         torch.manual_seed(seed)
+        self.checks = self.CHECKS.changed(checks)
+        self.weights = weights(self.REWARD, reward)
         strong = torque_limits_nm or {}
         body = body_joints(robot)
         limits = [strong.get(j["motor"], j["torque_limit_nm"]) for j in body]
@@ -404,31 +412,32 @@ class Roam:
             touching += (r.touches(boxes=True) > 0) / steps
         self.episode_length_buf += 1
 
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        fallen = broken | (r.up[:, 2] < FALLEN_UP)
+        fell = fallen(r, self.checks)
         under = self._under()
         new = (under & ~self._seen_floor).flatten(1).sum(1) * CELL_M**2
         high = self._ground(r.qpos[:, None, :2])[:, 0] > 0
         self._seen_floor |= under
         swath = 2 * BODY_M * AHEAD_MPS / PILOT_HZ
+        w = self.weights
         parts = {
             # A platform takes longer to get to.
-            "new floor": new / swath * (1 + 2 * high),
-            "touching": -4.0 * touching,
-            "steering": -0.3 * (wish - self._wish)[:, :2].square().sum(1),
-            "head": -0.05 * (wish - self._wish)[:, 2:].square().sum(1),
-            "fallen": -40.0 * fallen,
+            "new floor": w["new floor"] * (new / swath * (1 + 2 * high)),
+            "touching": w["touching"] * touching,
+            "steering": w["steering"] * (wish - self._wish)[:, :2].square().sum(1),
+            "head": w["head"] * (wish - self._wish)[:, 2:].square().sum(1),
+            "fallen": w["fallen"] * fell,
         }
         rewards = sum(parts.values())
         assert isinstance(rewards, torch.Tensor)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         log["/touching"] = touching.mean()
         self._been_high |= high
-        log["/falls per minute"] = fallen.float().mean() * 60 * PILOT_HZ
+        log["/falls per minute"] = fell.float().mean() * 60 * PILOT_HZ
         self._wish = wish.clone()
 
         late = self.episode_length_buf >= self.max_episode_length
-        done = fallen | late
+        done = fell | late
         if late.any():
             floor = self._seen_floor[late].flatten(1).sum(1) * CELL_M**2
             log["/floor m2 at the end"] = floor.float().mean()
@@ -446,8 +455,31 @@ class Roam:
             self.get_observations(),
             (0.1 * rewards).nan_to_num(),
             done,
-            {"time_outs": late & ~fallen, "log": log},
+            {"time_outs": late & ~fell, "log": log},
         )
+
+    def success(self) -> torch.Tensor:
+        """Standing, and has been over four square metres of floor."""
+        floor = self._seen_floor.flatten(1).sum(1) * CELL_M**2
+        return ~fallen(self.robots, self.checks) & (floor > 4.0)
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r = self.robots
+
+        def everywhere() -> None:
+            self._seen_floor.fill_(True)
+
+        def nowhere() -> None:
+            self._seen_floor.fill_(False)
+
+        return {
+            "new floor": nowhere,
+            "touching": lambda: preflight.boxed(r, r.feet[0]),
+            "steering": preflight.shaken(self),
+            "head": preflight.shaken(self),
+            "fallen": lambda: preflight.lie(r),
+            preflight.SUCCESS: everywhere,
+        }
 
 
 def _turned(v: torch.Tensor, yaw: torch.Tensor) -> torch.Tensor:

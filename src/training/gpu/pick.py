@@ -5,10 +5,12 @@ from typing import Any
 
 import numpy as np
 import torch
-from robots_gym import SO101, WorldConfig
+from robots_gym import SO101, PickRule, WorldConfig
 from tensordict import TensorDict
 
+from training.gpu import preflight
 from training.gpu.arm import DECISION_HZ, Arms, Spread, ours
+from training.gpu.checks import Checks, broken, gripped, lifted, placed, weights
 from training.gpu.scripted import ASIDE_RAD, pick
 
 STEP_RAD = (0.08, 0.08, 0.08, 0.08, 0.08, 0.15)
@@ -17,8 +19,6 @@ CAMERA_M = (0.0, 0.49, -0.542)
 """As in `so101.ron`, from the first joint."""
 LOOK_STEPS = DECISION_HZ // 5
 """Between two pictures."""
-NEAR_M = 0.03
-"""From the goal. The same as in robots-gym's `PickTask`."""
 SIDE_M = (0.03, 0.055)
 OPEN_RAD = 0.9
 PLACE_ERROR_M = 0.003
@@ -66,6 +66,15 @@ def box_of(half: torch.Tensor, turn: torch.Tensor) -> torch.Tensor:
 class Pick:
     """An environment for rsl-rl."""
 
+    CHECKS = Checks(placed_m=0.03, flat_m=0.005, calm_mps=0.02, lifted_m=0.0)
+    """`placed_m` from the goal is the same as in robots-gym's `PickTask`."""
+    REWARD = {
+        "near": 0.5, "down": 0.1, "held": 0.5, "lifted": 0.5, "carried": 2.0, "lowered": 1.0,
+        "there": 1.0, "open": 2.0, "leaves": 3.0, "placed": 4.0, "effort": -0.02, "torque": -0.02,
+    }  # fmt: skip
+    PREFLIGHT = {"scripted": 8}
+    """Fewer tries of the scripted rule, for the few robots of the preflight."""
+
     def __init__(
         self,
         robot: dict[str, Any],
@@ -77,8 +86,12 @@ class Pick:
         fails: float = 0.0,
         seed: int = 0,
         device: str | None = None,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
     ) -> None:
         torch.manual_seed(seed)
+        self.checks = self.CHECKS.changed(checks)
+        self.weights = weights(self.REWARD, reward)
         self.arms = a = Arms(robot, num_envs, Spread() if spread else None, device=device)
         self.num_envs, self.num_actions = num_envs, len(a.joints)
         self.device, self.cfg = a.device, {}
@@ -247,22 +260,87 @@ class Pick:
         a.forward()
         self.episode_length_buf += 1
         self._seen[:, 3] += 1 / DECISION_HZ
-        broken = ~(a.qpos.isfinite().all(1) & (a.qvel.abs().amax(1) < 200))
+        wrong = broken(a)
         dropped = a.block()[:, 1] < -0.02
-        rewards, log = self._judge(change, broken | dropped)
+        rewards, log = self._judge(change, wrong | dropped)
         self._last = self._scaled(a.target)
         late = self.episode_length_buf >= self.max_episode_length
-        done = broken | dropped | late
+        done = wrong | dropped | late
         for name, mine in (("", ~self._held_start), (" held block", self._held_start)):
             ended = done & mine
-            share = (ended & (self._still > 0.5)).sum() / ended.sum().clamp(min=1)
+            share = (ended & self.success()).sum() / ended.sum().clamp(min=1)
             log[f"/placed{name}"] = share
         self._restart(done)
         # What follows from the new states.
         a.forward()
         self._look(done | (self.episode_length_buf % LOOK_STEPS == 0))
-        extras = {"time_outs": late & ~(broken | dropped), "log": log}
+        extras = {"time_outs": late & ~(wrong | dropped), "log": log}
         return self.get_observations(), rewards, done, extras
+
+    def success(self) -> torch.Tensor:
+        """Has placed the block at the goal for half a second."""
+        return self._still > 0.5
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        a, every = self.arms, preflight.everyone(self)
+
+        def held() -> None:
+            """As the scripted rule held blocks."""
+            row = torch.arange(self.num_envs, device=self.device) % len(self._held[0])
+            qpos, qvel, target, half = (values[row] for values in self._held)
+            a.shape(every, half)
+            a.place(every, qpos, qvel, target)
+            a.forward()
+
+        def let_go() -> None:
+            """At the goal, lying, with the hand open."""
+            self._goal = a.block().clone()
+            a.qpos[:, a._q[-1]] = a.high[-1]
+            a.target[:, -1] = a.high[-1]
+            a.forward()
+
+        def placed() -> None:
+            let_go()
+            self._still.fill_(0.6)
+
+        return {
+            "near": preflight.as_is,
+            "down": held,
+            "held": held,
+            "lifted": held,
+            "carried": held,
+            "lowered": let_go,
+            "there": let_go,
+            "open": let_go,
+            "leaves": let_go,
+            "placed": let_go,
+            "effort": preflight.shaken(self),
+            "torque": preflight.as_is,
+            preflight.SUCCESS: placed,
+        }
+
+    def scripted(self) -> preflight.Probe:
+        """robots-gym's scripted rule, as `scripted.py` has it in plain MuJoCo, in our actions."""
+        config = WorldConfig(robot=SO101, thing="block").build()
+        rule = PickRule(config)
+        a = self.arms
+
+        def act() -> torch.Tensor:
+            angles = a.angles.cpu().numpy()
+            signals = {
+                "time_s": (self.episode_length_buf / DECISION_HZ).cpu().numpy()[:, None],
+                "joint_angles_rad": angles,
+                "hand_m": a.hand()[0].cpu().numpy(),
+                "goal_m": self._goal.cpu().numpy(),
+                "thing_seen_m": self._seen.cpu().numpy(),
+                "thing_seen_box": self._box.cpu().numpy(),
+            }
+            first = (self.episode_length_buf == 0).cpu().numpy()
+            wanted = [config.arm_angles(row) for row in rule(signals, first)]
+            target = torch.tensor(np.array(wanted), device=self.device, dtype=torch.float32)
+            return ((target - a.target) / self._most).clamp(-1, 1)
+
+        return act
 
     def _judge(self, change: torch.Tensor, failed: torch.Tensor) -> tuple[torch.Tensor, dict]:
         a = self.arms
@@ -270,36 +348,40 @@ class Pick:
         block, touched = a.block(), a.touches()
         half = a.half[:, 2]
         by_hand = touched[:, :2].any(1)
-        held = touched[:, :2].all(1)
+        held = gripped(touched[:, None, :2])
         away = (block - self._goal)[:, [0, 2]].norm(dim=1)
-        lies = (block[:, 1] - half).abs() < 0.005
-        there = away < NEAR_M
-        calm = a.block_speed()[:, :3].norm(dim=1) < 0.02
-        placed = there & lies & ~by_hand & calm
-        self._still = torch.where(placed, self._still + 1 / DECISION_HZ, 0.0)
-        lifted = ((block[:, 1] - half) / 0.05).clamp(0, 1) * held
+        lies = (block[:, 1] - half).abs() < self.checks.flat_m
+        there = away < self.checks.placed_m
+        speed = a.block_speed()[:, :3].norm(dim=1)
+        down = placed(away, block[:, 1] - half, by_hand, speed, self.checks)
+        self._still = torch.where(down, self._still + 1 / DECISION_HZ, 0.0)
+        up = lifted(block[:, 1] - half, held, self.checks)
+        lifting = ((block[:, 1] - half) / 0.05).clamp(0, 1) * up
         # At the goal it gets everything that holding is worth, so that letting go costs nothing.
         done = (there & lies).float()
         # Nor does lowering it there, which is the way to get there.
         over = there & held
         lowered = over * (1 - (block[:, 1] - half) / 0.1).clamp(0, 1)
-        carried = torch.maximum(torch.maximum(lifted, done), over.float())
+        carried = torch.maximum(torch.maximum(lifting, done), over.float())
         opened = ((a.angles[:, -1] - a.low[-1]) / OPEN_RAD).clamp(0, 1)
+        w = self.weights
         parts = {
-            "near": 0.5 * torch.maximum(1 - torch.tanh((block - hand).norm(dim=1) / 0.08), done),
-            "down": 0.1 * (-points[:, 1]).clamp(0, 1),
-            "held": 0.5 * torch.maximum(held.float(), done),
-            "lifted": 0.5 * carried,
-            "carried": 2.0 * carried * (1 - torch.tanh(away / 0.1)),
-            "lowered": 1.0 * torch.maximum(lowered, done),
-            "there": 1.0 * done,
+            "near": w["near"]
+            * torch.maximum(1 - torch.tanh((block - hand).norm(dim=1) / 0.08), done),
+            "down": w["down"] * (-points[:, 1]).clamp(0, 1),
+            "held": w["held"] * torch.maximum(held.float(), done),
+            "lifted": w["lifted"] * carried,
+            "carried": w["carried"] * carried * (1 - torch.tanh(away / 0.1)),
+            "lowered": w["lowered"] * torch.maximum(lowered, done),
+            "there": w["there"] * done,
             # By chance it would hardly ever open its hand far enough, or take it away.
-            "open": 2.0 * done * opened,
-            "leaves": 3.0 * done * opened * ((block - hand).norm(dim=1) / 0.1).clamp(0, 1),
-            "placed": 4.0 * placed,
-            "effort": -0.02 * change.square().sum(1),
-            "torque": -0.02 * (a.torques / a.limits).square().sum(1),
+            "open": w["open"] * done * opened,
+            "leaves": w["leaves"] * done * opened * ((block - hand).norm(dim=1) / 0.1).clamp(0, 1),
+            "placed": w["placed"] * down,
+            "effort": w["effort"] * change.square().sum(1),
+            "torque": w["torque"] * (a.torques / a.limits).square().sum(1),
         }
         total = torch.stack(list(parts.values())).sum(0)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         return torch.where(failed, -5.0, 0.1 * total).nan_to_num(), log

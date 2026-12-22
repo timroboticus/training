@@ -106,6 +106,18 @@ tasks:
     cmds:
       - "{{.WARP}} python -m training.gpu.scripted runs/arm.json {{.CLI_ARGS}}"
 
+  preflight:
+    desc: "Check that every reward term and success test of a practice can fire (pass -- configs/x.toml [--robot ROBOT.json])"
+    deps: ["humanoid:robot", "arm:robot", "duck:robot"]
+    cmds:
+      - "{{.WARP}} python -m training.gpu.preflight {{.CLI_ARGS}}"
+
+  reward:audit:
+    desc: "How big each reward term is and how often it fires, with random and scripted actions (pass -- configs/x.toml [--robot ROBOT.json] [--steps 200])"
+    deps: ["humanoid:robot", "arm:robot", "duck:robot"]
+    cmds:
+      - "{{.WARP}} python -m training.gpu.preflight --audit {{.CLI_ARGS}}"
+
   humanoid:search:
     desc: "Search for movements that get it up (pass -- configs/humanoid-getup.toml OUT.json)"
     deps: ["humanoid:robot"]

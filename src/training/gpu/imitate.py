@@ -87,7 +87,9 @@ def main() -> None:
     # And what it can already do, so that it doesn't forget.
     env._restart(torch.ones(env.num_envs, dtype=torch.bool, device=env.device))
     with torch.no_grad():
-        everything = torch.cat([env._starts.poses[env._starts.first[i] :][:512] for i in range(4)])
+        everything = torch.cat(
+            [env._starts.rows["qpos"][env._starts.first[i] :][:512] for i in range(4)]
+        )
         r = env.robots
         poses = everything[torch.arange(env.num_envs, device=env.device) % len(everything)]
         everyone = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)

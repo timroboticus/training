@@ -11,6 +11,9 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
+from training.gpu import preflight
+from training.gpu.checks import broken, weights
+from training.gpu.curriculum import Draws, StartBank
 from training.gpu.places import BOXES, PLACES, Things, around, drop, nothing
 from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints, cast, rotation
 
@@ -49,53 +52,18 @@ Group = tuple[str, torch.Tensor, torch.Tensor, Things | None]
 """A kind of start, its poses and speeds, and what is around the robot."""
 
 
-class Starts:
-    """Draws mostly from the groups that go well only sometimes, so that practice moves from
-    standing towards lying as the robot learns."""
+def starts(groups: list[Group], draws: Draws) -> StartBank:
+    """Practice moves from standing towards lying as the robot learns: the groups are in order, and
+    each place has its own. Crouches can be learned from the start."""
+    device = groups[0][1].device
 
-    def __init__(self, groups: list[Group]) -> None:
-        self.names = [g[0] for g in groups]
-        self.poses, self.speeds = (
-            torch.cat([g[1] for g in groups]),
-            torch.cat([g[2] for g in groups]),
-        )
-        device = self.poses.device
-        things = [g[3] or nothing(len(g[1]), device) for g in groups]
-        self.things = Things(
-            *(
-                torch.cat([getattr(t, name) for t in things])
-                for name in ("at", "quat", "half", "place")
-            )
-        )
-        self.sizes = torch.tensor([len(g[1]) for g in groups], device=device)
-        self.first = self.sizes.cumsum(0) - self.sizes
-        # Crouches can be learned from the start.
-        hopes = [0.5 if name == "crouch" else 0.0 for name in self.names]
-        self.success = torch.tensor(hopes, device=device)
+    def rows(group: Group) -> dict[str, torch.Tensor]:
+        _, qpos, qvel, things = group
+        things = things or nothing(len(qpos), device)
+        return {"qpos": qpos, "qvel": qvel, **vars(things)}
 
-    def draw(self, count: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, Things]:
-        odds = self.success * (1 - self.success) + 0.3 / len(self.names)
-        # The groups are in order, so the first that mostly fails is the next to learn.
-        odds[(self.success < 0.5).int().argmax()] += 0.5
-        for place in PLACES[1:]:
-            fails = [i for i, n in enumerate(self.names) if n == place and self.success[i] < 0.5]
-            if fails:
-                odds[fails[0]] += 0.4
-        group = torch.multinomial(odds, count, replacement=True)
-        within = torch.rand(count, device=group.device) * self.sizes[group]
-        pick = self.first[group] + within.long().clamp(max=self.sizes[group] - 1)
-        return group, self.poses[pick], self.speeds[pick], self.things[pick]
-
-    def learn(self, group: torch.Tensor, success: torch.Tensor) -> None:
-        ended = torch.bincount(group, minlength=len(self.names))
-        wins = torch.bincount(group, success, minlength=len(self.names))
-        # Forgets over about 200 episodes.
-        keep = 0.995**ended
-        self.success = keep * self.success + (1 - keep) * wins / ended.clamp(min=1)
-
-    def log(self) -> dict[str, torch.Tensor]:
-        kinds = {kind: [i for i, n in enumerate(self.names) if n == kind] for kind in KINDS}
-        return {f"/up from {kind}": self.success[i].mean() for kind, i in kinds.items() if i}
+    named = [(g[0], rows(g)) for g in groups]
+    return StartBank(named, draws, hopes={"crouch": 0.5}, families=PLACES[1:])
 
 
 def standing(robots: Robots) -> tuple[float, torch.Tensor]:
@@ -190,6 +158,15 @@ def balanced(robots: Robots, count: int = 2048) -> torch.Tensor:
 class GetUp:
     """An environment for rsl-rl."""
 
+    REWARD = {
+        "head": 0.3, "below": -2.0, "upright": 0.1, "under": 0.5, "hips": 1.5, "stance": 2.0,
+        "calm": 1.0, "jerk": -0.002, "torque": -0.02, "speed": -0.0005, "limits": -0.5,
+        "itself": -0.05, "hands": 0.0,
+    }  # fmt: skip
+    DRAWS = Draws()
+    PREFLIGHT = {"bank": 256}
+    """Fewer starts to begin from, for the few robots of the preflight."""
+
     def __init__(
         self,
         robot: dict[str, Any],
@@ -200,9 +177,15 @@ class GetUp:
         spread: bool = True,
         seed: int = 0,
         hand_price: float = 0.0,
+        bank: int = 8192,
+        reward: dict[str, float] | None = None,
+        curriculum: dict[str, Any] | None = None,
     ) -> None:
+        """`hand_price` is the reward's weight for "hands", as a price; `bank` how many falls it
+        begins from, and half as many between things."""
         torch.manual_seed(seed)
-        self.hand_price = hand_price
+        self.weights = weights(self.REWARD | {"hands": -hand_price}, reward)
+        self.bank = bank
         body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
         spread_by = Spread() if spread else None
@@ -238,15 +221,12 @@ class GetUp:
         back, belly, side = self._fall()
         tumble = self._tumble(crouches)
         places = [g for p in ("wall", "corner", "steps", "gap", "table") for g in self._fall_at(p)]
-        self._starts = Starts(
-            [*self._squats(crouches), *rise, belly, *roll, back, *tumble, side, *places]
+        self._starts = starts(
+            [*self._squats(crouches), *rise, belly, *roll, back, *tumble, side, *places],
+            self.DRAWS.changed(curriculum),
         )
         self._restart(torch.ones(num_envs, dtype=torch.bool, device=r.device))
         self._frames = self._row()[:, None].repeat(1, FRAMES, 1)
-
-    def resumed(self) -> None:
-        """A network that can do most of it already begins everywhere."""
-        self._starts.success.fill_(0.5)
 
     def _squats(self, crouches: torch.Tensor) -> list[Group]:
         ordered = crouches[crouches[:, 2].argsort(descending=True)]
@@ -256,7 +236,7 @@ class GetUp:
         """Robots that were dropped and lie still."""
         r = self.robots
         poses, kinds = [], []
-        for _ in range(max(1, math.ceil(8192 / r.count))):
+        for _ in range(max(1, math.ceil(self.bank / r.count))):
             n = r.count
             qpos = torch.zeros_like(r.qpos)
             qpos[:, 2] = 0.6
@@ -287,7 +267,7 @@ class GetUp:
         stand[r._q], stand[r.head_q] = r.start, r.head_start
         stand[r.hand_q] = r.hand_shut
         poses, things = [], []
-        for _ in range(max(1, math.ceil(4096 / r.count))):
+        for _ in range(max(1, math.ceil(self.bank / 2 / r.count))):
             near, toss = around(place, r.count, r.device)
             r.furnish(everyone, near.at, near.quat, near.half)
             qpos = drop(toss, stand, r._q, r.low, r.high)
@@ -352,9 +332,12 @@ class GetUp:
                 groups.append(("tumble", r.qpos[fine].clone(), r.qvel[fine].clone(), None))
         return groups
 
-    def _restart(self, mask: torch.Tensor) -> None:
+    def _restart(self, mask: torch.Tensor, only: str | None = None) -> None:
+        """`only` names the group to start from, if not any."""
         r, n = self.robots, self.num_envs
-        group, qpos, qvel, things = self._starts.draw(n)
+        group, rows = self._starts.draw(n, only)
+        qpos, qvel = rows["qpos"], rows["qvel"]
+        things = Things(rows["at"], rows["quat"], rows["half"], rows["place"])
         self.things.put(mask, things)
         r.furnish(mask, things.at, things.quat, things.half)
         own = torch.tensor(WAY_OF, device=r.device)[things.place]
@@ -399,13 +382,13 @@ class GetUp:
         r.target.copy_((r.start + ACTION_RAD * actions).clamp(self._low, self._high))
         r.step()
         self.episode_length_buf += 1
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        rewards, log = self._judge(actions, broken)
+        wrong = broken(r)
+        rewards, log = self._judge(actions, wrong)
         self._last = actions.clone()
         late = self.episode_length_buf >= self.max_episode_length
-        done = broken | late
-        self._starts.learn(self._group[late], (self._still[late] > 1.0).float())
-        log |= self._starts.log()
+        done = wrong | late
+        self._starts.learn(self._group[late], self.success()[late].float())
+        log |= self._starts.log("/up from ")
         self._restart(done)
         if self.noise:
             # A shove now and then.
@@ -415,10 +398,42 @@ class GetUp:
         row = self._row()
         frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
         self._frames = torch.where(done[:, None, None], row[:, None], frames)
-        extras = {"time_outs": late & ~broken, "log": log}
+        extras = {"time_outs": late & ~wrong, "log": log}
         return self.get_observations(), rewards, done, extras
 
-    def _judge(self, actions: torch.Tensor, broken: torch.Tensor) -> tuple[torch.Tensor, dict]:
+    def success(self) -> torch.Tensor:
+        """Has stood still for a second."""
+        return self._still > 1.0
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r, every = self.robots, preflight.everyone(self)
+
+        def crouching() -> None:
+            self._restart(every, only="crouch")
+            r.forward()
+
+        def under_a_table() -> None:
+            self._restart(every, only="table")
+            r.forward()
+
+        def stood() -> None:
+            crouching()
+            self._still.fill_(1.5)
+
+        return preflight.walking(self) | {
+            "head": crouching,
+            "below": under_a_table,
+            "upright": crouching,
+            "under": crouching,
+            "hips": crouching,
+            "stance": crouching,
+            "calm": crouching,
+            # A robot without grippers can't pay for them, and the preflight says so.
+            "hands": lambda: preflight.boxed(r, r.hand_geoms[0]) if len(r.hand_geoms) else None,
+            preflight.SUCCESS: stood,
+        }
+
+    def _judge(self, actions: torch.Tensor, wrong: torch.Tensor) -> tuple[torch.Tensor, dict]:
         r = self.robots
         up = r.up[:, 2]
         feet = r.geom_pos[:, r.feet]
@@ -434,28 +449,30 @@ class GetUp:
         calm = torch.exp(-(r.qvel[:, :6].square().sum(1) + 0.05 * r.speeds.square().sum(1)))
 
         beyond = (r.low + 0.02 - r.angles).clamp(0) + (r.angles - r.high + 0.02).clamp(0)
+        w = self.weights
         parts = {
-            "head": 0.3 * head,
-            "below": -2.0 * self.things.below_table(r.qpos[:, None, :2])[:, 0],
-            "upright": 0.1 * up,
-            "under": 0.5 * under,
-            "hips": 1.5 * hips * (0.2 + 0.8 * under),
-            "stance": 2.0 * stance,
-            "calm": 1.0 * stance * calm,
-            "jerk": -0.002 * (actions - self._last).square().sum(1),
-            "torque": -0.02 * (r.torques / r.limits).square().sum(1),
-            "speed": -0.0005 * r.speeds.square().sum(1),
-            "limits": -0.5 * beyond.sum(1),
-            "itself": -0.05 * r.touches(boxes=False).clamp(max=5),
+            "head": w["head"] * head,
+            "below": w["below"] * self.things.below_table(r.qpos[:, None, :2])[:, 0],
+            "upright": w["upright"] * up,
+            "under": w["under"] * under,
+            "hips": w["hips"] * hips * (0.2 + 0.8 * under),
+            "stance": w["stance"] * stance,
+            "calm": w["calm"] * stance * calm,
+            "jerk": w["jerk"] * (actions - self._last).square().sum(1),
+            "torque": w["torque"] * (r.torques / r.limits).square().sum(1),
+            "speed": w["speed"] * r.speeds.square().sum(1),
+            "limits": w["limits"] * beyond.sum(1),
+            "itself": w["itself"] * r.touches(boxes=False).clamp(max=5),
             # Landing on the grippers breaks their jaws.
-            "hands": -self.hand_price * r.hand_touches().clamp(max=5),
+            "hands": w["hands"] * r.hand_touches().clamp(max=5),
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
         standing = (up > 0.95) & (height > 0.9 * self.stand_m) & (off < 0.04)
         self._still = torch.where(standing, self._still + 1 / DECISION_HZ, 0.0)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
-        return torch.where(broken, -10.0, 0.1 * total).nan_to_num(), log
+        return torch.where(wrong, -10.0, 0.1 * total).nan_to_num(), log
 
 
 def mirrored(

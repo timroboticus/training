@@ -6,6 +6,8 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from training.gpu import checks as check
+from training.gpu import preflight
 from training.gpu.getup import FRAMES, WAYS, balanced, feet_under, observe, standing
 from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints, rotation
 
@@ -13,7 +15,6 @@ ACTION_RAD = 0.5
 TARGET = 4
 """Inputs after those of getting up: where the hand should go from the trunk's origin (ahead and
 left as the trunk is turned, and up), and whether to be down there (1) or to stand (0)."""
-PAD_RADIUS_M = 0.045
 SAFE_KNEE_MPS = 0.3
 """Below this a knee may touch down. A first guess, until the physicist measures the pad."""
 HEAD_M = 0.28
@@ -25,6 +26,13 @@ SIT_M = 0.1
 
 class Kneel:
     """An environment for rsl-rl."""
+
+    CHECKS = check.Checks(fallen_up=0.3, fallen_m=0.3, head_m=HEAD_M)
+    REWARD = {
+        "lower": 2.0, "kneels": 2.0, "near": 2.0, "precise": 4.0, "still": 2.0, "upright": 0.2,
+        "knees": -20.0, "hips": 0.5, "stance": 1.0, "calm": 0.5, "jerk": -0.002, "torque": -0.05,
+        "hip heat": 0.0, "speed": -0.0005, "limits": -0.5, "itself": -0.05,
+    }  # fmt: skip
 
     def __init__(
         self,
@@ -44,8 +52,13 @@ class Kneel:
         hip_price: float = 0.0,
         knee_first: bool = False,
         lunge_share: float = 0.0,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
     ) -> None:
+        """The price of the hips' heat is the weight of its reward term, negated."""
         torch.manual_seed(seed)
+        self.checks = self.CHECKS.changed(checks)
+        self.weights = check.weights(self.REWARD | {"hip heat": -hip_price}, reward)
         self.safe_knee_mps, self.hip_price, self.knee_first = safe_knee_mps, hip_price, knee_first
         body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
@@ -63,11 +76,8 @@ class Kneel:
         # Jaws open, parallel, as the higher rule holds them until it closes them.
         r.hand_target.zero_()
         r.qpos[:, r.hand_q] = 0.0
-        self._pads = torch.stack(r.pads)
-        # What it kneels on, of each leg: one shape.
-        knees = [leg["knee"] for leg in r.roles.legs]
-        assert all(len(k) == 1 for k in knees), "a knee of one shape"
-        self._knees = torch.tensor([r.host.geom(k[0]).id for k in knees], device=r.device)
+        self._pads = check.pads(r)
+        self._knees = check.knees(r)
         reach = r.limits / r.stiffness
         self._low, self._high = r.low - reach, r.high + reach
         self.stand_m, self._foot_up = standing(r)
@@ -116,8 +126,8 @@ class Kneel:
         r.place(torch.ones(n, dtype=torch.bool, device=r.device), qpos, 0 * r.qvel, target)
         for _ in range(3 * DECISION_HZ):
             r.step()
-        knee = r.geom_pos[:, self._knees, 2] - PAD_RADIUS_M
-        fine = torch.isfinite(r.qpos).all(1) & (r.up[:, 2] > 0.7) & (knee.amin(1) < 0.02)
+        knelt = check.knelt(r, self.checks, r.geom_pos[:, self._knees, 2])
+        fine = torch.isfinite(r.qpos).all(1) & (r.up[:, 2] > 0.7) & knelt.any(1)
         return r.qpos[fine].clone()
 
     def _lunge_poses(self) -> torch.Tensor:
@@ -145,9 +155,6 @@ class Kneel:
             r.step()
         fine = torch.isfinite(r.qpos).all(1) & (r.up[:, 2] > 0.8)
         return r.qpos[fine].clone()
-
-    def resumed(self) -> None:
-        pass
 
     def _restart(self, mask: torch.Tensor) -> None:
         r, n = self.robots, self.num_envs
@@ -247,12 +254,11 @@ class Kneel:
         r.target.copy_((r.start + ACTION_RAD * actions).clamp(self._low, self._high))
         r.step()
         self.episode_length_buf += 1
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        fell = (r.up[:, 2] < 0.3) | (r.qpos[:, 2] + HEAD_M * r.up[:, 2] < 0.3)
-        rewards, log = self._judge(actions, broken | fell)
+        fell = check.fallen(r, self.checks)
+        rewards, log = self._judge(actions, fell)
         self._last = actions.clone()
         late = self.episode_length_buf >= self.max_episode_length
-        done = broken | fell | late
+        done = fell | late
         log["/fell"] = fell.float().mean()
         if late.any():
             log["/reached"] = (self.reached[late] > 0.5).float().mean()
@@ -263,8 +269,52 @@ class Kneel:
         row = self._row()
         frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
         self._frames = torch.where(done[:, None, None], row[:, None], frames)
-        extras = {"time_outs": late & ~broken & ~fell, "log": log}
+        extras = {"time_outs": late & ~fell, "log": log}
         return self.get_observations(), rewards, done, extras
+
+    def success(self) -> torch.Tensor:
+        """Has held the hand still at the place, on a knee, for half a second."""
+        return self.reached > 0.5
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r, every = self.robots, preflight.everyone(self)
+
+        def kneeling() -> None:
+            """On a knee, with the hand where it should be, and staying down."""
+            poses = self._kneeling[
+                torch.arange(self.num_envs, device=self.device) % len(self._kneeling)
+            ]
+            r.place(every, poses, 0 * r.qvel, poses[:, r._q].clone())
+            r.forward()
+            self.target = self.hand()
+            self._hand_was = self.target.clone()
+            self._knee_was = r.geom_pos[:, self._knees, 2]
+            self.up_at.fill_(self.max_episode_length)
+
+        def landing() -> None:
+            kneeling()
+            self._knee_was += 0.05
+
+        def standing() -> None:
+            self.up_at.zero_()
+
+        def reached() -> None:
+            kneeling()
+            self.reached.fill_(0.6)
+
+        return preflight.walking(self) | {
+            "lower": kneeling,
+            "kneels": kneeling,
+            "near": kneeling,
+            "precise": kneeling,
+            "still": kneeling,
+            "knees": landing,
+            "hips": standing,
+            "stance": standing,
+            "calm": standing,
+            "hip heat": preflight.as_is,
+            preflight.SUCCESS: reached,
+        }
 
     def _judge(self, actions: torch.Tensor, over: torch.Tensor) -> tuple[torch.Tensor, dict]:
         r = self.robots
@@ -275,13 +325,14 @@ class Kneel:
         self._hand_was = hand
         knee = r.geom_pos[:, self._knees, 2]
         sink = ((self._knee_was - knee) * DECISION_HZ).clamp(min=0)
-        landing = (knee - PAD_RADIUS_M < 0.02) & (self._knee_was - PAD_RADIUS_M >= 0.02)
+        knelt = check.knelt(r, self.checks, knee)
+        landing = knelt & ~check.knelt(r, self.checks, self._knee_was)
         self._knee_was = knee
         self.knee_mps = torch.maximum(self.knee_mps, (sink * landing).amax(1))
-        near = (knee - PAD_RADIUS_M < 0.03).float()
+        near = (knee - self.checks.knee_pad_m < 0.03).float()
         hard = ((sink - self.safe_knee_mps).clamp(min=0) * near).square().sum(1)
         precise = torch.exp(-((far / 0.03) ** 2))
-        kneels = (knee - PAD_RADIUS_M < 0.02).float().mean(1)
+        kneels = knelt.float().mean(1)
         # Bowing reaches the floor too, at the hips' peak torque: precision counts on a knee.
         precise = precise * (kneels > 0)
         self.reached = torch.where(
@@ -299,30 +350,32 @@ class Kneel:
         calm = torch.exp(-(r.qvel[:, :6].square().sum(1) + 0.05 * r.speeds.square().sum(1)))
         beyond = (r.low + 0.02 - r.angles).clamp(0) + (r.angles - r.high + 0.02).clamp(0)
         # Bringing the hand nearer counts mostly on a knee, so that bowing doesn't pay.
-        knelt = 0.2 + 0.8 * (kneels > 0).float() if self.knee_first else 1.0
+        first = 0.2 + 0.8 * (kneels > 0).float() if self.knee_first else 1.0
+        w = self.weights
         parts = {
-            "lower": 2.0 * down * (1 - far / 0.8).clamp(0, 1) * knelt,
-            "kneels": 2.0 * down * kneels,
-            "near": 2.0 * down * torch.exp(-((far / 0.15) ** 2)) * knelt,
-            "precise": 4.0 * down * precise,
-            "still": 2.0 * down * precise * torch.exp(-((hand_mps / 0.05) ** 2)),
-            "upright": 0.2 * up,
-            "knees": -20.0 * hard,
-            "hips": 0.5 * (1 - down) * hips * (0.2 + 0.8 * under),
-            "stance": 1.0 * (1 - down) * stance,
-            "calm": 0.5 * (1 - down) * stance * calm,
-            "jerk": -0.002 * (actions - self._last).square().sum(1),
-            "torque": -0.05 * (r.torques / r.limits).square().sum(1),
+            "lower": w["lower"] * down * (1 - far / 0.8).clamp(0, 1) * first,
+            "kneels": w["kneels"] * down * kneels,
+            "near": w["near"] * down * torch.exp(-((far / 0.15) ** 2)) * first,
+            "precise": w["precise"] * down * precise,
+            "still": w["still"] * down * precise * torch.exp(-((hand_mps / 0.05) ** 2)),
+            "upright": w["upright"] * up,
+            "knees": w["knees"] * hard,
+            "hips": w["hips"] * (1 - down) * hips * (0.2 + 0.8 * under),
+            "stance": w["stance"] * (1 - down) * stance,
+            "calm": w["calm"] * (1 - down) * stance * calm,
+            "jerk": w["jerk"] * (actions - self._last).square().sum(1),
+            "torque": w["torque"] * (r.torques / r.limits).square().sum(1),
             # A motor warms with the square of its current: the hips held the bow and got hot.
-            "hip heat": -self.hip_price * (r.torques / r.limits)[:, self._hips].square().sum(1),
-            "speed": -0.0005 * r.speeds.square().sum(1),
-            "limits": -0.5 * beyond.sum(1),
-            "itself": -0.05 * r.touches(boxes=False).clamp(max=5),
+            "hip heat": w["hip heat"] * (r.torques / r.limits)[:, self._hips].square().sum(1),
+            "speed": w["speed"] * r.speeds.square().sum(1),
+            "limits": w["limits"] * beyond.sum(1),
+            "itself": w["itself"] * r.touches(boxes=False).clamp(max=5),
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
         standing = (up > 0.95) & (height > 0.9 * self.stand_m) & (off < 0.04) & (down == 0)
         self._still = torch.where(standing, self._still + 1 / DECISION_HZ, 0.0)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         return torch.where(over, -10.0, 0.1 * total).nan_to_num(), log
 

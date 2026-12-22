@@ -8,13 +8,15 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from training.gpu import preflight
+from training.gpu.checks import fallen
+from training.gpu.curriculum import Level, Pace
 from training.gpu.legs import FRAMES as LEG_FRAMES
 from training.gpu.legs import KNOWN_MPS
 from training.gpu.physics import sim_device
 from training.gpu.roam import (
     AWAY,
     BOXES,
-    FALLEN_UP,
     FOV_DEG,
     FRAMES,
     FURNITURE,
@@ -77,6 +79,12 @@ class Course(Roam):
 
     noise_shares = (1.0, 1.0, 0.2, 0.2)
     """More would shake its head so much that it can't read a tag."""
+    REWARD = {
+        "nearer": 10.0, "there": 1.0, "time": -0.3, "bumped": -20.0, "touching": -5.0,
+        "fallen": -60.0, "sees": 0.3, "steering": -0.3, "head": -0.05,
+    }  # fmt: skip
+    PACE = Pace(start=(0.0, 0.3), up=0.04, down=0.03, resumed=(0.6, 1.0))
+    """More in the way, slaloms with narrower gaps, as it gets there cleanly."""
 
     def __init__(
         self,
@@ -87,6 +95,9 @@ class Course(Roam):
         room_m: tuple[float, float] = (4.5, 7.0),
         spread: bool = True,
         seed: int = 0,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
+        curriculum: dict[str, Any] | None = None,
     ) -> None:
         device = sim_device()
 
@@ -96,7 +107,7 @@ class Course(Roam):
         self.legs = Network(Path(legs), device)
         self._leg_frames = per_env(LEG_FRAMES, 9 + 3 * 22)
         self._fresh_legs = torch.ones(num_envs, dtype=torch.bool, device=device)
-        self.level = 0.3 * torch.rand(num_envs, device=device)
+        self.level = Level(num_envs, device, self.PACE.changed(curriculum))
         self._slalom = torch.arange(num_envs, device=device) % 2 == 0
         self._post, self._field = per_env(2), per_env(CELLS, CELLS)
         self._track, self._left = per_env(2), per_env()
@@ -115,11 +126,8 @@ class Course(Roam):
         own[::3, : len(columns) // 2 : 3] = own[::3, len(columns) // 2 + 2 :: 3] = True
         self._own = own.flatten()
         super().__init__(robot, num_envs, platforms=0.0, episode_s=episode_s, room_m=room_m,
-                         spread=spread, seed=seed)  # fmt: skip
+                         spread=spread, seed=seed, checks=checks, reward=reward)  # fmt: skip
         self.robots.bumps = self.robots.boxes[: POST + 1]
-
-    def resumed(self) -> None:
-        self.level = 0.6 + 0.4 * torch.rand_like(self.level)
 
     def _slaloms(
         self, at: torch.Tensor, half: torch.Tensor, yaw: torch.Tensor, level: torch.Tensor
@@ -210,7 +218,7 @@ class Course(Roam):
             at, half, yaw, room, _ = self._rooms(n)
             # Fewer things in the way at first.
             gone = torch.rand(n, FURNITURE - WALLS, device=device)
-            gone = gone > 0.3 + 0.7 * self.level[which, None]
+            gone = gone > 0.3 + 0.7 * self.level.values[which, None]
             # A table goes as a whole.
             tables = 5 * TABLES
             gone[:, :tables] = gone[:, :tables:5].repeat_interleave(5, 1)
@@ -224,7 +232,7 @@ class Course(Roam):
 
             lane = self._slalom[which]
             course = [v.clone() for v in (at, half, yaw)]
-            lane_start, lane_post = self._slaloms(*course, self.level[which])
+            lane_start, lane_post = self._slaloms(*course, self.level.values[which])
             for values, others in zip((at, half, yaw), course, strict=True):
                 values[lane] = others[lane]
             post = torch.where(lane[:, None], lane_post, post)
@@ -431,9 +439,8 @@ class Course(Roam):
             touching += (r.touches(boxes=True) > 0) / steps
         self.episode_length_buf += 1
 
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        fallen = broken | (r.up[:, 2] < FALLEN_UP)
-        there = ~fallen & ((r.qpos[:, :2] - self._post).norm(dim=1) < THERE_M)
+        fell = fallen(r, self.checks)
+        there = self.success()
         way = self._in_field(r.qpos[:, None, :2])[:, 0]
         nearer = (self._way - way).clamp(-1, 1)
         self._way = way
@@ -441,36 +448,38 @@ class Course(Roam):
         self._touched = torch.maximum(self._touched, (touching > 0).float())
         clean = there & (self._touched == 0)
         # A touch or a fall costs more than any haste can win.
+        w = self.weights
         parts = {
-            "nearer": 10.0 * nearer,
-            "there": 15.0 * there + 25.0 * clean,
-            "time": -0.3 * torch.ones_like(way),
-            "bumped": -20.0 * bumped,
-            "touching": -5.0 * touching,
-            "fallen": -60.0 * fallen,
-            "sees": 0.3 * self.sees * (1 - self.level.mean()),
-            "steering": -0.3 * (wish - self._wish)[:, :2].square().sum(1),
-            "head": -0.05 * (wish - self._wish)[:, 2:].square().sum(1),
+            "nearer": w["nearer"] * nearer,
+            "there": w["there"] * (15.0 * there + 25.0 * clean),
+            "time": w["time"] * torch.ones_like(way),
+            "bumped": w["bumped"] * bumped,
+            "touching": w["touching"] * touching,
+            "fallen": w["fallen"] * fell,
+            "sees": w["sees"] * self.sees * (1 - self.level.values.mean()),
+            "steering": w["steering"] * (wish - self._wish)[:, :2].square().sum(1),
+            "head": w["head"] * (wish - self._wish)[:, 2:].square().sum(1),
         }
         rewards = sum(parts.values())
         assert isinstance(rewards, torch.Tensor)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         self._wish = wish.clone()
 
         late = self.episode_length_buf >= self.max_episode_length
-        done = fallen | late | there
-        self.level = (self.level + 0.04 * clean - 0.03 * (done & ~clean)).clamp(0, 1)
-        log["/level"] = self.level.mean()
+        done = fell | late | there
+        self.level.update(done, clean)
+        log |= self.level.log()
         log["/sees the post"] = self.sees.float().mean()
         for name, ones in (("slalom", self._slalom), ("room", ~self._slalom)):
             ended = done & ones
             if ended.any():
                 log[f"/clean {name}"] = clean[ended].float().mean()
                 log[f"/there {name}"] = there[ended].float().mean()
-                log[f"/fell {name}"] = fallen[ended].float().mean()
+                log[f"/fell {name}"] = fell[ended].float().mean()
         if clean.any():
             log["/seconds when clean"] = self.episode_length_buf[clean].float().mean() / PILOT_HZ
-        self.ended = {"clean": clean, "there": there, "fallen": fallen, "done": done}
+        self.ended = {"clean": clean, "there": there, "fallen": fell, "done": done}
         if done.any():
             self._restart(done)
         r.forward()
@@ -484,8 +493,50 @@ class Course(Roam):
             self.get_observations(),
             (0.1 * rewards).nan_to_num(),
             done,
-            {"time_outs": late & ~fallen & ~there, "log": log},
+            {"time_outs": late & ~fell & ~there, "log": log},
         )
+
+    def success(self) -> torch.Tensor:
+        """At the post, standing."""
+        r = self.robots
+        return ~fallen(r, self.checks) & ((r.qpos[:, :2] - self._post).norm(dim=1) < THERE_M)
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r = self.robots
+
+        def near_the_post(far_m: float) -> None:
+            """On the way from where it started, facing the post."""
+            way = torch.nn.functional.normalize(r.qpos[:, :2] - self._post, dim=1)
+            r.qpos[:, :2] = self._post + far_m * way
+            heading = torch.atan2(way[:, 0], -way[:, 1])
+            r.qpos[:, 3:7] = 0.0
+            r.qpos[:, 3], r.qpos[:, 6] = torch.cos(heading / 2), torch.sin(heading / 2)
+            r.forward()
+
+        def nearer() -> None:
+            self._way += 1.0
+
+        def looking() -> torch.Tensor:
+            """At the post, its head turned up as far as the tags."""
+            near_the_post(1.5)
+            up = torch.zeros(self.num_envs, self.num_actions, device=self.device)
+            up[:, 3] = 0.5
+            r.qpos[:, r.head_q[1]] = self._tilt(up[:, 3])
+            r.forward()
+            return up
+
+        return {
+            "nearer": nearer,
+            "there": lambda: near_the_post(0.4),
+            "time": preflight.as_is,
+            "bumped": lambda: preflight.boxed(r, r.feet[0]),
+            "touching": lambda: preflight.boxed(r, r.feet[0]),
+            "fallen": lambda: preflight.lie(r),
+            "sees": looking,
+            "steering": preflight.shaken(self),
+            "head": preflight.shaken(self),
+            preflight.SUCCESS: lambda: near_the_post(0.4),
+        }
 
 
 def mirrored(
