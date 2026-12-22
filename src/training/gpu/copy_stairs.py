@@ -1,5 +1,5 @@
-"""Teaches a network that has only the robot's own senses what the teacher of `stairs.py` does. The
-network walks itself, and the teacher says what it would have done.
+"""Teaches a network that has only the robot's own senses what the teacher of `stairs.py` or
+`agility.py` does. The network walks itself, and the teacher says what it would have done.
 
     python -m training.gpu.copy_stairs configs/humanoid-stairs.toml --robot JSON \\
         --teacher runs/x/policy.bin --name y
@@ -159,9 +159,8 @@ def main() -> None:
                 total = loss.detach()
         round_ += 1
         if round_ % 25 == 0:
-            rise = 100 * float(env.rise[~env._flat].mean())
             print(
-                f"{100 * share:3.0f}%: error {float(total):.4f}, steps of {rise:.1f} cm, over in"
+                f"{100 * share:3.0f}%: error {float(total):.4f}, {env.practises()}, over in"
                 f" {over / max(1, over + fell):.0%}",
                 flush=True,
             )

@@ -24,6 +24,7 @@ UNFIRED_ITERATIONS = 200
 """After so many iterations, a practice in which a term that pays has never fired stops."""
 
 TASKS = {
+    "agility": "training.gpu.agility:Agility",
     "course": "training.gpu.course:Course",
     "duck": "training.gpu.duck:Duck",
     "getup": "training.gpu.getup:GetUp",
@@ -140,7 +141,7 @@ def train(
     most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device=env.device)
     card = gpu_share()
     if env.device.type == "cuda":
-        torch.cuda.set_per_process_memory_fraction(card, env.device)
+        torch.cuda.set_per_process_memory_fraction(card, env.device.index or 0)
     limit_s = 60 * (minutes or config["minutes"])
     began = rested = time.monotonic()
     watch = preflight.Watch(env.weights, config.get("unfired_iterations", UNFIRED_ITERATIONS))

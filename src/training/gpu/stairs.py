@@ -93,6 +93,7 @@ class Stairs:
         "strides": 3.0, "hanging": -0.3, "jerk": -0.006, "smooth": -0.003, "torque": -0.03,
         "limits": -1.0, "itself": -0.2, "narrow": -2.0, "arms": -0.02,
     }  # fmt: skip
+    SLABS, CONTACTS = BOXES + RAILS, 60
     PACE = Pace(start=(0.0, 0.2), up=0.05, down=0.04, redraw_at_top=True)
     """Getting over makes the next stairs steeper. Falling and standing still make them lower."""
 
@@ -114,7 +115,7 @@ class Stairs:
         self.weights = weights(self.REWARD, reward)
         limits = [torque_limits_nm[j["motor"]] for j in body_joints(robot)]
         spread_by = replace(ROBOTS, friction=(0.45, 1.0)) if spread else None
-        self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES + RAILS, contacts=60)
+        self.robots = r = Robots(robot, num_envs, limits, spread_by, self.SLABS, self.CONTACTS)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)
@@ -129,7 +130,8 @@ class Stairs:
             ("feet", 6, pairs(r.device)),
         )
         torques = Row(("torques", len(r.joints), joints(r)))
-        self.observed = Observed(teacher, teacher + torques, joints(r))
+        more = self._more()
+        self.observed = Observed(teacher + more, teacher + torques + more, joints(r))
 
         def per_env(*shape: int) -> torch.Tensor:
             return torch.zeros(num_envs, *shape, device=r.device)
@@ -147,12 +149,23 @@ class Stairs:
         self._stand = r.qpos[0].clone()
         self._stand[:3] = torch.tensor([0.0, 0.0, self.stand_m + 0.005], device=r.device)
         self._stand[r._q] = r.start
+        self._prepare()
         self._restart(torch.ones(num_envs, dtype=torch.bool, device=r.device))
         r.forward()
+
+    def _more(self) -> Row:
+        """What a practice that builds on this one lets the teacher know besides."""
+        return Row()
+
+    def _prepare(self) -> None:
+        """What it needs besides, before the first start."""
 
     @property
     def rise(self) -> torch.Tensor:
         return LOWEST_M + (HIGHEST_M - LOWEST_M) * self.level.values
+
+    def practises(self) -> str:
+        return f"steps of {100 * float(self.rise[~self._flat].mean()):.1f} cm"
 
     def ground(self, along: torch.Tensor) -> torch.Tensor:
         """Height of the ground at some places of each robot, given by their y."""
