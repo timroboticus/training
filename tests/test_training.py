@@ -161,3 +161,27 @@ aluminium = { 'chassis_material: "abs"' = 'chassis_material: "aluminium-6061"' }
     ranked = search(Plan.load(plan), tmp_path / "out")
     assert {result["design"] for result in ranked} <= {"original", "aluminium"}
     assert (tmp_path / "out" / "designs.json").exists()
+
+
+def test_breeds_designs_from_typed_variants(tmp_path: Path) -> None:
+    (tmp_path / "variants.ron").write_text("""(choices: [
+        (name: "computer", options: [
+            (name: "no such part", set: {"electronics.parts.pi.part": "abacus"}),
+        ]),
+        (name: "plate", options: [
+            (name: "aluminium", set: {"base.chassis_material": "aluminium-6061"}),
+        ]),
+    ])""")
+    plan = tmp_path / "plan.toml"
+    plan.write_text("""
+variants = "variants.ron"
+population = 3
+generations = 1
+episodes = 4
+[task]
+time_limit_s = 2.0
+""")
+    loaded = Plan.load(plan)
+    assert 'chassis_material: "aluminium-6061"' in loaded.robot((0, 1))
+    ranked = search(loaded, tmp_path / "out")
+    assert {result["design"] for result in ranked} <= {"original", "aluminium"}

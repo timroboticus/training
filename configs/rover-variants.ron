@@ -1,0 +1,37 @@
+// The choices of rover-generations.toml as framework's `Variants`: fields by path instead of text. The original is
+// always one option. `go-task generations -- configs/rover-generations-typed.toml` uses it.
+(
+    choices: [
+        (name: "plate", options: [
+            (name: "aluminium", set: {"base.chassis_material": "aluminium-6061"}),
+            (name: "pla", set: {"base.chassis_material": "pla"}),
+        ]),
+        // A bigger wheel lifts the plate, so the caster needs a longer standoff.
+        (name: "wheels", options: [
+            (name: "70 mm", set: {"base.wheel_radius_m": 0.035, "base.wheel_mass_kg": 0.0105, "mounts.Caster.spacer_m": 0.0192}),
+            (name: "80 mm", set: {"base.wheel_radius_m": 0.04, "base.wheel_mass_kg": 0.012, "mounts.Caster.spacer_m": 0.0242}),
+        ]),
+        // Closer to the middle, the axle carries more and the caster less.
+        (name: "axle", options: [
+            (name: "axle 35 mm back", set: {"base.axle_offset_m": 0.035}),
+            (name: "axle 20 mm back", set: {"base.axle_offset_m": 0.020}),
+        ]),
+        (name: "caster", options: [
+            (name: "caster 12 mm further ahead", set: {"mounts.Caster.position_m.1": -0.087}),
+        ]),
+        // At 12.6 V, less of it gives the motors as much as the original gets. The pack is also bigger, so the sonars
+        // move 2.5 mm ahead.
+        (name: "pack", options: [
+            (name: "3 cells", set: {
+                "electronics.parts.battery.part": "keeppower-3s2p-5200mah",
+                "drive_pins.max_duty": 0.47,
+                "mounts.battery.position_m": (-0.0015, 0.0205, -0.0410),
+                "mounts.left_sonar.position_m.z": -0.0805,
+                "mounts.right_sonar.position_m.z": -0.0805,
+            }),
+        ]),
+        (name: "speed", options: [
+            (name: "gentle 1 s ramp", set: {"drive_pins.ramp_s": 1.0}),
+        ]),
+    ],
+)
