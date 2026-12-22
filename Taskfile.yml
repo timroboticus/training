@@ -134,6 +134,12 @@ tasks:
     cmds:
       - "{{.RUN}} bench {{.CLI_ARGS}}"
 
+  gpu:bench:
+    desc: "How fast each simulator runs the practices here (pass -- [--practices duck arm humanoid] [--envs 64 256] [--simulators mujoco warp:cpu warp:cuda])"
+    cmds:
+      - mkdir -p runs
+      - "{{.WARP}} python -m training.gpu.bench {{.CLI_ARGS}}"
+
   tensorboard:
     desc: Learning curves of every run
     cmds:

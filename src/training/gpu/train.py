@@ -16,6 +16,8 @@ import torch
 from robots_gym.capacity import gpu_share
 from rsl_rl.runners import OnPolicyRunner
 
+from training.gpu.auto import num_envs
+
 RESUMED_RATE = 1e-4
 
 TASKS = {
@@ -107,7 +109,9 @@ def train(
     run.mkdir(parents=True)
     shutil.copy(config_path, run / "config.toml")
     shutil.copy(robot_path, run / "robot.json")
-    env = make_env(config, json.loads(robot_path.read_text()))
+    robot = json.loads(robot_path.read_text())
+    config["num_envs"] = num_envs(config, robot, run)
+    env = make_env(config, robot)
     runner = OnPolicyRunner(env, runner_config(config), str(run), device=str(env.device))
     critic_s = 30 if resume else 0
     if config.get("quiet_start") and not resume:

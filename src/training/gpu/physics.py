@@ -2,7 +2,7 @@
 own terms: fields of `mjModel` and `mjData` by name, as torch tensors with one row per robot.
 
 `ROBOTS_PHYSICS` chooses one, `warp` or `mujoco`, and `ROBOTS_SIM_DEVICE` where it runs; otherwise
-MuJoCo Warp on an NVIDIA card if there is one.
+MuJoCo Warp on an NVIDIA card if there is one, and plain MuJoCo on the processor if not.
 """
 
 import os
@@ -94,6 +94,12 @@ def sim_device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+def chosen(device: str | torch.device | None = None) -> tuple[str, torch.device]:
+    """The simulator `make` takes, and where it runs."""
+    place = torch.device(device) if device else sim_device()
+    return os.environ.get("ROBOTS_PHYSICS") or ("warp" if place.type == "cuda" else "mujoco"), place
+
+
 def make(
     host: mj.MjModel,
     count: int,
@@ -104,8 +110,7 @@ def make(
     constraints: int = 100,
     servo: Servo | None = None,
 ) -> Physics:
-    which = os.environ.get("ROBOTS_PHYSICS", "warp")
-    place = torch.device(device) if device else sim_device()
+    which, place = chosen(device)
     if which == "warp":
         from training.gpu.warp_physics import WarpPhysics
 
