@@ -5,7 +5,6 @@ Positions are in the frame of the arm's base, as in robots-gym: x to the right, 
 z back.
 """
 
-from dataclasses import dataclass
 from typing import Any
 
 import mujoco as mj
@@ -14,23 +13,11 @@ import torch
 
 from training.gpu import physics
 from training.gpu.robots import rotation
+from training.gpu.spread import Spread, apply
 
 DECISION_HZ = 20
 PHYSICS_HZ = 240
 SUBSTEPS = PHYSICS_HZ // DECISION_HZ
-
-
-@dataclass(frozen=True)
-class Spread:
-    """How much the arms and blocks differ from each other, so that a policy doesn't rely on
-    details."""
-
-    friction: tuple[float, float] = (0.35, 0.8)
-    strength: tuple[float, float] = (0.85, 1.1)
-    armature: tuple[float, float] = (0.8, 1.3)
-    joint_friction: tuple[float, float] = (0.5, 1.5)
-    density_kg_m3: tuple[float, float] = (250.0, 1200.0)
-    delay_steps: int = 5
 
 
 def ours(v: Any) -> Any:
@@ -144,7 +131,7 @@ class Arms:
         self._own_blocks()
         self.density = torch.full((count,), 600.0, device=self.device)
         if spread:
-            self._differ(spread)
+            self._differ(spread, robot)
         self._gain, self._bias = (
             self.physics.own("actuator_gainprm"),
             self.physics.own("actuator_biasprm"),
@@ -161,20 +148,10 @@ class Arms:
             self.physics.own(n) for n in ("body_invweight0", "dof_invweight0")
         )
 
-    def _differ(self, spread: Spread) -> None:
-        def factor(limits: tuple[float, float], width: int) -> torch.Tensor:
-            low, high = limits
-            return low + (high - low) * torch.rand(self.count, width, device=self.device)
-
-        # The higher friction of the two counts.
-        friction = self.physics.own("geom_friction")
-        friction[..., 0] = factor(spread.friction, 1)
-        self.physics.own("dof_armature").mul_(factor(spread.armature, self.host.nv))
-        self.physics.own("dof_frictionloss").mul_(factor(spread.joint_friction, self.host.nv))
-        strength = factor(spread.strength, self.host.nu)[..., None]
-        for name in ("actuator_gainprm", "actuator_biasprm", "actuator_forcerange"):
-            self.physics.own(name).mul_(strength)
-        self.density = factor(spread.density_kg_m3, 1)[:, 0]
+    def _differ(self, spread: Spread, robot: dict[str, Any]) -> None:
+        drawn = apply(spread, self.physics, robot)
+        if drawn.density is not None:
+            self.density = drawn.density
 
     def limp(self, failed: torch.Tensor) -> None:
         """The joints in `failed`, one row per arm, turn freely, as with a broken servo or link."""

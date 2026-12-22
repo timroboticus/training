@@ -364,6 +364,13 @@ robots-gym, or `go-task arm:eval -- --policy FILE` in the root.
 
   Without its angles a dead servo leaves the arm blind, and the network learned to do no harm then.
 
+## Robots that differ
+
+The GPU practices make their robots differ, so that a policy doesn't rely on details (ADR 0039). `gpu/spread.py`
+has one `Spread` for every robot and the presets `ROBOTS`, `ARM` and `DUCK`, which draw what the practices always drew.
+With `parts=True` a robot's shapes, bodies and drives differ instead within the ranges that `practice()["spread"]`
+gives from its parts' tolerances, as robots-gym's `WorldConfig(spread=1)` builds them.
+
 ## Use it in your own project
 
 ```sh

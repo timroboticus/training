@@ -2,6 +2,7 @@
 from the robot's own senses."""
 
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,8 @@ from training.gpu import preflight
 from training.gpu.checks import Checks, fallen, weights
 from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
-from training.gpu.robots import DECISION_HZ, Network, Robots, Spread, ahead_left_up, rotation
+from training.gpu.robots import DECISION_HZ, Network, Robots, ahead_left_up, rotation
+from training.gpu.spread import ROBOTS
 from training.gpu.stairs import MOST, WALK_RAD, mirrored_senses
 
 FRAMES = 5
@@ -63,7 +65,7 @@ class Legs:
         torch.manual_seed(seed)
         self.checks = self.CHECKS.changed(checks)
         self.weights = weights(self.REWARD, reward)
-        spread_by = Spread(friction=(0.45, 1.0)) if spread else None
+        spread_by = replace(ROBOTS, friction=(0.45, 1.0)) if spread else None
         self.robots = r = Robots(robot, num_envs, None, spread_by, boxes, contacts, things)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}

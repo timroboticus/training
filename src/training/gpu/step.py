@@ -14,7 +14,8 @@ from training.gpu.getup import FRAMES, WAYS, observe, standing
 from training.gpu.kneel import HEAD_M
 from training.gpu.kneel import mirrored as kneel_mirrored
 from training.gpu.legs import OthersArms
-from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints, rotation
+from training.gpu.robots import DECISION_HZ, Robots, body_joints, rotation
+from training.gpu.spread import ROBOTS
 
 ACTION_RAD = 0.5
 ACROSS = (1.0, -1.0, -1.0, 1.0)
@@ -59,7 +60,7 @@ class Step:
         self.weights = weights(self.REWARD, reward)
         body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
-        self.robots = r = Robots(robot, num_envs, limits, Spread() if spread else None)
+        self.robots = r = Robots(robot, num_envs, limits, ROBOTS if spread else None)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)

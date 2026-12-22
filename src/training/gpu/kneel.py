@@ -9,7 +9,8 @@ from tensordict import TensorDict
 from training.gpu import checks as check
 from training.gpu import preflight
 from training.gpu.getup import FRAMES, WAYS, balanced, feet_under, observe, standing
-from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints, rotation
+from training.gpu.robots import DECISION_HZ, Robots, body_joints, rotation
+from training.gpu.spread import ROBOTS
 
 ACTION_RAD = 0.5
 TARGET = 4
@@ -62,7 +63,7 @@ class Kneel:
         self.safe_knee_mps, self.hip_price, self.knee_first = safe_knee_mps, hip_price, knee_first
         body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
-        self.robots = r = Robots(robot, num_envs, limits, Spread() if spread else None, contacts=60)
+        self.robots = r = Robots(robot, num_envs, limits, ROBOTS if spread else None, contacts=60)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)

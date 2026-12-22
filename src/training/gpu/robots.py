@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from training.gpu import physics
+from training.gpu.spread import Spread, apply
 
 DECISION_HZ = 25
 PHYSICS_HZ = 250
@@ -62,18 +63,6 @@ def body_joints(robot: dict[str, Any]) -> list[dict[str, Any]]:
     roles = Roles.of(robot)
     others = set(roles.head_joints) | {h["joint"] for h in roles.hands}
     return [j for j in robot["joints"] if j["name"] not in others]
-
-
-@dataclass(frozen=True)
-class Spread:
-    """How much the robots differ from each other, so that a policy doesn't rely on details."""
-
-    friction: tuple[float, float] = (0.4, 1.0)
-    strength: tuple[float, float] = (0.85, 1.1)
-    mass: tuple[float, float] = (0.93, 1.07)
-    armature: tuple[float, float] = (0.8, 1.5)
-    joint_friction: tuple[float, float] = (0.5, 2.0)
-    delay_steps: int = 4
 
 
 def rotation(quat: torch.Tensor) -> torch.Tensor:
@@ -289,7 +278,7 @@ class Robots:
         self._camera = mount
         self.spread = spread
         if spread:
-            self._differ(spread)
+            self._differ(spread, robot)
         if boxes or things:
             self._own_boxes()
         self._most = p.own("actuator_forcerange").clone()
@@ -297,24 +286,8 @@ class Robots:
     def _geom(self, i: int) -> str:
         return self.host.geom(i).name
 
-    def _differ(self, spread: Spread) -> None:
-        def factor(limits: tuple[float, float], width: int) -> torch.Tensor:
-            low, high = limits
-            return low + (high - low) * torch.rand(self.count, width, device=self.device)
-
-        def scale(name: str, by: torch.Tensor) -> None:
-            values = self.physics.own(name)
-            values.mul_(by.reshape(*by.shape, *[1] * (values.dim() - 2)))
-
-        self.physics.own("geom_friction")[..., 0] = factor(spread.friction, 1)
-        mass = factor(spread.mass, self.host.nbody)
-        scale("body_mass", mass)
-        scale("body_inertia", mass)
-        scale("dof_armature", factor(spread.armature, self.host.nv))
-        scale("dof_frictionloss", factor(spread.joint_friction, self.host.nv))
-        strength = factor(spread.strength, self.host.nu)
-        for name in ("actuator_gainprm", "actuator_biasprm", "actuator_forcerange"):
-            scale(name, strength)
+    def _differ(self, spread: Spread, robot: dict[str, Any]) -> None:
+        apply(spread, self.physics, robot)
 
     def _own_boxes(self) -> None:
         """Gives every robot boxes of its own sizes."""

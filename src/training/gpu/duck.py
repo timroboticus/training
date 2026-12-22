@@ -4,7 +4,6 @@ too, for tests."""
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 import mujoco as mj
@@ -22,6 +21,7 @@ from training.gpu.robots import (
     mirrored_joints,
     rotation,
 )
+from training.gpu.spread import DUCK, Spread, apply
 
 DECISION_HZ = 50
 SUBSTEPS = PHYSICS_HZ // DECISION_HZ
@@ -38,24 +38,6 @@ PRESSED_N = 1.47
 """Closes the switch under a foot."""
 LIFT_M = 0.03
 """How high a foot swings in the middle of its step."""
-
-
-@dataclass(frozen=True)
-class Spread:
-    """How much the robots and their floors differ, so that a policy doesn't rely on details."""
-
-    friction: tuple[float, float] = (0.4, 1.1)
-    softness_s: tuple[float, float] = (0.01, 0.03)
-    slope_rad: float = 0.04
-    volts: tuple[float, float] = (6.4, 8.3)
-    stiffness: tuple[float, float] = (0.7, 1.1)
-    mass: tuple[float, float] = (0.9, 1.1)
-    trunk_off_m: float = 0.012
-    armature: tuple[float, float] = (0.8, 1.3)
-    joint_friction: tuple[float, float] = (0.4, 1.8)
-    zero_off_rad: float = 0.015
-    tilt_off: float = 0.015
-    delay_steps: int = 3
 
 
 class Ducks:
@@ -115,7 +97,7 @@ class Ducks:
         self.tilt_off = torch.zeros(count, 3, device=self.device)
         self.friction = torch.full((count, 1), 0.7, device=self.device)
         if spread:
-            self._differ(spread)
+            self._differ(spread, robot)
 
     @staticmethod
     def _with_switches(mjcf: str, joints: list[dict[str, Any]], limits: list[float]) -> mj.MjModel:
@@ -144,34 +126,12 @@ class Ducks:
             np.eye(3)[np.abs(up).argmax(1)] * np.sign(up), device=self.device, dtype=torch.float32
         )
 
-    def _differ(self, spread: Spread) -> None:
-        def within(limits: tuple[float, float], width: int) -> torch.Tensor:
-            low, high = limits
-            return low + (high - low) * torch.rand(self.count, width, device=self.device)
-
-        self.friction = within(spread.friction, 1)
-        self.physics.own("geom_friction")[..., 0] = self.friction
-        self.physics.own("geom_solref")[..., 0] = within(spread.softness_s, 1)
-        mass = within(spread.mass, self.host.nbody)
-        self.physics.own("body_mass").mul_(mass)
-        self.physics.own("body_inertia").mul_(mass[..., None])
-        trunk = self.host.body("trunk").id
-        off = spread.trunk_off_m * (2 * torch.rand(self.count, 3, device=self.device) - 1)
-        self.physics.own("body_ipos")[:, trunk] += off
-        self.physics.own("dof_armature").mul_(within(spread.armature, self.host.nv))
-        self.physics.own("dof_frictionloss").mul_(within(spread.joint_friction, self.host.nv))
-        stiffness = within(spread.stiffness, self.host.nu)
-        self.physics.own("actuator_gainprm")[..., 0] *= stiffness
-        self.physics.own("actuator_biasprm")[..., 1] *= stiffness
-        self.physics.volts.copy_(within(spread.volts, 1)[:, 0])
-        # A floor that slopes, or the same seen from the robot: gravity that does.
-        slope = spread.slope_rad * torch.rand(self.count, device=self.device)
-        way = 2 * math.pi * torch.rand(self.count, device=self.device)
-        aside = torch.sin(slope)
-        down = torch.stack([aside * torch.cos(way), aside * torch.sin(way), -torch.cos(slope)], 1)
-        self._gravity.copy_(down * self._gravity.norm(dim=1, keepdim=True))
-        self.zero_off.normal_(0, spread.zero_off_rad)
-        self.tilt_off.normal_(0, spread.tilt_off)
+    def _differ(self, spread: Spread, robot: dict[str, Any]) -> None:
+        legs = [j["name"] for j in robot["joints"][: self.legs]]
+        drawn = apply(spread, self.physics, robot, legs)
+        for name in ("friction", "zero_off", "tilt_off"):
+            if (value := getattr(drawn, name)) is not None:
+                setattr(self, name, value)
 
     def step(self) -> None:
         """One decision: the servos go for `target`, after each robot's own delay."""
@@ -271,7 +231,7 @@ class Duck:
         torch.manual_seed(seed)
         self.checks = self.CHECKS.changed(checks)
         self.weights = weights(self.REWARD, reward)
-        self.robots = r = Ducks(robot, num_envs, Spread() if spread else None, device=device)
+        self.robots = r = Ducks(robot, num_envs, DUCK if spread else None, device=device)
         self.num_envs, self.num_actions = num_envs, r.legs
         self.device, self.cfg = r.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)
