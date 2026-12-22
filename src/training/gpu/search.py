@@ -14,7 +14,8 @@ from pathlib import Path
 import torch
 
 from training.gpu.getup import feet_under, lying, standing
-from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints
+from training.gpu.robots import DECISION_HZ, Robots, body_joints
+from training.gpu.spread import ROBOTS
 
 BEST = 32
 
@@ -121,7 +122,7 @@ def main() -> None:
     body = body_joints(robot)
     limits = [strength[j["motor"]] for j in body]
     # They all differ, so that what wins doesn't depend on one robot.
-    robots = Robots(robot, 4096, limits, Spread())
+    robots = Robots(robot, 4096, limits, ROBOTS)
     found = {"joints": [j["name"] for j in body]}
     print("From its belly onto its feet:")
     up, _ = Search(robots, 512, symmetric=True).run(False, 5.0, 13, 60, getting_up, getting_up)

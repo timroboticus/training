@@ -8,8 +8,9 @@ import torch
 from robots_gym import SO101, WorldConfig
 from tensordict import TensorDict
 
-from training.gpu.arm import DECISION_HZ, Arms, Spread, ours
+from training.gpu.arm import DECISION_HZ, Arms, ours
 from training.gpu.scripted import ASIDE_RAD, pick
+from training.gpu.spread import ARM
 
 STEP_RAD = (0.08, 0.08, 0.08, 0.08, 0.08, 0.15)
 """Most that a decision changes the last target. `ArmPolicy` in robots-gym does the same."""
@@ -79,7 +80,7 @@ class Pick:
         device: str | None = None,
     ) -> None:
         torch.manual_seed(seed)
-        self.arms = a = Arms(robot, num_envs, Spread() if spread else None, device=device)
+        self.arms = a = Arms(robot, num_envs, ARM if spread else None, device=device)
         self.num_envs, self.num_actions = num_envs, len(a.joints)
         self.device, self.cfg = a.device, {}
         self.max_episode_length = int(episode_s * DECISION_HZ)

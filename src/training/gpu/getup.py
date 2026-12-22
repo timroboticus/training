@@ -12,7 +12,8 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu.places import BOXES, PLACES, Things, around, drop, nothing
-from training.gpu.robots import DECISION_HZ, Robots, Spread, body_joints, cast, rotation
+from training.gpu.robots import DECISION_HZ, Robots, body_joints, cast, rotation
+from training.gpu.spread import ROBOTS
 
 FRAMES = 5
 ACTION_RAD = 0.5
@@ -205,7 +206,7 @@ class GetUp:
         self.hand_price = hand_price
         body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
-        spread_by = Spread() if spread else None
+        spread_by = ROBOTS if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES, contacts=60)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}

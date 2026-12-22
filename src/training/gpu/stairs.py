@@ -3,6 +3,7 @@ walks; `copy_stairs.py` then teaches its ways to a network that only has the rob
 
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +15,11 @@ from training.gpu.robots import (
     DECISION_HZ,
     Network,
     Robots,
-    Spread,
     ahead_left_up,
     body_joints,
     rotation,
 )
+from training.gpu.spread import ROBOTS
 
 WALK_RAD = 0.25
 MOST = 8.0
@@ -82,7 +83,7 @@ class Stairs:
     ) -> None:
         torch.manual_seed(seed)
         limits = [torque_limits_nm[j["motor"]] for j in body_joints(robot)]
-        spread_by = Spread(friction=(0.45, 1.0)) if spread else None
+        spread_by = replace(ROBOTS, friction=(0.45, 1.0)) if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES + RAILS, contacts=60)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}

@@ -2,6 +2,7 @@
 from the robot's own senses."""
 
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,8 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu.getup import standing
-from training.gpu.robots import DECISION_HZ, Network, Robots, Spread, ahead_left_up, rotation
+from training.gpu.robots import DECISION_HZ, Network, Robots, ahead_left_up, rotation
+from training.gpu.spread import ROBOTS
 from training.gpu.stairs import FALLEN_M, FALLEN_UP, MOST, WALK_RAD, mirrored_senses
 
 FRAMES = 5
@@ -46,7 +48,7 @@ class Legs:
         """`arms_moved` is the share of robots whose arms someone else moves, as an operator does
         with hands, to poses that change now and then, carrying up to `load_kg` in each hand."""
         torch.manual_seed(seed)
-        spread_by = Spread(friction=(0.45, 1.0)) if spread else None
+        spread_by = replace(ROBOTS, friction=(0.45, 1.0)) if spread else None
         self.robots = r = Robots(robot, num_envs, None, spread_by, boxes, contacts, things)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
         self.device, self.cfg = r.device, {}

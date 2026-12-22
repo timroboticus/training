@@ -13,12 +13,12 @@ from training.gpu.robots import (
     DECISION_HZ,
     Network,
     Robots,
-    Spread,
     ahead_left_up,
     body_joints,
     camera_rays,
     rotation,
 )
+from training.gpu.spread import ROBOTS
 from training.gpu.stairs import LOOK_RAD, MOST, teacher_row
 
 PILOT_HZ = 5
@@ -71,7 +71,7 @@ class Roam:
         strong = torque_limits_nm or {}
         body = body_joints(robot)
         limits = [strong.get(j["motor"], j["torque_limit_nm"]) for j in body]
-        spread_by = Spread() if spread else None
+        spread_by = ROBOTS if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES, contacts=60)
         usual = torch.tensor([j["torque_limit_nm"] for j in body], device=r.device)
         self._usual = (usual / r.limits).clamp(max=1.0)
