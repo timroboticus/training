@@ -64,7 +64,9 @@ def new_model(config_path: Path, run: Path) -> tuple[PPO, RunConfig, WorldConfig
 
 
 def make_env(config: RunConfig, world: WorldConfig) -> VecFrameStack:
-    env = Sb3VecEnv(RobotVectorEnv(config.num_envs, world, config.make_task()), config.seed)
+    env = Sb3VecEnv(
+        RobotVectorEnv(config.num_envs, world, config.make_task(), train_only=True), config.seed
+    )
     return VecFrameStack(env, config.frame_stack)
 
 
