@@ -3,12 +3,12 @@
 import json
 from collections.abc import Iterator
 
-import mujoco as mj
 import pytest
 import torch
 
 pytest.importorskip("mujoco_warp")
 
+import mujoco as mj
 import warp as wp
 from robots_gym import OPEN_DUCK_MINI, WorldConfig
 
