@@ -1,5 +1,12 @@
 version: "3"
 
+# The tasks every Python module shares (setup, check, fmt) are in the devcontainer image.
+includes:
+  shared:
+    taskfile: '{{env "ROBOTS_TASKS"}}/python.yml'
+    flatten: true
+    optional: true
+
 # `go-task gpu:train CPU=70 GPU=80` uses that much of the computer, in percent. $ROBOTS_CPU and $ROBOTS_GPU
 # do the same for everything, and win.
 env:
@@ -11,33 +18,15 @@ vars:
   EXTRA:
     sh: command -v nvidia-smi >/dev/null && echo cuda || echo cpu
   RUN: uv run --extra {{.EXTRA}}
+  # With the warp extra: its practices run on the processor too.
+  SYNC: --extra {{.EXTRA}} --extra warp
   WARP: uv run --extra cuda --extra warp
 
 tasks:
-  setup:
-    desc: Install dependencies, install the git hooks
-    cmds:
-      - task: sync
-      - pre-commit install --config "${ROBOTS_HOOKS:?run this in the devcontainer}"
-
   sync:
     desc: Install dependencies (EXTRA=cpu|cuda, detected by default)
     cmds:
       - uv sync --extra {{.EXTRA}}
-
-  # With the warp extra: its practices run on the processor too.
-  check:
-    desc: The git hooks on every file (lint, format, types), then the tests
-    cmds:
-      - uv sync --locked --inexact --extra {{.EXTRA}} --extra warp
-      - pre-commit run --all-files --config "${ROBOTS_HOOKS:?run this in the devcontainer}"
-      - uv run --no-sync pytest -q
-
-  fmt:
-    desc: Format and autofix
-    cmds:
-      - "{{.RUN}} ruff format ."
-      - "{{.RUN}} ruff check --fix ."
 
   train:
     desc: "Train a policy (pass -- configs/goal.toml [--name x] [--resume])"
