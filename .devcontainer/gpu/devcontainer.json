@@ -1,6 +1,6 @@
 {
   "name": "robots (gpu)",
-  "image": "ghcr.io/timroboticus/robots-dev:0.1.0-gpu",
+  "image": "ghcr.io/timroboticus/robots-dev:0.1.3-gpu",
   "runArgs": ["--gpus=all"],
   "containerEnv": {
     "DISPLAY": "${localEnv:DISPLAY}",
