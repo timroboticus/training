@@ -8,9 +8,12 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from training.gpu import preflight
+from training.gpu.checks import Checks, fallen, weights
+from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
 from training.gpu.robots import DECISION_HZ, Network, Robots, Spread, ahead_left_up, rotation
-from training.gpu.stairs import FALLEN_M, FALLEN_UP, MOST, WALK_RAD, mirrored_senses
+from training.gpu.stairs import MOST, WALK_RAD, mirrored_senses
 
 FRAMES = 5
 AHEAD_MPS, BACK_MPS, SIDE_MPS, TURN_RAD_S = 1.0, 0.5, 0.5, 1.5
@@ -30,6 +33,15 @@ GRAVITY = 9.81
 class Legs:
     """An environment for rsl-rl: an empty floor, and wishes that change all the time."""
 
+    CHECKS = Checks(fallen_up=0.5, fallen_m=0.33)
+    REWARD = {
+        "speed": 1.0, "fast": 5.0, "turning": 1.0, "precise": 1.0, "drift": 1.0, "upright": -2.0,
+        "wobble": -0.05, "strides": 3.0, "lifted": -0.3, "jerk": -0.006, "smooth": -0.003,
+        "torque": -0.03, "limits": -1.0, "itself": -0.2, "narrow": -2.0, "arms": -0.02,
+    }  # fmt: skip
+    PACE = Pace(start=(0.0, 0.2), up=0.1, down=0.05, resumed=(0.2, 0.7))
+    """Faster wishes as it follows them well."""
+
     def __init__(
         self,
         robot: dict[str, Any],
@@ -42,10 +54,15 @@ class Legs:
         boxes: int = 0,
         things: int = 0,
         contacts: int = 40,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
+        curriculum: dict[str, Any] | None = None,
     ) -> None:
         """`arms_moved` is the share of robots whose arms someone else moves, as an operator does
         with hands, to poses that change now and then, carrying up to `load_kg` in each hand."""
         torch.manual_seed(seed)
+        self.checks = self.CHECKS.changed(checks)
+        self.weights = weights(self.REWARD, reward)
         spread_by = Spread(friction=(0.45, 1.0)) if spread else None
         self.robots = r = Robots(robot, num_envs, None, spread_by, boxes, contacts, things)
         self.num_envs, self.num_actions = num_envs, len(r.joints)
@@ -68,7 +85,7 @@ class Legs:
         low, high = CHANGES_PER_S
         share = torch.rand(num_envs, 1, device=r.device)
         self._changes = (low + (high - low) * share) / DECISION_HZ
-        self.level = torch.rand(num_envs, device=r.device) * 0.2
+        self.level = Level(num_envs, r.device, self.PACE.changed(curriculum))
         self._stand = r.qpos[0].clone()
         self._stand[:3] = torch.tensor([0.0, 0.0, self.stand_m + 0.005], device=r.device)
         self._stand[r._q] = r.start
@@ -79,9 +96,6 @@ class Legs:
         self._restart(everyone)
         r.forward()
         self._frames = self._row()[:, None].repeat(1, FRAMES, 1)
-
-    def resumed(self) -> None:
-        self.level = 0.2 + 0.5 * torch.rand_like(self.level)
 
     def _restart(self, mask: torch.Tensor) -> None:
         r, n = self.robots, self.num_envs
@@ -99,7 +113,7 @@ class Legs:
     def _wishes(self) -> torch.Tensor:
         """Speed ahead and to the left, and turning left."""
         n, device = self.num_envs, self.device
-        share = EASY + (1 - EASY) * self.level
+        share = EASY + (1 - EASY) * self.level.values
         u = 2 * torch.rand(n, 3, device=device) - 1
         ahead = torch.where(u[:, 0] > -0.3, (u[:, 0] + 0.3) / 1.3 * AHEAD_MPS, 0.0)
         ahead = torch.where(u[:, 0] < -0.6, (u[:, 0] + 0.6) / 0.4 * BACK_MPS, ahead)
@@ -175,18 +189,16 @@ class Legs:
         r.forward()
         self.episode_length_buf += 1
 
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        fallen = broken | (r.up[:, 2] < FALLEN_UP) | (r.qpos[:, 2] < FALLEN_M)
-        rewards, off, log = self._judge(whole, actions, fallen)
+        fell = fallen(r, self.checks)
+        rewards, off, log = self._judge(whole, actions, fell)
         self._before, self._last = self._last, whole.clone()
         self._off += off / self.max_episode_length
 
         late = self.episode_length_buf >= self.max_episode_length
-        done = fallen | late
-        good = late & ~fallen & (self._off < 0.25)
-        self.level = (self.level + 0.1 * good - 0.05 * (done & ~good)).clamp(0, 1)
-        log["/falls per minute"] = fallen.float().mean() * 60 * DECISION_HZ
-        log["/level"] = self.level.mean()
+        done = fell | late
+        self.level.update(done, late & self.success())
+        log["/falls per minute"] = fell.float().mean() * 60 * DECISION_HZ
+        log |= self.level.log()
         fast = self._wish[:, 0] > 0.7
         if fast.any():
             log["/goes when asked for over 0.7"] = self._going()[fast, 0].mean()
@@ -209,11 +221,40 @@ class Legs:
             self.get_observations(),
             rewards,
             done,
-            {"time_outs": late & ~fallen, "log": log},
+            {"time_outs": late & ~fell, "log": log},
         )
 
+    def success(self) -> torch.Tensor:
+        """Standing, and near the wishes so far."""
+        return ~fallen(self.robots, self.checks) & (self._off < 0.25)
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r = self.robots
+
+        def fast() -> None:
+            self._wish[:] = torch.tensor([0.9, 0.0, 0.0], device=self.device)
+            preflight.ahead(r, 0.8)
+
+        def landing() -> None:
+            self._wish[:] = torch.tensor([0.3, 0.0, 0.0], device=self.device)
+            self._air.fill_(0.4)
+
+        def stepping_in_place() -> None:
+            self._wish.zero_()
+            preflight.lift(r, 0.2)
+
+        return preflight.walking(self) | {
+            "fast": fast,
+            "turning": preflight.as_is,
+            "precise": preflight.as_is,
+            "drift": preflight.as_is,
+            "strides": landing,
+            "lifted": stepping_in_place,
+            preflight.SUCCESS: preflight.as_is,
+        }
+
     def _judge(
-        self, whole: torch.Tensor, correction: torch.Tensor, fallen: torch.Tensor
+        self, whole: torch.Tensor, correction: torch.Tensor, fell: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, dict]:
         r = self.robots
         going = self._going()
@@ -232,31 +273,36 @@ class Legs:
         self._air = torch.where(down, 0.0, self._air + 1 / DECISION_HZ)
         beyond = (r.low + 0.02 - r.angles).clamp(0) + (r.angles - r.high + 0.02).clamp(0)
         apart = (place[:, 0] - place[:, 1]).norm(dim=1)
+        w = self.weights
         parts = {
-            "speed": 2.0 * torch.exp(-walks.square() / 0.06) - 1.0 * walks,
+            "speed": w["speed"] * (2.0 * torch.exp(-walks.square() / 0.06) - 1.0 * walks),
             # Without this it stays at the speed that the designers' policy knows.
-            "fast": 5.0 * (torch.minimum(going[:, 0], wanted) - KNOWN_MPS) * (wanted > KNOWN_MPS),
-            "turning": 1.5 * torch.exp(-spins.square() / 0.25) - 0.3 * spins,
+            "fast": w["fast"]
+            * (torch.minimum(going[:, 0], wanted) - KNOWN_MPS)
+            * (wanted > KNOWN_MPS),
+            "turning": w["turning"] * (1.5 * torch.exp(-spins.square() / 0.25) - 0.3 * spins),
             # Slow walks and short turns, and not turning back after a turn.
-            "precise": torch.exp(-walks.square() / 0.01) + torch.exp(-spins.square() / 0.04),
-            "drift": -3.0 * drift_m.clamp(max=0.5) - 1.5 * drift_rad.clamp(max=1.0),
-            "upright": -2.0 * (1 - r.up[:, 2]),
-            "wobble": -0.05 * r.gyro[:, :2].square().sum(1),
-            "strides": 3.0 * strides,
-            "lifted": -0.3 * lifted,
-            "jerk": -0.006 * (whole - self._last).square().sum(1),
-            "smooth": -0.003 * (whole - 2 * self._last + self._before).square().sum(1),
-            "torque": -0.03 * (r.torques / r.limits).square().sum(1),
-            "limits": -1.0 * beyond.sum(1),
-            "itself": -0.2 * r.touches(boxes=False).clamp(max=5),
-            "narrow": -2.0 * (0.12 - apart).clamp(min=0),
+            "precise": w["precise"]
+            * (torch.exp(-walks.square() / 0.01) + torch.exp(-spins.square() / 0.04)),
+            "drift": w["drift"] * (-3.0 * drift_m.clamp(max=0.5) - 1.5 * drift_rad.clamp(max=1.0)),
+            "upright": w["upright"] * (1 - r.up[:, 2]),
+            "wobble": w["wobble"] * r.gyro[:, :2].square().sum(1),
+            "strides": w["strides"] * strides,
+            "lifted": w["lifted"] * lifted,
+            "jerk": w["jerk"] * (whole - self._last).square().sum(1),
+            "smooth": w["smooth"] * (whole - 2 * self._last + self._before).square().sum(1),
+            "torque": w["torque"] * (r.torques / r.limits).square().sum(1),
+            "limits": w["limits"] * beyond.sum(1),
+            "itself": w["itself"] * r.touches(boxes=False).clamp(max=5),
+            "narrow": w["narrow"] * (0.12 - apart).clamp(min=0),
             # Its arms are what hits things beside it.
-            "arms": -0.02 * correction[:, self._arms].square().sum(1) * ~self.arms.others,
+            "arms": w["arms"] * correction[:, self._arms].square().sum(1) * ~self.arms.others,
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
-        reward = torch.where(fallen, -10.0, 0.1 * total).nan_to_num()
+        reward = torch.where(fell, -10.0, 0.1 * total).nan_to_num()
         return reward, (walks + 0.3 * spins).nan_to_num(), log
 
 

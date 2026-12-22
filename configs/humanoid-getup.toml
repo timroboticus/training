@@ -28,3 +28,27 @@ lam = 0.95
 entropy_coef = 0.001
 num_learning_epochs = 4
 num_mini_batches = 4
+
+# What each term of the reward weighs (ADR 0042).
+[reward]
+head = 0.3
+below = -2.0
+upright = 0.1
+under = 0.5
+hips = 1.5
+stance = 2.0
+calm = 1.0
+jerk = -0.002
+torque = -0.02
+speed = -0.0005
+limits = -0.5
+itself = -0.05
+
+# How the starts are drawn (ADR 0042).
+[curriculum]
+target = 0.5
+forget = 0.995
+spread = 0.3
+next = 0.5
+family = 0.4
+resumed = 0.5

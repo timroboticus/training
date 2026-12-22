@@ -25,3 +25,15 @@ lam = 0.95
 entropy_coef = 0.001
 num_learning_epochs = 4
 num_mini_batches = 4
+
+# What each term of the reward weighs (ADR 0042).
+[reward]
+"new floor" = 1.0
+touching = -4.0
+steering = -0.3
+head = -0.05
+fallen = -40.0
+
+# What counts as fallen, held and the like (ADR 0042).
+[checks]
+fallen_up = 0.6

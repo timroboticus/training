@@ -13,9 +13,12 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from training.gpu import checks as check
+from training.gpu import preflight
+from training.gpu.curriculum import Pace
 from training.gpu.legs import ARM_RAD_S, FRAMES, Legs
 from training.gpu.robots import DECISION_HZ, Network, rotation
-from training.gpu.stairs import FALLEN_M, FALLEN_UP, MOST, WALK_RAD
+from training.gpu.stairs import MOST, WALK_RAD
 
 WALK = (1.0, 0.5, 1.5)
 """What an action of 1 asks of the walk: ahead (m/s), to the left (m/s), turning left (rad/s)."""
@@ -31,7 +34,6 @@ TABLE_HALF_M = ((0.2, 0.6), (0.2, 0.4))
 BLOCK_HALF_M = ((0.015, 0.04), (0.015, 0.04), (0.025, 0.06))
 IN_M = (0.05, 0.25)
 """From the table's near edge to the block's middle."""
-LIFTED_M = 0.05
 
 
 def width_m(angle: torch.Tensor) -> torch.Tensor:
@@ -59,6 +61,13 @@ def yaw_quat(yaw: torch.Tensor) -> torch.Tensor:
 class TablePick(Legs):
     """An environment for rsl-rl."""
 
+    REWARD = {
+        "near": 1.0, "open": 0.3, "shut": 1.0, "facing": 0.3, "touch": 0.5, "grip": 2.0,
+        "lift": 30.0, "held": 3.0, "pushed": -2.0, "bumps": -0.2, "change": -0.05, "beyond": -0.5,
+    }  # fmt: skip
+    PACE = Pace(start=(0.0, 0.0), up=0.05, down=0.02)
+    """Tables further away and turned more."""
+
     def __init__(
         self,
         robot: dict[str, Any],
@@ -67,8 +76,14 @@ class TablePick(Legs):
         episode_s: float = 15.0,
         spread: bool = True,
         seed: int = 0,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
+        curriculum: dict[str, Any] | None = None,
     ) -> None:
-        super().__init__(robot, num_envs, episode_s, spread, seed, boxes=1, things=1, contacts=80)
+        super().__init__(
+            robot, num_envs, episode_s, spread, seed, boxes=1, things=1, contacts=80,
+            checks=checks, reward=reward, curriculum=curriculum,
+        )  # fmt: skip
         r, n, device = self.robots, num_envs, self.device
         self.legs = Network(Path(legs), device) if legs else None
         names = [j["name"] for j in r.joints]
@@ -78,7 +93,7 @@ class TablePick(Legs):
         self._arm_low, self._arm_high = r.low[self._arm], r.high[self._arm]
         jaws = r.host.jnt_range[[r.host.joint(h["joint"]).id for h in r.roles.hands]]
         self._jaw_low, self._jaw_high = torch.tensor(jaws.T, device=device, dtype=torch.float32)
-        self._pads = torch.stack(r.pads)
+        self._pads = check.pads(r)
         self.num_actions = 3 + len(self._arm) + 2
         # Random steps near a table knock it over; random arms only miss.
         self.noise_shares = (0.3, 0.3, 0.3) + (1.0,) * (self.num_actions - 3)
@@ -90,7 +105,6 @@ class TablePick(Legs):
         self._block_half = torch.zeros(n, 3, device=device)
         self._rest = torch.zeros(n, 3, device=device)
         self._held_s = torch.zeros(n, device=device)
-        self.level = torch.zeros(n, device=device)
         self._ready = True
         self._restart(torch.ones(n, dtype=torch.bool, device=device))
         r.forward()
@@ -104,7 +118,7 @@ class TablePick(Legs):
         u = lambda *shape: torch.rand(*shape, device=device)  # noqa: E731
         heading = 2 * torch.atan2(r.qpos[:, 6], r.qpos[:, 3])
         front = torch.stack([-torch.sin(heading), torch.cos(heading)], 1)
-        level = self.level
+        level = self.level.values
         turn = (2 * u(n) - 1) * (0.3 + 1.2 * level)
         way = torch.stack(
             [front[:, 0] * torch.cos(turn) - front[:, 1] * torch.sin(turn),
@@ -147,9 +161,6 @@ class TablePick(Legs):
         self._act = torch.where(mask[:, None], 0.0, self._act)
         self._held_s = torch.where(mask, 0.0, self._held_s)
 
-    def resumed(self) -> None:
-        pass
-
     # What it knows
 
     def _frame(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -188,11 +199,72 @@ class TablePick(Legs):
 
     def gripped(self) -> torch.Tensor:
         """Whether a hand holds the thing between both its pads."""
-        return self._touching().reshape(self.num_envs, 2, 2).all(2).any(1)
+        return check.gripped(self._touching())
 
     def _touching(self) -> torch.Tensor:
-        """Which of the four pads, left hand's first, touch the block."""
-        return self.robots.pairs_touch(self._pads.flatten(), self.robots.things)
+        """Which pads of each hand touch the block."""
+        return check.pads_touching(self.robots, self.robots.things)
+
+    def success(self) -> torch.Tensor:
+        """Held up for a second."""
+        return self._held_s > 1.0
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r, q = self.robots, self.robots.thing_q[0]
+        squeeze = torch.zeros(self.num_envs, self.num_actions, device=self.device)
+        squeeze[:, 13:15] = -1.0
+
+        def grip() -> torch.Tensor:
+            """A cube as wide as the first hand's jaws are apart, and a little more, between its
+            pads, as `width_m` has the gripper."""
+            hand = r.roles.hands[0]
+            angle = r.qpos[:, r.hand_q[0]]
+            pad, face = hand["pad_m"], hand["face_m"]
+            width = pad[0] * torch.sin(angle) + pad[1] * torch.cos(angle) + face
+            half = (width / 2 + 0.002)[:, None, None].expand(-1, 1, 3)
+            r.shape_things(preflight.everyone(self), half)
+            r.qpos[:, q : q + 3] = r.geom_pos[:, self._pads[0]].mean(1)
+            r.qpos[:, q + 3 : q + 7] = torch.tensor([1.0, 0, 0, 0], device=self.device)
+            r.forward()
+            self._jaw_at = r.qpos[:, r.hand_q].clone()
+            return squeeze
+
+        def lifted() -> torch.Tensor:
+            grip()
+            self._rest[:, 2] = r.qpos[:, q + 2] - 0.1
+            return squeeze
+
+        def coming() -> torch.Tensor:
+            r.qpos[:, r.hand_q] = self._jaw_high
+            self._jaw_at = self._jaw_high.repeat(self.num_envs, 1)
+            r.qpos[:, q : q + 3] = r.geom_pos[:, self._pads[0]].mean(1)
+            r.qpos[:, q + 2] += 0.1
+            r.forward()
+            return -squeeze
+
+        def pushed() -> None:
+            self._rest[:, :2] += 0.1
+
+        def held() -> torch.Tensor:
+            lifted()
+            self._held_s.fill_(1.5)
+            return squeeze
+
+        return {
+            "near": preflight.as_is,
+            "open": coming,
+            "shut": grip,
+            "facing": preflight.as_is,
+            "touch": grip,
+            "grip": grip,
+            "lift": lifted,
+            "held": lifted,
+            "pushed": pushed,
+            "bumps": lambda: preflight.boxed(r, r.feet[0]),
+            "change": preflight.shaken(self),
+            "beyond": lambda: 2 * squeeze,
+            preflight.SUCCESS: held,
+        }
 
     def _known(self) -> torch.Tensor:
         r = self.robots
@@ -211,7 +283,7 @@ class TablePick(Legs):
             torch.cos(table_yaw)[:, None], self._table[:, 4:] * 2, hands.flatten(1),
             (thing[:, None] - hands).flatten(1) * 3, r.qpos[:, r.hand_q], arms,
             r.speeds[:, self._arm] * 0.1, r.gyro * 0.3, r.up, at[:, 2:3],
-            self._touching().float(), ((block[:, 2] - self._rest[:, 2]) * 10)[:, None],
+            self._touching().flatten(1).float(), ((block[:, 2] - self._rest[:, 2]) * 10)[:, None],
             self._act, (self.episode_length_buf / self.max_episode_length)[:, None],
         ]  # fmt: skip
         return torch.cat(columns, 1)
@@ -227,7 +299,7 @@ class TablePick(Legs):
     # What it does
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
-        r, n = self.robots, self.num_envs
+        r = self.robots
         a = actions.clamp(-1.0, 1.0)
         # Beyond its end an action changes nothing, so trying a little less would teach nothing.
         beyond = (actions.abs() - 1.0).clamp(min=0).square().sum(1)
@@ -255,13 +327,12 @@ class TablePick(Legs):
         self.episode_length_buf += 1
 
         block, _ = self._block()
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        fallen = broken | (r.up[:, 2] < FALLEN_UP) | (r.qpos[:, 2] < FALLEN_M)
+        fell = check.fallen(r, self.checks)
         dropped = block[:, 2] < self._table[:, 3] - 0.05
-        touching = self._touching().reshape(n, 2, 2)
-        gripped = self.gripped()
+        touching = self._touching()
+        gripped = check.gripped(touching)
         lift = (block[:, 2] - self._rest[:, 2]).clamp(0.0, 0.15)
-        held = gripped & (lift > LIFTED_M)
+        held = check.lifted(lift, gripped, self.checks)
         self._held_s = torch.where(held, self._held_s + 1 / DECISION_HZ, 0.0)
         apart = (self._hands() - block[:, None]).norm(dim=-1)
         near = apart.amin(1)
@@ -274,39 +345,41 @@ class TablePick(Legs):
         thing = self._local(block)
         facing = thing[:, 0] / thing[:, :2].norm(dim=1).clamp(min=1e-3)
         moved = (block[:, :2] - self._rest[:, :2]).norm(dim=1) * ~gripped
+        w = self.weights
         parts = {
-            "near": -0.5 * near.clamp(max=3.0) + torch.exp(-near / 0.1) + torch.exp(-near / 0.03),
-            "open": 0.3 * opening,
-            "shut": 1.0 * closing,
-            "facing": 0.3 * facing,
-            "touch": 0.5 * touching.flatten(1).float().sum(1),
-            "grip": 2.0 * gripped,
-            "lift": 30.0 * lift * gripped,
-            "held": 3.0 * held,
-            "pushed": -2.0 * moved.clamp(max=0.3),
-            "bumps": -0.2 * r.touches(boxes=True).clamp(max=5),
-            "change": -0.05 * change,
-            "beyond": -0.5 * beyond,
+            "near": w["near"]
+            * (-0.5 * near.clamp(max=3.0) + torch.exp(-near / 0.1) + torch.exp(-near / 0.03)),
+            "open": w["open"] * opening,
+            "shut": w["shut"] * closing,
+            "facing": w["facing"] * facing,
+            "touch": w["touch"] * touching.flatten(1).float().sum(1),
+            "grip": w["grip"] * gripped,
+            "lift": w["lift"] * lift * gripped,
+            "held": w["held"] * held,
+            "pushed": w["pushed"] * moved.clamp(max=0.3),
+            "bumps": w["bumps"] * r.touches(boxes=True).clamp(max=5),
+            "change": w["change"] * change,
+            "beyond": w["beyond"] * beyond,
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
         reward = 0.1 * total
-        reward = torch.where(fallen, -5.0, torch.where(dropped, -3.0, reward)).nan_to_num()
+        reward = torch.where(fell, -5.0, torch.where(dropped, -3.0, reward)).nan_to_num()
+        self.parts = parts
         log = {f"/reward {k}": v.float().nan_to_num().mean() for k, v in parts.items()}
 
         late = self.episode_length_buf >= self.max_episode_length
-        done = fallen | dropped | late
-        success = self._held_s > 1.0
-        self.level = (self.level + 0.05 * (done & success) - 0.02 * (done & ~success)).clamp(0, 1)
-        log["/falls per minute"] = fallen.float().mean() * 60 * DECISION_HZ
+        done = fell | dropped | late
+        self.level.update(done, self.success())
+        log["/falls per minute"] = fell.float().mean() * 60 * DECISION_HZ
         log["/gripped"] = gripped.float().mean()
         log["/between"] = between.any(1).float().mean()
         log["/held"] = held.float().mean()
         if late.any():
             log["/held at the end"] = (self._held_s[late] > 0.5).float().mean()
-        log["/level"] = self.level.mean()
+        log |= self.level.log()
         self._restart(done)
         r.forward()
         row = self._row()
         self._frames = torch.where(done[:, None, None], row[:, None], self._frames)
-        return self.get_observations(), reward, done, {"time_outs": late & ~fallen, "log": log}
+        return self.get_observations(), reward, done, {"time_outs": late & ~fell, "log": log}

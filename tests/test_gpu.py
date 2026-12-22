@@ -12,7 +12,7 @@ if not torch.cuda.is_available():
 
 from robots_gym import HUMANOID, WorldConfig
 
-from training.gpu import course, kneel, legs, roam, stairs, table
+from training.gpu import course, kneel, legs, preflight, roam, stairs, table
 from training.gpu.robots import Robots, cast
 
 
@@ -38,6 +38,22 @@ def test_a_block_between_the_pads_counts_as_gripped(with_hands: dict) -> None:
     r.qpos[:, q : q + 3] = pads.mean(1)
     r.forward()
     assert env.gripped().all()
+
+
+def test_the_preflight_finds_pads_that_are_elsewhere(with_hands: dict) -> None:
+    env = table.TablePick(with_hands, 8, spread=False)
+    assert preflight.check(env) == ([], [])
+    hand = with_hands["roles"]["arms"][0]["hand"]
+    wrong = {
+        **with_hands,
+        "roles": {**with_hands["roles"], "arms": [dict(a) for a in with_hands["roles"]["arms"]]},
+    }
+    wrong["roles"]["arms"][0]["hand"] = {
+        **hand,
+        "pads": [with_hands["roles"]["legs"][0]["foot"], hand["pads"][1]],
+    }
+    problems, _ = preflight.check(table.TablePick(wrong, 8, spread=False))
+    assert any(p.startswith("grip ") for p in problems)
 
 
 @pytest.fixture(scope="module")

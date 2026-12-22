@@ -28,3 +28,23 @@ lam = 0.95
 entropy_coef = 0.001
 num_learning_epochs = 4
 num_mini_batches = 4
+
+# What each term of the reward weighs (ADR 0042).
+[reward]
+near = 1.0
+precise = 3.0
+still = 1.0
+upright = 1.0
+lifts = -0.3
+apart = 1.0
+jerk = -0.002
+torque = -0.05
+speed = -0.0005
+limits = -0.5
+itself = -0.05
+
+# What counts as fallen, held and the like (ADR 0042).
+[checks]
+fallen_up = 0.5
+fallen_m = 0.5
+head_m = 0.28

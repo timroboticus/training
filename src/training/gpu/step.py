@@ -8,6 +8,8 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from training.gpu import preflight
+from training.gpu.checks import Checks, fallen, weights
 from training.gpu.getup import FRAMES, WAYS, observe, standing
 from training.gpu.kneel import HEAD_M
 from training.gpu.kneel import mirrored as kneel_mirrored
@@ -30,6 +32,12 @@ class Step:
     trunk's origin, ahead and left as the trunk is turned, how far it should turn to the right, and
     1: what `walker.rs` gets from the operator, who measures it again every step."""
 
+    CHECKS = Checks(fallen_up=0.5, fallen_m=0.5, head_m=HEAD_M)
+    REWARD = {
+        "near": 1.0, "precise": 3.0, "still": 1.0, "upright": 1.0, "lifts": -0.3, "apart": 1.0,
+        "jerk": -0.002, "torque": -0.05, "speed": -0.0005, "limits": -0.5, "itself": -0.05,
+    }  # fmt: skip
+
     def __init__(
         self,
         robot: dict[str, Any],
@@ -43,8 +51,12 @@ class Step:
         push_mps: float = 0.0,
         spread: bool = True,
         seed: int = 0,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
     ) -> None:
         torch.manual_seed(seed)
+        self.checks = self.CHECKS.changed(checks)
+        self.weights = weights(self.REWARD, reward)
         body = body_joints(robot)
         limits = [torque_limits_nm[j["motor"]] for j in body]
         self.robots = r = Robots(robot, num_envs, limits, Spread() if spread else None)
@@ -75,9 +87,6 @@ class Step:
         r.forward()
         self.apart_m = float(self._feet()[0].norm(dim=1)[0])
         self._frames = self._row()[:, None].repeat(1, FRAMES, 1)
-
-    def resumed(self) -> None:
-        pass
 
     def _feet(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """From the right foot to the left, their middle, and where they face (left of ahead)."""
@@ -163,12 +172,11 @@ class Step:
         r.step()
         r.forward()
         self.episode_length_buf += 1
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        fell = (r.up[:, 2] < 0.5) | (r.qpos[:, 2] + HEAD_M * r.up[:, 2] < 0.5)
-        rewards, log = self._judge(actions, broken | fell)
+        fell = fallen(r, self.checks)
+        rewards, log = self._judge(actions, fell)
         self._last = actions.clone()
         late = self.episode_length_buf >= self.max_episode_length
-        done = broken | fell | late
+        done = fell | late
         log["/fell"] = fell.float().mean()
         if late.any():
             log["/miss cm at the end"] = 100 * self.miss_m[late].mean()
@@ -185,8 +193,38 @@ class Step:
         row = self._row()
         frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
         self._frames = torch.where(done[:, None, None], row[:, None], frames)
-        extras = {"time_outs": late & ~broken & ~fell, "log": log}
+        extras = {"time_outs": late & ~fell, "log": log}
         return self.get_observations(), rewards, done, extras
+
+    def success(self) -> torch.Tensor:
+        """Standing within 2 cm of the place, turned as wished."""
+        _, middle, facing = self._feet()
+        miss = (middle - self.goal).norm(dim=1)
+        turned = wrapped(facing - self.goal_turn).abs()
+        return ~fallen(self.robots, self.checks) & (miss < 0.02) & (turned < 0.05)
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r = self.robots
+
+        def there() -> None:
+            _, middle, facing = self._feet()
+            self.goal, self.goal_turn = middle, facing
+
+        def lifting() -> None:
+            preflight.lift(r, 0.2)
+            self.lifts.fill_(5.0)
+
+        def apart() -> torch.Tensor:
+            return (self._feet()[0].norm(dim=1) - self.apart_m).abs() > 0.05
+
+        return preflight.walking(self) | {
+            "near": there,
+            "precise": there,
+            "still": there,
+            "lifts": lifting,
+            "apart": lambda: preflight.posed(r, r._q, r.low, r.high, apart),
+            preflight.SUCCESS: there,
+        }
 
     def _judge(self, actions: torch.Tensor, over: torch.Tensor) -> tuple[torch.Tensor, dict]:
         r = self.robots
@@ -206,21 +244,25 @@ class Step:
         beyond = (r.low + 0.02 - r.angles).clamp(0) + (r.angles - r.high + 0.02).clamp(0)
         legs = torch.ones(self.num_actions, device=r.device)
         legs[self.arms.arm] = 0.0
+        w = self.weights
         parts = {
-            "near": 1.0 * torch.exp(-((miss / 0.08) ** 2)) * torch.exp(-((turned / 0.3) ** 2)),
-            "precise": 3.0 * precise * both * (0.5 + 0.5 * calm),
-            "still": 1.0 * both * calm * over_feet * torch.exp(-((miss / 0.03) ** 2)),
-            "upright": 1.0 * (r.up[:, 2] - 1),
-            "lifts": -0.3 * lifted.float().sum(1) * (self.lifts > 4),
-            "apart": -3.0 * (apart - self.apart_m).abs().clamp(min=0.03) + 0.09,
-            "jerk": -0.002 * ((actions - self._last).square() * legs).sum(1),
-            "torque": -0.05 * (r.torques / r.limits).square().sum(1),
-            "speed": -0.0005 * r.speeds.square().sum(1),
-            "limits": -0.5 * beyond.sum(1),
-            "itself": -0.05 * r.touches(boxes=False).clamp(max=5),
+            "near": w["near"]
+            * torch.exp(-((miss / 0.08) ** 2))
+            * torch.exp(-((turned / 0.3) ** 2)),
+            "precise": w["precise"] * precise * both * (0.5 + 0.5 * calm),
+            "still": w["still"] * both * calm * over_feet * torch.exp(-((miss / 0.03) ** 2)),
+            "upright": w["upright"] * (r.up[:, 2] - 1),
+            "lifts": w["lifts"] * lifted.float().sum(1) * (self.lifts > 4),
+            "apart": w["apart"] * (-3.0 * (apart - self.apart_m).abs().clamp(min=0.03) + 0.09),
+            "jerk": w["jerk"] * ((actions - self._last).square() * legs).sum(1),
+            "torque": w["torque"] * (r.torques / r.limits).square().sum(1),
+            "speed": w["speed"] * r.speeds.square().sum(1),
+            "limits": w["limits"] * beyond.sum(1),
+            "itself": w["itself"] * r.touches(boxes=False).clamp(max=5),
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         return torch.where(over, -10.0, 0.1 * total).nan_to_num(), log
 

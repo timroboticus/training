@@ -17,6 +17,7 @@ import warp as wp
 from robots_gym import OPEN_DUCK_MINI, WorldConfig
 
 from training.gpu.duck import NM_PER_RAD_S, NM_PER_VOLT, Duck, Ducks, mirrored
+from training.gpu.preflight import check
 from training.gpu.train import make_env, runner_config, save_network
 
 CONFIG = Path(__file__).parent.parent / "configs" / "duck-walk.toml"
@@ -110,3 +111,8 @@ def test_one_round_of_learning(robot: dict, tmp_path: Path) -> None:
     runner.learn(1)
     save_network(runner.alg.get_policy(), tmp_path / "walk.bin")
     assert (tmp_path / "walk.bin").stat().st_size > 4 * 215 * 256
+
+
+def test_every_term_and_success_fire_where_they_must(robot: dict) -> None:
+    env = make_env(tomllib.loads(CONFIG.read_text()), robot, num_envs=8, spread=False, device="cpu")
+    assert check(env) == ([], [])

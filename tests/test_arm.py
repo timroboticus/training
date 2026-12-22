@@ -17,6 +17,7 @@ from robots_gym import SO101, PickTask, WorldConfig
 
 from training.gpu.arm import Arms
 from training.gpu.pick import Pick
+from training.gpu.preflight import check
 from training.gpu.scripted import pick
 from training.gpu.train import make_env, runner_config
 
@@ -141,3 +142,9 @@ def test_one_round_of_learning(robot: dict, tmp_path: Path) -> None:
     step = 2 * env._most / (env.arms.high - env.arms.low)
     expected = (last + step * theirs).clamp(-1, 1)
     np.testing.assert_allclose(policy(row["policy"].numpy()), expected, atol=1e-4)
+
+
+def test_every_term_and_success_fire_where_they_must(robot: dict) -> None:
+    settings = tomllib.loads(CONFIG.read_text())
+    env = make_env(settings, robot, num_envs=8, scripted=4, spread=False, device="cpu")
+    assert check(env) == ([], [])

@@ -16,9 +16,12 @@ import torch
 from robots_gym.capacity import gpu_share
 from rsl_rl.runners import OnPolicyRunner
 
+from training.gpu import curriculum, preflight
 from training.gpu.auto import num_envs
 
 RESUMED_RATE = 1e-4
+UNFIRED_ITERATIONS = 200
+"""After so many iterations, a practice in which a term that pays has never fired stops."""
 
 TASKS = {
     "course": "training.gpu.course:Course",
@@ -35,8 +38,10 @@ TASKS = {
 
 
 def make_env(config: dict[str, Any], robot: dict[str, Any], **changes: Any) -> Any:
+    """With the config's `[checks]`, `[reward]` and `[curriculum]` tables, where it has them."""
     module, _, name = TASKS[config["task"]].partition(":")
-    settings = {"num_envs": config["num_envs"], **config["env"], **changes}
+    tables = {k: config[k] for k in ("checks", "reward", "curriculum") if k in config}
+    settings = {"num_envs": config["num_envs"], **config["env"], **tables, **changes}
     return getattr(importlib.import_module(module), name)(robot, **settings)
 
 
@@ -102,14 +107,18 @@ def train(
     run: Path,
     minutes: float | None,
     resume: Path | None,
+    check: bool = True,
 ) -> None:
+    """`check` runs the preflight first."""
     config = tomllib.loads(config_path.read_text())
     if run.exists():
         raise SystemExit(f"{run} already exists: pass another --name")
+    robot = json.loads(robot_path.read_text())
+    if check and preflight.run(config, robot):
+        raise SystemExit("the preflight failed: see above, or pass --no-preflight")
     run.mkdir(parents=True)
     shutil.copy(config_path, run / "config.toml")
     shutil.copy(robot_path, run / "robot.json")
-    robot = json.loads(robot_path.read_text())
     config["num_envs"] = num_envs(config, robot, run)
     env = make_env(config, robot)
     runner = OnPolicyRunner(env, runner_config(config), str(run), device=str(env.device))
@@ -126,8 +135,7 @@ def train(
         runner.alg.get_policy().distribution.std_param.data.fill_(config["init_std"])
         for value in runner.alg.get_policy().parameters():
             value.requires_grad_(False)
-        if hasattr(env, "resumed"):
-            env.resumed()
+        curriculum.resumed(env)
     # Some actions can't bear as much noise as others.
     most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device=env.device)
     card = gpu_share()
@@ -135,6 +143,7 @@ def train(
         torch.cuda.set_per_process_memory_fraction(card, env.device)
     limit_s = 60 * (minutes or config["minutes"])
     began = rested = time.monotonic()
+    watch = preflight.Watch(env.weights, config.get("unfired_iterations", UNFIRED_ITERATIONS))
 
     class OutOfTime(Exception):
         pass
@@ -157,6 +166,9 @@ def train(
             value.requires_grad_(learns)
         if iteration % 50 == 0:
             save_network(runner.alg.get_policy(), run / "policy.bin")
+        if unfired := watch(runner.logger.ep_extras):
+            print(f"{run}: stops, as {', '.join(unfired)} never paid in {watch.iterations} rounds")
+            raise OutOfTime
         if share >= 1:
             raise OutOfTime
 
@@ -177,10 +189,12 @@ def main() -> None:
     parser.add_argument("--name", required=True, help="run folder under runs/")
     parser.add_argument("--minutes", type=float, help="instead of the config's")
     parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
+    parser.add_argument("--no-preflight", action="store_true", help="practice without the probes")
     args = parser.parse_args()
     np.set_printoptions(precision=3, suppress=True)
     torch.backends.cuda.matmul.allow_tf32 = True
-    train(args.config, args.robot, Path("runs") / args.name, args.minutes, args.resume)
+    run = Path("runs") / args.name
+    train(args.config, args.robot, run, args.minutes, args.resume, not args.no_preflight)
 
 
 if __name__ == "__main__":

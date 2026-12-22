@@ -293,6 +293,33 @@ legs that it walks on.
 
 No outside force ever helps it. The times are for an RTX 4070 Ti.
 
+### Checked before practice
+
+Each practice says what counts as fallen, gripped, lifted, placed or knelt through `training.gpu.checks`, which finds
+feet, knees and pads by their roles. Before `humanoid:train`, `arm:train` and `duck:train` practise, a preflight puts 8
+robots without spread in states where each term of the reward and the success test must fire, and steps once. It
+stops when one doesn't, and says which terms have no such state (root ADR 0042). `--no-preflight` skips it.
+
+```sh
+go-task preflight -- configs/humanoid-table-pick.toml           # the robot from runs/, made as for practice
+go-task preflight -- configs/humanoid-getup-hands.toml --robot runs/robot-hands.json
+go-task reward:audit -- configs/humanoid-legs.toml              # each term's mean, spread and how often it fires
+```
+
+`reward:audit` steps 64 robots for 200 decisions with random actions, and with scripted ones: robots-gym's rule for the
+arm, otherwise none (the walking policy alone, or standing still). A practice also stops when a term that pays has never
+fired after 200 rounds (`unfired_iterations` in the config, 0 for never).
+
+A practice's config may have these tables. What it leaves out keeps the practice's own value; a name that the practice
+doesn't have is an error.
+
+- `[reward]`: the weight of each term, by the name that the logs show after `/reward`.
+- `[checks]`: thresholds of `training.gpu.checks.Checks`, such as `fallen_up` or `lifted_m`.
+- `[curriculum]`: for course, duck, legs, table and stairs, how each robot's level moves: `start` (a range),
+  `up` after an episode that went well, `down` after one that didn't (or `target`, the share that should go well),
+  `resumed` (a range, for `--resume`) and `redraw_at_top`. For getting up, how its starts are drawn: `target`,
+  `forget`, `spread`, `next`, `family` and `resumed`.
+
 ## The Open Duck Mini
 
 A printed robot of 2 kg learns to walk from nothing: no policy of others, and no recorded movements. A rhythm says which foot should
@@ -364,7 +391,8 @@ Everything other modules and users may rely on. If it's not listed here, it's in
 - `training.policies.TrainedPolicy(run, frame_stack)`: a trained run as
   `(observations, signals, is_first_step) -> actions`.
 - `training.cost.count_macs(policy)`: multiply-accumulates of one decision.
-- The `humanoid:*` and `arm:*` commands and their configs. Not the Python code in `training.gpu`.
+- The `humanoid:*`, `arm:*` and `duck:*` commands and their configs, with their `[reward]`, `[checks]` and
+  `[curriculum]` tables, `go-task preflight` and `go-task reward:audit`. Not the Python code in `training.gpu`.
 
 ## Development
 

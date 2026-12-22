@@ -9,6 +9,9 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from training.gpu import preflight
+from training.gpu.checks import Checks, fallen, weights
+from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
 from training.gpu.robots import (
     DECISION_HZ,
@@ -34,7 +37,6 @@ AWAY = -9.0
 LOWEST_M, HIGHEST_M = 0.02, 0.14
 AHEAD_M = torch.arange(-0.3, 0.75, 0.1)
 LEFT_M = torch.arange(-0.2, 0.25, 0.1)
-FALLEN_UP, FALLEN_M = 0.5, 0.33
 
 
 Ground = Callable[[torch.Tensor], torch.Tensor]
@@ -70,6 +72,15 @@ class Stairs:
     """An environment for rsl-rl. Most robots have a flight up and down again ahead of them, the
     rest walk about on a flat floor."""
 
+    CHECKS = Checks(fallen_up=0.5, fallen_m=0.33)
+    REWARD = {
+        "speed": 2.0, "progress": 1.5, "turning": 0.75, "upright": -2.0, "wobble": -0.05,
+        "strides": 3.0, "hanging": -0.3, "jerk": -0.006, "smooth": -0.003, "torque": -0.03,
+        "limits": -1.0, "itself": -0.2, "narrow": -2.0, "arms": -0.02,
+    }  # fmt: skip
+    PACE = Pace(start=(0.0, 0.2), up=0.05, down=0.04, redraw_at_top=True)
+    """Getting over makes the next stairs steeper. Falling and standing still make them lower."""
+
     def __init__(
         self,
         robot: dict[str, Any],
@@ -79,8 +90,13 @@ class Stairs:
         flat: float = 0.25,
         spread: bool = True,
         seed: int = 0,
+        checks: dict[str, Any] | None = None,
+        reward: dict[str, float] | None = None,
+        curriculum: dict[str, Any] | None = None,
     ) -> None:
         torch.manual_seed(seed)
+        self.checks = self.CHECKS.changed(checks)
+        self.weights = weights(self.REWARD, reward)
         limits = [torque_limits_nm[j["motor"]] for j in body_joints(robot)]
         spread_by = Spread(friction=(0.45, 1.0)) if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES + RAILS, contacts=60)
@@ -103,7 +119,7 @@ class Stairs:
         self._flat = torch.arange(num_envs, device=r.device) < flat * num_envs
         # Each robot always goes the same way, or going down would make the way up too steep.
         self._down = torch.arange(num_envs, device=r.device) >= (1 - 0.2) * num_envs
-        self.level = torch.rand(num_envs, device=r.device) * 0.2
+        self.level = Level(num_envs, r.device, self.PACE.changed(curriculum))
         self.any_height = False
         self._stand = r.qpos[0].clone()
         self._stand[:3] = torch.tensor([0.0, 0.0, self.stand_m + 0.005], device=r.device)
@@ -113,7 +129,7 @@ class Stairs:
 
     @property
     def rise(self) -> torch.Tensor:
-        return LOWEST_M + (HIGHEST_M - LOWEST_M) * self.level
+        return LOWEST_M + (HIGHEST_M - LOWEST_M) * self.level.values
 
     def ground(self, along: torch.Tensor) -> torch.Tensor:
         """Height of the ground at some places of each robot, given by their y."""
@@ -129,7 +145,7 @@ class Stairs:
             return low + (high - low) * torch.rand(n, *shape, device=device)
 
         if self.any_height:
-            self.level = torch.where(mask, between(0, 1), self.level)
+            self.level.values = torch.where(mask, between(0, 1), self.level.values)
         tread, landing, first = between(0.25, 0.34), between(0.8, 1.2), between(0.4, 1.2)
         deep = tread[:, None].repeat(1, BOXES)
         deep[:, FLIGHT] = landing
@@ -254,31 +270,24 @@ class Stairs:
         r.step()
         r.forward()
         self.episode_length_buf += 1
-        broken = ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
-        here = self.ground(r.qpos[:, 1:2])[:, 0]
-        # Its trunk may be over the next step while it still stands on the last one.
-        below = r.qpos[:, 2] - here < FALLEN_M - 0.6 * here.gt(0) * self.rise
-        fallen = broken | (r.up[:, 2] < FALLEN_UP) | below
-        rewards, log = self._judge(whole, correction, fallen)
+        fell = self.fallen()
+        rewards, log = self._judge(whole, correction, fell)
         self._before, self._last = self._last, whole.clone()
         # Also when a student moves the robot: with any other number back, the teacher falls.
         self._fed = torch.where(self._raw.abs() >= MOST, self._raw, whole)
 
-        over = ~self._flat & (r.qpos[:, 1] > self._ends[:, -1] + 0.4)
+        over = self.success()
         late = self.episode_length_buf >= self.max_episode_length
-        # Getting over makes the next stairs steeper. Falling and standing still make them lower.
-        failed = (fallen | late) & ~over & ~self._flat
-        step = over * 0.05 - failed * 0.04
-        self.level = (self.level + step).clamp(0, 1)
-        top = over & (self.level >= 1)
-        self.level = torch.where(top, torch.rand_like(self.level), self.level)
-        done = fallen | late | over
+        failed = (fell | late) & ~over & ~self._flat
+        done = fell | late | over
+        self.level.update(done, over, ~self._flat)
         for name, ones in (("up", ~self._down & ~self._flat), ("down", self._down)):
             log[f"/rise cm {name}"] = 100 * self.rise[ones].mean()
             ended = ((over | failed) & ones).sum()
             if ended:
                 log[f"/over {name}"] = (over & ones).sum() / ended
-        log["/falls per minute"] = fallen.float().mean() * 60 * DECISION_HZ
+        log["/falls per minute"] = fell.float().mean() * 60 * DECISION_HZ
+        log |= self.level.log()
         self._restart(done)
         if self.noise:
             shoved = torch.rand(self.num_envs, 1, device=r.device) < 0.005
@@ -286,9 +295,45 @@ class Stairs:
         again = self._flat & (torch.rand(self.num_envs, device=r.device) < 0.008)
         self._own = torch.where(again[:, None], self._wishes(), self._own)
         r.forward()
-        extras = {"time_outs": (late | over) & ~fallen, "log": log}
-        self.fallen, self.over = fallen, over
+        extras = {"time_outs": (late | over) & ~fell, "log": log}
+        self.fell, self.over = fell, over
         return self.get_observations(), rewards, done, extras
+
+    def fallen(self) -> torch.Tensor:
+        r = self.robots
+        here = self.ground(r.qpos[:, 1:2])[:, 0]
+        # Its trunk may be over the next step while it still stands on the last one.
+        low = self.checks.fallen_m - 0.6 * here.gt(0) * self.rise
+        return fallen(r, self.checks, here, low)
+
+    def success(self) -> torch.Tensor:
+        """Over the stairs."""
+        return ~self._flat & (self.robots.qpos[:, 1] > self._ends[:, -1] + 0.4)
+
+    def probes(self) -> dict[str, preflight.Probe]:
+        r = self.robots
+
+        def at_the_edge() -> None:
+            # A foot's middle a little before the first step, its toe over it.
+            long = float(r.host.geom_size[r.feet[0].item()].max())
+            foot = r.geom_pos[:, r.feet[0], 1]
+            r.qpos[:, 1] += self._ends[:, 0] - foot - 0.3 * long
+            r.forward()
+
+        def landing() -> None:
+            self._air.fill_(0.4)
+
+        def over() -> None:
+            r.qpos[:, 1] = self._ends[:, -1] + 0.5
+            r.forward()
+
+        return preflight.walking(self) | {
+            "progress": lambda: preflight.ahead(r, 0.4),
+            "turning": preflight.as_is,
+            "strides": landing,
+            "hanging": at_the_edge,
+            preflight.SUCCESS: over,
+        }
 
     def _judge(
         self, whole: torch.Tensor, correction: torch.Tensor, fallen: torch.Tensor
@@ -317,24 +362,26 @@ class Stairs:
         beyond = (r.low + 0.02 - r.angles).clamp(0) + (r.angles - r.high + 0.02).clamp(0)
         apart = (place[:, 0] - place[:, 1]).norm(dim=1)
         arms = torch.tensor([j["name"] in r.roles.arm_joints for j in r.joints], device=r.device)
+        w = self.weights
         parts = {
-            "speed": 2.0 * torch.exp(-off / 0.04),
-            "progress": 1.5 * progress * ~self._flat,
-            "turning": 0.75 * torch.exp(-spin / 0.25),
-            "upright": -2.0 * (1 - r.up[:, 2]),
-            "wobble": -0.05 * r.gyro[:, :2].square().sum(1),
-            "strides": 3.0 * strides,
-            "hanging": -0.3 * hanging,
-            "jerk": -0.006 * (whole - self._last).square().sum(1),
-            "smooth": -0.003 * (whole - 2 * self._last + self._before).square().sum(1),
-            "torque": -0.03 * (r.torques / r.limits).square().sum(1),
-            "limits": -1.0 * beyond.sum(1),
-            "itself": -0.2 * r.touches(boxes=False).clamp(max=5),
-            "narrow": -2.0 * (0.12 - apart).clamp(min=0),
-            "arms": -0.02 * correction[:, arms].square().sum(1),
+            "speed": w["speed"] * torch.exp(-off / 0.04),
+            "progress": w["progress"] * progress * ~self._flat,
+            "turning": w["turning"] * torch.exp(-spin / 0.25),
+            "upright": w["upright"] * (1 - r.up[:, 2]),
+            "wobble": w["wobble"] * r.gyro[:, :2].square().sum(1),
+            "strides": w["strides"] * strides,
+            "hanging": w["hanging"] * hanging,
+            "jerk": w["jerk"] * (whole - self._last).square().sum(1),
+            "smooth": w["smooth"] * (whole - 2 * self._last + self._before).square().sum(1),
+            "torque": w["torque"] * (r.torques / r.limits).square().sum(1),
+            "limits": w["limits"] * beyond.sum(1),
+            "itself": w["itself"] * r.touches(boxes=False).clamp(max=5),
+            "narrow": w["narrow"] * (0.12 - apart).clamp(min=0),
+            "arms": w["arms"] * correction[:, arms].square().sum(1),
         }
         total = sum(parts.values())
         assert isinstance(total, torch.Tensor)
+        self.parts = parts
         log = {f"/reward {name}": value.nan_to_num().mean() for name, value in parts.items()}
         return torch.where(fallen, -10.0, 0.1 * total).nan_to_num(), log
 
