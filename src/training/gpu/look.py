@@ -147,6 +147,10 @@ def main() -> None:
     if args.live == bool(args.out):
         parser.error("either --out FOLDER or --live")
     env = make_env(config, robot, num_envs=2 if args.live else args.robots, spread=False)
+    # Help that a practice gives while it trains is off: this shows the network alone.
+    if hasattr(env, "led"):
+        env.led = 0.0
+        env.reset()
     if args.live:
         return live(env, args.run, args.start, args.follow)
     network = Network(args.run / "policy.bin", env.device)
