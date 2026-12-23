@@ -62,8 +62,10 @@ CLEAR_M = 0.2
 """From the trunk to a table's edge, at least."""
 PRESS_M = 0.01
 """A gripper that holds is told to be this much narrower than the thing."""
-STAND_OFF_M = 0.2
+STAND_OFF_M = 0.25
 """How near a table's edge the walk takes the trunk."""
+TUCKED_M = 0.24
+"""How far ahead of the trunk it carries a thing."""
 GRASP_M = 0.42
 """How far ahead of the trunk a thing is easy to grip."""
 REACH_M = 0.4
@@ -171,6 +173,7 @@ class Whole:
         "grip": 3.0,
         "lift": 3.0,
         "carry": 4.0,
+        "tuck": 3.0,
         "lower": 3.0,
         "release": 5.0,
         "placed": 20.0,
@@ -305,7 +308,7 @@ class Whole:
         self._legs = tensor(legs, torch.long)
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
-        self._resting = per_env().bool()
+        self._resting, self._held_out = per_env().bool(), per_env().bool()
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
         self.steadying = Network(Path(steadied), device) if guided and steadied else None
@@ -694,7 +697,8 @@ class Whole:
         # With the thing lower than the table ahead it waits a step away until it is raised.
         # And it does not walk off with a thing that still rests on its table.
         near_mark = (self._seeks - at[:, :2]).norm(dim=1) < 0.65
-        waits = self._resting | (self._low_in_hand & near_mark)
+        # Nor with the thing at arm's length: the legs can't carry it there.
+        waits = self._resting | self._held_out | (self._low_in_hand & near_mark)
         # Nor does it walk its knees into a table: the arm does the rest from a step away.
         tables = self._tables
         off = at[:, None, :2] - tables[..., :2]
@@ -709,7 +713,8 @@ class Whole:
         angle = torch.atan2(aside, ahead)
         long = far > 0.15
         go = go & (long | ~blocked)
-        stride = ~blocked * 0.4 * torch.cos(angle).clamp(min=0)
+        # At a table it first steps back: its feet have no room to turn there.
+        stride = torch.where(blocked, -0.15, 0.4 * torch.cos(angle).clamp(min=0))
         # A long way: it turns to it and walks. A short way: one step ahead, back or aside, and
         # not slower than the walk can step; the walk learned these one at a time.
         along = ahead.abs() > aside.abs()
@@ -719,12 +724,13 @@ class Whole:
                 [
                     torch.where(long, stride, along * pace * ahead.sign()),
                     torch.where(long, 0.0, ~along * pace * aside.sign()),
-                    torch.where(long, 1.5 * angle, 0.0).clamp(-1, 1),
+                    torch.where(long & ~blocked, 1.5 * angle, 0.0).clamp(-1, 1),
                 ],
                 1,
             )
             * go[:, None]
         )
+        self._wish = wish
         told = self._told[:, self._body]
         # It remembers what it said itself, as where it learned, not what the legs were told.
         seen = torch.cat([wish, r.gyro, -r.up, r.angles - r.start, r.speeds, self._said], 1)
@@ -811,6 +817,11 @@ class Whole:
         self._seeks = self._mark[:, :2].clone()
         self._holds = gripped
         self._resting = gripped & (s["bottom"] - s["ground"] < 0.02) & (s["off"] > 0.1)
+        # With a way to go it holds the thing close to its body, as a person would.
+        out = ((thing[:, :2] - at[:, :2]) * front).sum(1)
+        on_the_way = gripped & (s["off"] > 0.5)
+        tucked = on_the_way * torch.exp(-(out - TUCKED_M).clamp(min=0) / 0.08)
+        self._held_out = on_the_way & (out > TUCKED_M + 0.1)
         self._settled = s["stands"] & (s["off"] < 0.1)
         follow = 0 * far
         if shown is not None:
@@ -887,6 +898,7 @@ class Whole:
                 + torch.exp(-s["off"] / 0.15)
                 + torch.exp(-s["off"] / 0.03)
             ),
+            "tuck": w["tuck"] * tucked,
             "lower": w["lower"] * (has & close) * torch.exp(-depth / 0.02),
             "release": w["release"] * letting,
             "placed": w["placed"] * on * (1 + free * (1 + away)),
@@ -1049,6 +1061,7 @@ class Whole:
             "grip": held,
             "lift": lifted,
             "carry": lifted,
+            "tuck": held,
             "lower": lowered,
             "release": stands,
             "placed": stands,
