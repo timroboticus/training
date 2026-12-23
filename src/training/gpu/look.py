@@ -150,7 +150,7 @@ def main() -> None:
     # Help that a practice gives while it trains is off: this shows the network alone.
     if hasattr(env, "led"):
         env.led = 0.0
-        env.reset()
+        env._led.zero_()
     if args.live:
         return live(env, args.run, args.start, args.follow)
     network = Network(args.run / "policy.bin", env.device)
