@@ -831,14 +831,15 @@ class Whole:
         miss = torch.stack([held[:, 0] - TUCKED_M[0], held[:, 1].abs() - TUCKED_M[1]], 1).norm(
             dim=1
         )
-        on_the_way = gripped & (s["off"] > 0.5)
+        on_the_way = gripped & (s["off"] > 0.5) & ~self._resting
         tucked = on_the_way * (torch.exp(-miss / 0.1) + (1 - miss / 0.5).clamp(min=0)) / 2
         self._settled = s["there"]
         follow = 0 * far
         if shown is not None:
             miss = (mine[:, self._legs] - shown[0]).square().mean(1)
             # By how near, all the way: a sharp peak pays nothing to legs that don't follow yet.
-            follow = shown[1] * (1 - miss / 2).clamp(min=-1)
+            # Never less than nothing: else whatever starts the guide, such as lifting, would cost.
+            follow = shown[1] * (1 - miss / 4).clamp(min=0)
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
         walks = far > REACH_M
         way = to_goal / far.clamp(min=1e-3)[:, None]
