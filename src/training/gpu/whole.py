@@ -62,7 +62,7 @@ CLEAR_M = 0.2
 """From the trunk to a table's edge, at least."""
 PRESS_M = 0.01
 """A gripper that holds is told to be this much narrower than the thing."""
-REACH_M = 0.5
+REACH_M = 0.4
 """Nearer than this, the trunk need not come."""
 DOWN_M = 0.045
 """A foot whose middle is lower than this stands."""
