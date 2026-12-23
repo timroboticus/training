@@ -103,6 +103,31 @@ def test_what_does_not_move_stays_where_it_is_put(
     assert height[0] < height[1] - 0.3
 
 
+SHELF = """
+<mujoco>
+  <worldbody>
+    <geom type="plane" size="5 5 .1"/>
+    <geom type="box" size=".3 .3 .02" pos="0 0 -9"/>
+    <geom type="box" size=".3 .3 .02" pos="3 0 -9"/>
+    <body pos="0 0 1.2"><freejoint/><geom type="box" size=".1 .1 .1" mass="1"/></body>
+  </worldbody>
+</mujoco>
+"""
+
+
+@pytest.mark.parametrize("simulator", ["warp", "mujoco"])
+def test_a_box_that_was_moved_far_is_solid(simulator: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ROBOTS_PHYSICS", simulator)
+    boxes = physics.make(mj.MjModel.from_xml_string(SHELF), 2, 10, device="cpu")
+    boxes.own("geom_size")
+    boxes.state("geom_xpos")[0, 1, 2] = 0.8
+    for _ in range(40):
+        boxes.step()
+    boxes.forward()
+    height = boxes.state("qpos")[:, 2]
+    assert height[0] > 0.9 > height[1]
+
+
 def test_plain_mujoco_gives_the_same_bits_on_any_number_of_threads(
     robot: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

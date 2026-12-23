@@ -169,6 +169,8 @@ class MujocoPhysics(Physics):
             for model in self._models:
                 # Else MuJoCo takes a geom at its body's place, whatever `geom_pos` says.
                 model.geom_sameframe[self._statics] = 0
+                # Its tree of what doesn't move is from where things were when it was compiled.
+                model.opt.disableflags |= mj.mjtDisableBit.mjDSBL_MIDPHASE
         views = [_field(m, name) for m in self._models]
         if name in SHAPES:
             views = [v.reshape(len(v), *SHAPES[name]) for v in views]
