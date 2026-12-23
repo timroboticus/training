@@ -113,12 +113,16 @@ def main() -> None:
     parser.add_argument(
         "--picture-hz", type=float, default=DECISION_HZ, help="new pictures a second, if fewer"
     )
+    parser.add_argument("--robots", type=int, default=2048)
+    parser.add_argument(
+        "--led", type=float, default=0.15, help="share of the time until the student walks alone"
+    )
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
     config = tomllib.loads(args.config.read_text())
     run = Path("runs") / args.name
     run.mkdir(parents=True)
-    env = make_env(config, json.loads(args.robot.read_text()), num_envs=2048)
+    env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
     env.any_height = True
     teacher = Network(args.teacher, env.device)
     obs = env.get_observations()
@@ -133,9 +137,9 @@ def main() -> None:
     while (share := (time.monotonic() - began) / (60 * args.minutes)) < 1:
         for group in adam.param_groups:
             group["lr"] = 1e-3 * (1 - 0.95 * share)
-        seen, wanted = [], []
+        seen, wanted, weights = [], [], []
         # At first the teacher walks most of the robots.
-        leads = 0.0 if args.resume else max(0.0, 1 - share / 0.15)
+        leads = 0.0 if args.resume or not args.led else max(0.0, 1 - share / args.led)
         led = torch.rand(env.num_envs, 1, device=env.device) < leads
         with torch.no_grad():
             for _ in range(ROLLOUT):
@@ -145,13 +149,15 @@ def main() -> None:
                     student.obs_normalizer.update(mine)
                 seen.append(mine)
                 wanted.append(right)
+                # A practice may say which moments matter more, as those before an edge.
+                weights.append(env.matters() if hasattr(env, "matters") else led[:, 0] * 0 + 1)
                 chosen = torch.where(led, right, student(mine)).clamp(-MOST, MOST)
                 obs, _, done, _ = env.act(chosen, torch.zeros_like(chosen))
                 senses.look(done)
                 over += float((env.over & ~led[:, 0]).sum())
                 failed = (done & ~env.over) & ~env._flat & ~led[:, 0]
                 fell += float(failed.sum())
-        x, y = torch.cat(seen), torch.cat(wanted)
+        x, y, w = torch.cat(seen), torch.cat(wanted), torch.cat(weights)
         total = torch.zeros((), device=env.device)
         for _ in range(EPOCHS):
             for pick in torch.randperm(len(x), device=env.device).chunk(BATCHES):
@@ -159,7 +165,8 @@ def main() -> None:
                 flip = torch.rand(len(a), device=env.device) < 0.5
                 a = torch.where(flip[:, None], senses.mirrored(a), a)
                 b = torch.where(flip[:, None], b[:, r.mirror] * r.mirror_sign, b)
-                loss = torch.nn.functional.smooth_l1_loss(student(a), b)
+                off = torch.nn.functional.smooth_l1_loss(student(a), b, reduction="none").mean(1)
+                loss = (off * w[pick]).sum() / w[pick].sum()
                 adam.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(student.mlp.parameters(), 1.0)
