@@ -19,7 +19,7 @@ from tensordict import TensorDict
 
 from training.gpu import checks as check
 from training.gpu import preflight
-from training.gpu.contract import HUMANOID
+from training.gpu.contract import HUMANOID, walk_row
 from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
 from training.gpu.layout import Mirror, Observed, Row, flipped, negated, same, signs
@@ -199,6 +199,8 @@ class Whole:
         motions: str | None = None,
         guided: bool = False,
         led: float = 0.0,
+        steadied: str | None = None,
+        midstep: float = 0.5,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
         reward: dict[str, float] | None = None,
@@ -299,6 +301,10 @@ class Whole:
         self._legs = tensor(legs, torch.long)
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
         self.led, self._led = led, per_env().bool()
+        self.midstep = midstep
+        self.steadying = Network(Path(steadied), device) if guided and steadied else None
+        self._rows = per_env(HUMANOID["frames"], 9 + 3 * len(r.joints))
+        self._anew = ~per_env().bool()
         self._walks = None
         self.prior = self._recorded(Path(motions), motion_kinds) if motions else None
         if motions:
@@ -396,8 +402,8 @@ class Whole:
         qpos[:, r._q] += 0.03 * torch.randn(n, len(r.joints), device=device)
         qvel = 0.05 * torch.randn_like(r.qvel)
         if self._walks is not None:
-            # Half of the tries that have somewhere to walk start in the middle of a recorded step.
-            moving = ((kind == FAR) | (kind == CARRY)) & (u() < 0.5)
+            # Some of the tries that have somewhere to walk start in the middle of a recorded step.
+            moving = ((kind == FAR) | (kind == CARRY)) & (u() < self.midstep)
             walk_q, walk_v = self._walks
             frame = torch.randint(0, len(walk_q), (n,), device=device)
             q, v = walk_q[frame], walk_v[frame]
@@ -518,6 +524,7 @@ class Whole:
         self._walked = torch.where(mask, 0.0, self._walked)
         self._said = torch.where(chosen, 0.0, self._said)
         self._led = torch.where(mask, u() < self.led, self._led)
+        self._anew = self._anew | mask
 
         self._act = torch.where(chosen, 0.0, self._act)
         self._before = torch.where(chosen, 0.0, self._before)
@@ -668,8 +675,15 @@ class Whole:
         wish = torch.stack([ahead, 0 * ahead, go * (1.5 * angle).clamp(-1, 1)], 1)
         told = self._told[:, self._body]
         # It remembers what it said itself, as where it learned, not what the legs were told.
-        seen = [wish, r.gyro, -r.up, r.angles - r.start, r.speeds, self._said]
-        self._said = self.walking(torch.cat(seen, 1))
+        seen = torch.cat([wish, r.gyro, -r.up, r.angles - r.start, r.speeds, self._said], 1)
+        self._said = self.walking(seen)
+        if self.steadying is not None:
+            # With an arm held out it falls without the correction that it has in robots-gym.
+            row = walk_row(seen, len(r.joints))[:, None]
+            frames = torch.cat([self._rows[:, 1:], row], 1)
+            self._rows = torch.where(self._anew[:, None, None], row, frames)
+            self._anew = torch.zeros_like(self._anew)
+            self._said = self._said + self.steadying(self._rows.flatten(1))
         wanted = r.start + WALK_RAD * self._said.clamp(-WALK_MOST, WALK_MOST)
         return ((wanted - told) / STEP_RAD).clamp(-MOST, MOST)[:, self._legs], go
 

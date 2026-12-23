@@ -13,6 +13,9 @@ episode_s = 20.0
 # Where tries begin, as shares.
 guided = true
 led = 0.7
+midstep = 0.15
+# The correction of the walk that robots-gym ships, from `python -m robots_gym.get humanoid`.
+steadied = "/home/timothy/Projects/robots/modules/training/.venv/lib/python3.12/site-packages/robots_gym/robots/humanoid/legs.bin"
 motions = "/home/timothy/Projects/robots/artifacts/motions"
 
 [env.starts]
