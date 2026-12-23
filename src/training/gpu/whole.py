@@ -940,7 +940,7 @@ class Whole:
         won = self.success()
         late = self.episode_length_buf >= self.max_episode_length
         done = fell | dropped | late | won
-        self._ended = {"fell": fell, "dropped": dropped, "late": late, "won": won}
+        self.ended = {"fell": fell, "dropped": dropped, "late": late, "won": won}
         self.level.update(done, won, self.kind <= AT)
         ended = torch.bincount(self.kind[done], minlength=len(KINDS))
         wins = torch.bincount(self.kind[done & won], minlength=len(KINDS))
