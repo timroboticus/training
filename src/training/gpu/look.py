@@ -2,7 +2,7 @@
 practice logs. It runs in plain MuJoCo on the processor, so it can run beside a training.
 
     python -m training.gpu.look runs/NAME --out pictures/ [--start KIND] [--robots 32]
-    python -m training.gpu.look runs/NAME --live [--start KIND]
+    python -m training.gpu.look runs/NAME --live [--start KIND] [--follow 'runs/NAME-*']
 
 `--live` opens a window instead, and reads the network again whenever the training writes it.
 
@@ -74,11 +74,16 @@ class Camera:
         return self._renderers[robot].render()
 
 
-def live(env: Any, run: Path, start: str | None) -> None:
-    """One robot in a window, try after try, each kind of start in turn."""
+def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
+    """One robot in a window, try after try, each kind of start in turn. With `follow` it shows
+    the network of whichever run of that pattern was written last, so it outlives a run."""
     import mujoco.viewer
 
-    file = run / "policy.bin"
+    def newest() -> Path:
+        files = list(Path().glob(f"{follow}/policy.bin")) if follow else []
+        return max(files, key=lambda f: f.stat().st_mtime, default=run / "policy.bin")
+
+    file = newest()
     kinds = [start] if start else list(getattr(env, "starts", [None]))
     body = env.robots if hasattr(env, "robots") else env.arms
     model = body.physics.model(0)
@@ -90,6 +95,7 @@ def live(env: Any, run: Path, start: str | None) -> None:
         obs = env.get_observations()
         while w.is_running():
             began = time.monotonic()
+            file = newest()
             if file.exists() and file.stat().st_mtime != read:
                 try:
                     network, read = Network(file, env.device), file.stat().st_mtime
@@ -123,6 +129,7 @@ def main() -> None:
     parser.add_argument("run", type=Path, help="a run's folder, with config.toml and policy.bin")
     parser.add_argument("--out", type=Path, help="a folder for the strips")
     parser.add_argument("--live", action="store_true", help="a window that follows the training")
+    parser.add_argument("--follow", help="with --live: runs to follow, such as 'runs/whole-*'")
     parser.add_argument("--start", help="a kind of start, for a practice that has `begin`")
     parser.add_argument("--robots", type=int, default=32)
     parser.add_argument("--shown", type=int, default=2, help="robots that get a strip")
@@ -141,7 +148,7 @@ def main() -> None:
         parser.error("either --out FOLDER or --live")
     env = make_env(config, robot, num_envs=2 if args.live else args.robots, spread=False)
     if args.live:
-        return live(env, args.run, args.start)
+        return live(env, args.run, args.start, args.follow)
     network = Network(args.run / "policy.bin", env.device)
     if args.level is not None:
         env.level.values.fill_(args.level)
