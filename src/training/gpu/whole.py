@@ -62,6 +62,10 @@ CLEAR_M = 0.2
 """From the trunk to a table's edge, at least."""
 PRESS_M = 0.01
 """A gripper that holds is told to be this much narrower than the thing."""
+STAND_OFF_M = 0.2
+"""How near a table's edge the walk takes the trunk."""
+GRASP_M = 0.42
+"""How far ahead of the trunk a thing is easy to grip."""
 REACH_M = 0.4
 """Nearer than this, the trunk need not come."""
 DOWN_M = 0.045
@@ -300,7 +304,7 @@ class Whole:
         legs = [i for i in range(len(r.joints)) if i not in set(self._arm.tolist())]
         self._legs = tensor(legs, torch.long)
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
-        self._low_in_hand = per_env().bool()
+        self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
         self.steadying = Network(Path(steadied), device) if guided and steadied else None
@@ -672,13 +676,43 @@ class Whole:
             return None
         r = self.robots
         at, front, left = self._frame()
-        to = self._seeks - at[:, :2]
-        far = to.norm(dim=1)
-        angle = torch.atan2((to * left).sum(1), (to * front).sum(1))
+        thing = self._thing()[0][:, :2]
+        # With the thing in its hand, the thing is to come over the mark; before that, the thing
+        # is to come within reach, ahead of the trunk.
+        reach = at[:, :2] + GRASP_M * front
+        gap = torch.where(self._holds[:, None], self._seeks - thing, thing - reach)
+        ahead, aside = (gap * front).sum(1), (gap * left).sum(1)
+        far = gap.norm(dim=1)
         # With the thing lower than the table ahead it waits a step away until it is raised.
-        go = (far > REACH_M) & ~(self._low_in_hand & (far < 0.65))
-        ahead = go * (far - REACH_M + 0.1).clamp(max=0.4) * torch.cos(angle).clamp(min=0)
-        wish = torch.stack([ahead, 0 * ahead, go * (1.5 * angle).clamp(-1, 1)], 1)
+        waits = self._low_in_hand & ((self._seeks - at[:, :2]).norm(dim=1) < 0.65)
+        # Nor does it walk its knees into a table: the arm does the rest from a step away.
+        tables = self._tables
+        off = at[:, None, :2] - tables[..., :2]
+        cos, sin = torch.cos(tables[..., 2]), torch.sin(tables[..., 2])
+        inside = torch.stack(
+            [cos * off[..., 0] + sin * off[..., 1], cos * off[..., 1] - sin * off[..., 0]], -1
+        )
+        edge = (inside.abs() - tables[..., 4:6]).clamp(min=0).norm(dim=-1).amin(1)
+        go = (far > 0.06) & ~waits & ~self._settled & (edge > STAND_OFF_M)
+        angle = torch.atan2(aside, ahead)
+        long = far > 0.15
+        # A long way: it turns to it and walks. A short way: one step ahead, back or aside, and
+        # not slower than the walk can step; the walk learned these one at a time.
+        along = ahead.abs() > aside.abs()
+        pace = (1.5 * far).clamp(min=0.12, max=0.2)
+        wish = (
+            torch.stack(
+                [
+                    torch.where(
+                        long, 0.4 * torch.cos(angle).clamp(min=0), along * pace * ahead.sign()
+                    ),
+                    torch.where(long, 0.0, ~along * pace * aside.sign()),
+                    torch.where(long, 1.5 * angle, 0.0).clamp(-1, 1),
+                ],
+                1,
+            )
+            * go[:, None]
+        )
         told = self._told[:, self._body]
         # It remembers what it said itself, as where it learned, not what the legs were told.
         seen = torch.cat([wish, r.gyro, -r.up, r.angles - r.start, r.speeds, self._said], 1)
@@ -762,7 +796,9 @@ class Whole:
         style = self.prior.pay(was, moved) if self.prior and w["style"] else 0 * far
         coming = torch.where(fresh, 0.0, (self._far - far) * DECISION_HZ)
         self._far = far
-        self._seeks = goal[:, :2].clone()
+        self._seeks = self._mark[:, :2].clone()
+        self._holds = gripped
+        self._settled = s["stands"] & (s["off"] < 0.1)
         follow = 0 * far
         if shown is not None:
             miss = (mine[:, self._legs] - shown[0]).square().mean(1)
@@ -864,6 +900,7 @@ class Whole:
         won = self.success()
         late = self.episode_length_buf >= self.max_episode_length
         done = fell | dropped | late | won
+        self._ended = {"fell": fell, "dropped": dropped, "late": late, "won": won}
         self.level.update(done, won, self.kind <= AT)
         ended = torch.bincount(self.kind[done], minlength=len(KINDS))
         wins = torch.bincount(self.kind[done & won], minlength=len(KINDS))
