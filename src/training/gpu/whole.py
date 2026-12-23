@@ -164,6 +164,7 @@ class Whole:
         "lift": 3.0,
         "carry": 4.0,
         "lower": 3.0,
+        "release": 5.0,
         "placed": 20.0,
         "strides": 2.0,
         "upright": -2.0,
@@ -678,6 +679,10 @@ class Whole:
         aloft = torch.where(close, 1.0, aloft)
         depth = (s["bottom"] - self._tables[:, 1, 3]).abs()
         away = (near / 0.15).clamp(max=1)
+        # On its mark the thing counts as held, so that letting go of it costs nothing.
+        has = gripped | s["there"]
+        nearest = apart.argmin(1, keepdim=True)
+        letting = jaws.gather(1, nearest)[:, 0] * s["there"]
         feet = r.geom_pos[:, r.feet]
         down = feet[..., 2] < DOWN_M
         slid = (feet[..., :2] - self._feet_at[..., :2]).norm(dim=-1) * DECISION_HZ
@@ -700,12 +705,13 @@ class Whole:
             "gaze": w["gaze"] * (sight * view[:, :, 1]).sum(1),
             "open": w["open"] * opening,
             "shut": w["shut"] * closing,
-            "grip": w["grip"] * gripped,
-            "lift": w["lift"] * gripped * aloft,
+            "grip": w["grip"] * has,
+            "lift": w["lift"] * has * aloft,
             "carry": w["carry"]
-            * (gripped & (aloft > 0.3))
+            * (has & (aloft > 0.3))
             * (torch.exp(-s["off"] / 1.0) + torch.exp(-s["off"] / 0.15)),
-            "lower": w["lower"] * (gripped & close) * torch.exp(-depth / 0.02),
+            "lower": w["lower"] * (has & close) * torch.exp(-depth / 0.02),
+            "release": w["release"] * letting,
             "placed": w["placed"] * s["there"] * (1 + s["placed"].float() * (1 + away)),
             "strides": w["strides"] * strides,
             "upright": w["upright"] * (1 - r.up[:, 2]),
@@ -862,6 +868,7 @@ class Whole:
             "lift": lifted,
             "carry": lifted,
             "lower": lowered,
+            "release": stands,
             "placed": stands,
             "strides": landing,
             "upright": lambda: preflight.tilt(r),

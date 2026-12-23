@@ -47,6 +47,7 @@ grip = 3.0
 lift = 3.0
 carry = 4.0
 lower = 3.0
+release = 10.0
 placed = 20.0
 strides = 2.0
 upright = -2.0
