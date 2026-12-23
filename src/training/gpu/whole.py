@@ -64,8 +64,8 @@ PRESS_M = 0.01
 """A gripper that holds is told to be this much narrower than the thing."""
 STAND_OFF_M = 0.15
 """How near a table's edge the walk takes the trunk."""
-TUCKED_M = (0.32, 0.15, 0.5)
-"""Where it carries a thing: ahead of the trunk, to the side of the hand, and above the floor."""
+TUCKED_M = (0.32, 0.15)
+"""Where it carries a thing: ahead of the trunk, and to the side of the hand."""
 GRASP_M = 0.42
 """How far ahead of the trunk a thing is easy to grip."""
 REACH_M = 0.4
@@ -308,7 +308,7 @@ class Whole:
         self._legs = tensor(legs, torch.long)
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
-        self._resting, self._held_out = per_env().bool(), per_env().bool()
+        self._resting = per_env().bool()
         self.wished: torch.Tensor | None = None  # for trying the guide by hand
         self.arms_hidden = True
         self.led, self._led = led, per_env().bool()
@@ -699,8 +699,7 @@ class Whole:
         # With the thing lower than the table ahead it waits a step away until it is raised.
         # And it does not walk off with a thing that still rests on its table.
         near_mark = (self._seeks - at[:, :2]).norm(dim=1) < 0.65
-        # Nor with the thing at arm's length: the legs can't carry it there.
-        waits = self._resting | self._held_out | (self._low_in_hand & near_mark)
+        waits = self._resting | (self._low_in_hand & near_mark)
         # Nor does it walk its knees into a table: the arm does the rest from a step away.
         tables = self._tables
         off = at[:, None, :2] - tables[..., :2]
@@ -828,13 +827,11 @@ class Whole:
         self._resting = gripped & (s["bottom"] - s["ground"] < 0.02) & (s["off"] > 0.1)
         # With a way to go it holds the thing close to its body, as a person would.
         held = self._local(thing)
-        carry_at = torch.tensor(TUCKED_M, device=self.device)
-        miss = torch.stack(
-            [held[:, 0] - carry_at[0], held[:, 1].abs() - carry_at[1], thing[:, 2] - carry_at[2]], 1
-        ).norm(dim=1)
+        miss = torch.stack([held[:, 0] - TUCKED_M[0], held[:, 1].abs() - TUCKED_M[1]], 1).norm(
+            dim=1
+        )
         on_the_way = gripped & (s["off"] > 0.5)
         tucked = on_the_way * (torch.exp(-miss / 0.1) + (1 - miss / 0.5).clamp(min=0)) / 2
-        self._held_out = on_the_way & (miss > 0.12)
         self._settled = s["there"]
         follow = 0 * far
         if shown is not None:
