@@ -735,7 +735,8 @@ class Whole:
         follow = 0 * far
         if shown is not None:
             miss = (a[:, self._body][:, self._legs] - shown[0]).square().mean(1)
-            follow = shown[1] * torch.exp(-miss / 0.25)
+            # By how near, all the way: a sharp peak pays nothing to legs that don't follow yet.
+            follow = shown[1] * (1 - miss / 2).clamp(min=-1)
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
         walks = far > REACH_M
         way = to_goal / far.clamp(min=1e-3)[:, None]
