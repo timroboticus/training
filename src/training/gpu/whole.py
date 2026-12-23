@@ -323,7 +323,8 @@ class Whole:
         r = self.robots
         at = r.qpos[:, :3]
         speed = ahead_left_up((r.qvel[:, None, :3] @ rotation(r.qpos[:, 3:7]))[:, 0])
-        limbs = slice(0, self._jaws.start)
+        # Arms and legs: the head looks at its work and the grippers are not a person's hands.
+        limbs = slice(0, self._head.start)
         angles = (r.qpos[:, self._q] - self._start)[:, limbs]
         speeds = r.qvel[:, self._v][:, limbs] * HUMANOID["speed_scale"]
         ends = torch.cat([self._hands(), r.geom_pos[:, r.feet]], 1)
@@ -776,7 +777,9 @@ class Whole:
         watched = torch.where((gripped & (s["off"] > 0.3))[:, None], self._mark, thing)
         sight = torch.nn.functional.normalize(watched - eye, dim=1)
         seen = (sight * view[:, :, 1]).sum(1)
-        looking = (seen + (seen > math.cos(math.radians(20)))) / 2
+        # Steep all the way, by the angle that it is off, and more within the camera's middle.
+        off_rad = torch.acos(seen.clamp(-1, 1))
+        looking = 1 - off_rad / (math.pi / 2) + 0.5 * (off_rad < math.radians(15))
         jaws = r.qpos[:, r.hand_q]
         jaws = (jaws - self._low[self._jaws]) / (self._high[self._jaws] - self._low[self._jaws])
         between = self._between(thing)
