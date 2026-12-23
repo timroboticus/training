@@ -42,9 +42,9 @@ MOST = 2.0
 PRESS_RAD = 0.3
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
-KINDS = ("far", "at", "gripped", "carry", "over")
+KINDS = ("far", "at", "gripped", "carry", "over", "let")
 """Where a try begins."""
-FAR, AT, GRIPPED, CARRY, OVER = range(5)
+FAR, AT, GRIPPED, CARRY, OVER, LET = range(6)
 TOLD_OFF_M = (0.06, 0.06, 0.02)
 """How wrong the places that it is told may be, each way."""
 DRIFT = 0.04
@@ -172,6 +172,7 @@ class Whole:
         "jerk": -0.01,
         "smooth": -0.005,
         "limits": -1.0,
+        "past": -5.0,
         "itself": -0.2,
         "bumps": -0.1,
         "slide": -1.0,
@@ -380,10 +381,12 @@ class Whole:
         target[:, self._arm] = torch.where(holding[:, None], told, target[:, self._arm])
         which = torch.arange(n, device=device)
         jaws = torch.zeros(n, 2, device=device)
-        jaws[which, side] = self._hold_angle(side, 2 * half[:, 0] - 0.001)
+        # `let`: the thing stands on its mark and the hand around it has opened.
+        wider = 0.03 * (kind == LET)
+        jaws[which, side] = self._hold_angle(side, 2 * half[:, 0] - 0.001 + wider)
         jaws = jaws * holding[:, None]
         jaws_told = torch.zeros(n, 2, device=device)
-        jaws_told[which, side] = self._hold_angle(side, 2 * half[:, 0] - PRESS_M)
+        jaws_told[which, side] = self._hold_angle(side, 2 * half[:, 0] - PRESS_M + 1.5 * wider)
         jaws_told = jaws_told * holding[:, None]
         qpos[:, r.hand_q] = jaws
         qvel = 0.05 * torch.randn_like(r.qvel)
@@ -439,8 +442,9 @@ class Whole:
         )
         over_mark = gap[:, :2] + 0.03 * (2 * u(2) - 1)
         edge = torch.cat([over_mark - into * held_in[:, None], into], 1)
-        below, _ = self._table(edge, held_in, bottom - 0.01 - 0.03 * u())
-        over = (kind == OVER)[:, None]
+        drop = torch.where(kind == LET, 0.001, 0.01 + 0.03 * u())
+        below, _ = self._table(edge, held_in, bottom - drop)
+        over = (kind >= OVER)[:, None]
         second, mark = torch.where(over, below, second), torch.where(over, over_mark, mark)
 
         tables = torch.stack([first, second], 1)
@@ -625,7 +629,7 @@ class Whole:
         there = stands & (off < self.checks.placed_m)
         return {
             "thing": thing, "touching": touching, "gripped": gripped, "bottom": bottom,
-            "ground": ground, "off": off, "there": there,
+            "ground": ground, "off": off, "there": there, "stands": stands,
             "placed": there & ~touching.flatten(1).any(1) & calm,
             "dropped": (bottom < ground - 0.05) | (~over.any(1) & ~gripped & (bottom < 0.25)),
         }  # fmt: skip
@@ -639,7 +643,10 @@ class Whole:
         step = STEP_RAD * a
         most = JAW_RAD_S / DECISION_HZ
         step[:, self._jaws] = step[:, self._jaws].clamp(-most, most)
-        self._told = (self._told + step).clamp(self._least, self._high)
+        asked = self._told + step
+        self._told = asked.clamp(self._least, self._high)
+        # Steps past a joint's end do nothing, so nothing would tell the network to stop them.
+        past = (asked - self._told).abs().sum(1)
         r.target.copy_(self._told[:, self._body])
         r.head_target.copy_(self._told[:, self._head])
         r.hand_target.copy_(self._told[:, self._jaws])
@@ -656,7 +663,7 @@ class Whole:
         apart = (hands - thing[:, None]).norm(dim=-1)
         near = apart.amin(1)
         # Before it has the thing it goes for the thing, then for the mark.
-        seeking = ~gripped & ~s["there"]
+        seeking = ~gripped & ~(s["stands"] & (s["off"] < 0.1))
         goal = torch.where(gripped[:, None], self._mark, thing)
         to_goal = goal[:, :2] - at[:, :2]
         far = to_goal.norm(dim=1)
@@ -680,9 +687,15 @@ class Whole:
         depth = (s["bottom"] - self._tables[:, 1, 3]).abs()
         away = (near / 0.15).clamp(max=1)
         # On its mark the thing counts as held, so that letting go of it costs nothing.
-        has = gripped | s["there"]
+        # No edge at the mark's 5 cm: what stands near it pays by how near, held or not.
+        on = s["stands"] * torch.exp(-s["off"] / 0.04)
+        has = gripped | (s["stands"] & (s["off"] < 0.1))
         nearest = apart.argmin(1, keepdim=True)
-        letting = jaws.gather(1, nearest)[:, 0] * s["there"]
+        # By what the jaw is told, which the next step changes, not by where it is.
+        span = self._high[self._jaws] - self._least[self._jaws]
+        told = (self._told[:, self._jaws] - self._least[self._jaws]) / span
+        letting = told.gather(1, nearest)[:, 0] * on
+        free = ~s["touching"].flatten(1).any(1)
         feet = r.geom_pos[:, r.feet]
         down = feet[..., 2] < DOWN_M
         slid = (feet[..., :2] - self._feet_at[..., :2]).norm(dim=-1) * DECISION_HZ
@@ -709,10 +722,14 @@ class Whole:
             "lift": w["lift"] * has * aloft,
             "carry": w["carry"]
             * (has & (aloft > 0.3))
-            * (torch.exp(-s["off"] / 1.0) + torch.exp(-s["off"] / 0.15)),
+            * (
+                torch.exp(-s["off"] / 1.0)
+                + torch.exp(-s["off"] / 0.15)
+                + torch.exp(-s["off"] / 0.03)
+            ),
             "lower": w["lower"] * (has & close) * torch.exp(-depth / 0.02),
             "release": w["release"] * letting,
-            "placed": w["placed"] * s["there"] * (1 + s["placed"].float() * (1 + away)),
+            "placed": w["placed"] * on * (1 + free * (1 + away)),
             "strides": w["strides"] * strides,
             "upright": w["upright"] * (1 - r.up[:, 2]),
             "torque": w["torque"] * (every / r._most[..., 1].clamp(min=1e-3)).square().sum(1),
@@ -720,6 +737,7 @@ class Whole:
             "jerk": w["jerk"] * change,
             "smooth": w["smooth"] * bend,
             "limits": w["limits"] * beyond.sum(1),
+            "past": w["past"] * past,
             "itself": w["itself"] * r.touches(boxes=False).clamp(max=5),
             "bumps": w["bumps"] * r.touches(boxes=True).clamp(max=5),
             "slide": w["slide"] * (slid * down).sum(1).clamp(max=2),
@@ -877,6 +895,7 @@ class Whole:
             "jerk": preflight.shaken(self),
             "smooth": preflight.shaken(self),
             "limits": lambda: preflight.at_limits(r, r._q, low),
+            "past": shut,
             "itself": shut,
             "bumps": lambda: preflight.boxed(r, r.feet[0]),
             "slide": sliding,

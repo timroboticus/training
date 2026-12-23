@@ -14,9 +14,10 @@ episode_s = 20.0
 [env.starts]
 far = 0.2
 at = 0.15
-gripped = 0.25
-carry = 0.2
-over = 0.2
+gripped = 0.2
+carry = 0.15
+over = 0.15
+let = 0.15
 
 # By motor, as for getting up.
 [env.torque_limits_nm]
@@ -55,6 +56,7 @@ torque = -0.02
 jerk = -0.01
 smooth = -0.005
 limits = -1.0
+past = -5.0
 itself = -0.2
 bumps = -0.1
 slide = -1.0
