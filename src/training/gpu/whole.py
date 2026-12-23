@@ -198,6 +198,7 @@ class Whole:
         starts: dict[str, float] | None = None,
         motions: str | None = None,
         guided: bool = False,
+        led: float = 0.0,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
         reward: dict[str, float] | None = None,
@@ -297,6 +298,7 @@ class Whole:
         legs = [i for i in range(len(r.joints)) if i not in set(self._arm.tolist())]
         self._legs = tensor(legs, torch.long)
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
+        self.led, self._led = led, per_env().bool()
         self._walks = None
         self.prior = self._recorded(Path(motions), motion_kinds) if motions else None
         if motions:
@@ -515,6 +517,7 @@ class Whole:
         self._drift = torch.where(chosen, DRIFT * (2 * u(2) - 1), self._drift)
         self._walked = torch.where(mask, 0.0, self._walked)
         self._said = torch.where(chosen, 0.0, self._said)
+        self._led = torch.where(mask, u() < self.led, self._led)
 
         self._act = torch.where(chosen, 0.0, self._act)
         self._before = torch.where(chosen, 0.0, self._before)
@@ -700,6 +703,14 @@ class Whole:
         bend = (a - 2 * self._act + self._before).square().sum(1)
         self._before, self._act = self._act, a
         shown = self._shown()
+        mine = a
+        if shown is not None:
+            # In some robots the walking network moves the legs itself while there is a way to go,
+            # so that the rest of the body practises on a robot that walks.
+            a = a.clone()
+            legs = self._legs[None].expand(len(a), -1)
+            taken = (self._led & shown[1])[:, None]
+            a.scatter_(1, legs, torch.where(taken, shown[0], a[:, self._legs]))
         step = STEP_RAD * a
         most = JAW_RAD_S / DECISION_HZ
         step[:, self._jaws] = step[:, self._jaws].clamp(-most, most)
@@ -734,7 +745,7 @@ class Whole:
         self._seeks = goal[:, :2].clone()
         follow = 0 * far
         if shown is not None:
-            miss = (a[:, self._body][:, self._legs] - shown[0]).square().mean(1)
+            miss = (mine[:, self._legs] - shown[0]).square().mean(1)
             # By how near, all the way: a sharp peak pays nothing to legs that don't follow yet.
             follow = shown[1] * (1 - miss / 2).clamp(min=-1)
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ

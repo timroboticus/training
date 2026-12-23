@@ -12,6 +12,7 @@ episode_s = 20.0
 
 # Where tries begin, as shares.
 guided = true
+led = 0.7
 motions = "/home/timothy/Projects/robots/artifacts/motions"
 
 [env.starts]
