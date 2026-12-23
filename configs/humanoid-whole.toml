@@ -11,6 +11,8 @@ init_std = 0.3
 episode_s = 20.0
 
 # Where tries begin, as shares.
+motions = "/home/timothy/Projects/robots/artifacts/motions"
+
 [env.starts]
 far = 0.2
 at = 0.15
@@ -28,7 +30,7 @@ mad-5010-110kv = 8.0
 learning_rate = 1e-3
 schedule = "adaptive"
 desired_kl = 0.01
-gamma = 0.99
+gamma = 0.995
 lam = 0.95
 entropy_coef = 0.003
 num_learning_epochs = 4
@@ -39,13 +41,14 @@ num_mini_batches = 4
 alive = 1.0
 reach = 1.0
 moves = -0.005
-approach = 2.0
+approach = 6.0
+style = 6.0
 face = 0.3
 gaze = 0.5
 open = 0.3
 shut = 1.0
-grip = 3.0
-lift = 3.0
+grip = 1.5
+lift = 1.5
 carry = 4.0
 lower = 3.0
 release = 10.0

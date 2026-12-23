@@ -287,7 +287,14 @@ class Whole:
         self.level = Level(n, device, self.PACE.changed(curriculum))
         self._won = torch.zeros(len(KINDS), device=device)
         """Of the tries of each kind that ended lately, the share that placed the thing."""
+        self._walks = None
         self.prior = self._recorded(Path(motions), motion_kinds) if motions else None
+        if motions:
+            steps = clips(Path(motions), r.host, DECISION_HZ, ["walk", "turn"])
+            self._walks = tuple(
+                torch.tensor(np.concatenate([c[i] for c in steps]), dtype=torch.float32).to(device)
+                for i in (1, 2)
+            )
         self._restart(preflight.everyone(self))
         r.forward()
         self._moved = self._style()
@@ -375,6 +382,28 @@ class Whole:
         qpos = self._stand.repeat(n, 1)
         qpos[:, 3], qpos[:, 6] = torch.cos(heading / 2), torch.sin(heading / 2)
         qpos[:, r._q] += 0.03 * torch.randn(n, len(r.joints), device=device)
+        qvel = 0.05 * torch.randn_like(r.qvel)
+        if self._walks is not None:
+            # Half of the tries that have somewhere to walk start in the middle of a recorded step.
+            moving = ((kind == FAR) | (kind == CARRY)) & (u() < 0.5)
+            walk_q, walk_v = self._walks
+            frame = torch.randint(0, len(walk_q), (n,), device=device)
+            q, v = walk_q[frame], walk_v[frame]
+            w, x, y, z = q[:, 3:7].unbind(1)
+            turn = heading - torch.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+            c, sn = torch.cos(turn / 2), torch.sin(turn / 2)
+            quat = torch.stack([c * w - sn * z, c * x - sn * y, c * y + sn * x, c * z + sn * w], 1)
+            cos, sin = torch.cos(turn), torch.sin(turn)
+            along = torch.stack([cos * v[:, 0] - sin * v[:, 1], sin * v[:, 0] + cos * v[:, 1]], 1)
+            body = slice(7, 7 + self._jaws.start)
+            dofs = slice(6, 6 + self._jaws.start)
+            taken = moving[:, None]
+            qpos[:, 2:3] = torch.where(taken, q[:, 2:3], qpos[:, 2:3])
+            qpos[:, 3:7] = torch.where(taken, quat, qpos[:, 3:7])
+            qpos[:, body] = torch.where(taken, q[:, body], qpos[:, body])
+            qvel[:, :2] = torch.where(taken, along, qvel[:, :2])
+            qvel[:, 2:6] = torch.where(taken, v[:, 2:6], qvel[:, 2:6])
+            qvel[:, dofs] = torch.where(taken, v[:, dofs], qvel[:, dofs])
         target = qpos[:, r._q].clone()
         arm_q = r._q[self._arm]
         qpos[:, arm_q] = torch.where(holding[:, None], pose, qpos[:, arm_q])
@@ -389,7 +418,6 @@ class Whole:
         jaws_told[which, side] = self._hold_angle(side, 2 * half[:, 0] - PRESS_M + 1.5 * wider)
         jaws_told = jaws_told * holding[:, None]
         qpos[:, r.hand_q] = jaws
-        qvel = 0.05 * torch.randn_like(r.qvel)
         r.place(mask, qpos, qvel, target)
         r.hand_target.copy_(torch.where(mask[:, None], jaws_told, r.hand_target))
         r.head_target.copy_(torch.where(mask[:, None], r.head_start, r.head_target))
@@ -668,7 +696,7 @@ class Whole:
         to_goal = goal[:, :2] - at[:, :2]
         far = to_goal.norm(dim=1)
         fresh = self._fresh
-        style = self.prior.pay(was, moved) * ~fresh if self.prior and w["style"] else 0 * far
+        style = self.prior.pay(was, moved) if self.prior and w["style"] else 0 * far
         coming = torch.where(fresh, 0.0, (self._far - far) * DECISION_HZ)
         self._far = far
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
