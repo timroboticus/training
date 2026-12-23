@@ -85,11 +85,14 @@ def save_network(policy: Any, file: Path) -> None:
     scale = state["obs_normalizer._std"][0] + policy.obs_normalizer.eps
     weights, biases = layers[0]
     layers[0] = (weights / scale, biases - weights @ (state["obs_normalizer._mean"][0] / scale))
-    with file.open("wb") as out:
+    # Beside it first, then moved over it: a robot that runs the file never reads half of it.
+    new = file.with_name(file.name + ".new")
+    with new.open("wb") as out:
         out.write(struct.pack("<I", len(layers)))
         for weights, biases in layers:
             out.write(struct.pack("<II", *weights.shape))
             out.write(weights.astype("<f4").tobytes() + biases.astype("<f4").tobytes())
+    new.replace(file)
 
 
 def widened(saved: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
