@@ -771,7 +771,12 @@ class Whole:
         walks = far > REACH_M
         way = to_goal / far.clamp(min=1e-3)[:, None]
         eye, view = r.camera
-        sight = torch.nn.functional.normalize(goal - eye, dim=1)
+        # It looks at the thing while it reaches, grips and puts down, and at the mark on the way:
+        # the network that copies this one has only the camera to see the thing with.
+        watched = torch.where((gripped & (s["off"] > 0.3))[:, None], self._mark, thing)
+        sight = torch.nn.functional.normalize(watched - eye, dim=1)
+        seen = (sight * view[:, :, 1]).sum(1)
+        looking = (seen + (seen > math.cos(math.radians(20)))) / 2
         jaws = r.qpos[:, r.hand_q]
         jaws = (jaws - self._low[self._jaws]) / (self._high[self._jaws] - self._low[self._jaws])
         between = self._between(thing)
@@ -816,7 +821,7 @@ class Whole:
             "reach": w["reach"] * seeking * (torch.exp(-near / 0.1) + torch.exp(-near / 0.03)),
             "approach": w["approach"] * walks * coming.clamp(-0.5, 0.8),
             "face": w["face"] * (way * front).sum(1) * (far < 1.5),
-            "gaze": w["gaze"] * (sight * view[:, :, 1]).sum(1),
+            "gaze": w["gaze"] * looking,
             "open": w["open"] * opening,
             "shut": w["shut"] * closing,
             "grip": w["grip"] * has,
