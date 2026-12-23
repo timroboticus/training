@@ -205,7 +205,7 @@ def walking(env: Any) -> dict[str, Probe]:
         "speed": as_is,
         "limits": lambda: at_limits(r, q, low),
         "itself": lambda: posed(r, q, low, high, lambda: r.touches(boxes=False) > 0),
-        "narrow": lambda: posed(r, q, low, high, lambda: apart() < 0.1),
+        "narrow": lambda: posed(r, q, low, high, lambda: apart() < 0.03),
         "arms": shaken(env),
     }
     return {term: probe for term, probe in probes.items() if term in env.weights}
