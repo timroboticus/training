@@ -35,6 +35,7 @@ TASKS = {
     "stairs": "training.gpu.stairs:Stairs",
     "table": "training.gpu.table:TablePick",
     "step": "training.gpu.step:Step",
+    "whole": "training.gpu.whole:Whole",
 }
 
 

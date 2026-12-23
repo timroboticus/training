@@ -131,6 +131,11 @@ class MujocoPhysics(Physics):
             self._most = np.array(servo.most_nm)[:, None]
             self.own("actuator_forcerange")
 
+    def model(self, robot: int) -> mj.MjModel:
+        """A robot's own model as it is now, to draw it."""
+        self._sync()
+        return self._models[robot]
+
     def _watch(self, name: str, values: torch.Tensor) -> torch.Tensor:
         self._tensors[name] = values
         self._was[name] = values.numpy().copy()

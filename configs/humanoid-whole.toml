@@ -1,0 +1,72 @@
+# One network moves the whole humanoid, legs, arms, grippers and head, and carries a thing from one table to a mark
+# on another. The teacher: it knows where everything is.
+task = "whole"
+minutes = 60
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.3
+
+[env]
+episode_s = 20.0
+
+# Where tries begin, as shares.
+[env.starts]
+far = 0.2
+at = 0.15
+gripped = 0.25
+carry = 0.2
+over = 0.2
+
+# By motor, as for getting up.
+[env.torque_limits_nm]
+mad-m6c12-150kv = 12.0
+mad-5010-110kv = 8.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.003
+num_learning_epochs = 4
+num_mini_batches = 4
+
+# What each term of the reward weighs (ADR 0042).
+[reward]
+alive = 1.0
+reach = 1.0
+moves = -0.005
+approach = 2.0
+face = 0.3
+gaze = 0.5
+open = 0.3
+shut = 1.0
+grip = 3.0
+lift = 3.0
+carry = 4.0
+lower = 3.0
+placed = 20.0
+strides = 2.0
+upright = -2.0
+torque = -0.02
+jerk = -0.01
+smooth = -0.005
+limits = -1.0
+itself = -0.2
+bumps = -0.1
+slide = -1.0
+pushed = -2.0
+
+# What counts as fallen, held and the like (ADR 0042).
+[checks]
+fallen_up = 0.5
+fallen_m = 0.33
+placed_m = 0.05
+
+# How the level of each robot moves (ADR 0042).
+[curriculum]
+start = [0.0, 0.0]
+up = 0.05
+down = 0.02

@@ -20,6 +20,8 @@ cpu = ["torch>=2.9"]
 cuda = ["torch>=2.9"]
 # Thousands of robots with joints at once on an NVIDIA card.
 warp = ["mujoco-warp>=4.2,<5", "rsl-rl-lib>=6.1,<7"]
+# Pictures of what a network does: `python -m training.gpu.look`.
+pictures = ["pillow>=11", "pyopengl>=3.1"]
 
 [project.scripts]
 train = "training.train:main"
