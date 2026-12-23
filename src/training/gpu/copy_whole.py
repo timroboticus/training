@@ -87,6 +87,9 @@ def main() -> None:
     parser.add_argument("--teacher", type=Path, required=True)
     parser.add_argument("--name", required=True, help="run folder under runs/")
     parser.add_argument("--minutes", type=float, default=30)
+    parser.add_argument(
+        "--follow", help="copy whichever teacher was written last, such as 'runs/whole-*'"
+    )
     parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
     parser.add_argument("--robots", type=int, default=2048)
     parser.add_argument(
@@ -101,7 +104,7 @@ def main() -> None:
     run = Path("runs") / args.name
     run.mkdir(parents=True)
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
-    teacher = Network(args.teacher, env.device)
+    teacher, taught = Network(args.teacher, env.device), args.teacher.stat().st_mtime
     obs = env.get_observations()
     senses = Senses(env)
     mirror = env.observed.actions
@@ -114,6 +117,11 @@ def main() -> None:
     while (share := (time.monotonic() - began) / (60 * args.minutes)) < 1:
         for group in adam.param_groups:
             group["lr"] = args.rate * (1 - share) + 5e-5 * share
+        if args.follow:
+            newest = max(Path().glob(f"{args.follow}/policy.bin"), key=lambda f: f.stat().st_mtime)
+            if newest.stat().st_mtime > taught:
+                teacher, taught = Network(newest, env.device), newest.stat().st_mtime
+                print(f"the teacher is now {newest}", flush=True)
         seen, wanted = [], []
         # At first the teacher moves most of the robots; some it always moves.
         leads = 0.1 if args.resume or not args.led else max(0.1, 1 - share / args.led)
