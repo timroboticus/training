@@ -45,9 +45,9 @@ MOST = 2.0
 PRESS_RAD = 0.3
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
-KINDS = ("far", "at", "gripped", "carry", "over", "let")
+KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp")
 """Where a try begins."""
-FAR, AT, GRIPPED, CARRY, OVER, LET = range(6)
+FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP = range(7)
 TOLD_OFF_M = (0.06, 0.06, 0.02)
 """How wrong the places that it is told may be, each way."""
 DRIFT = 0.04
@@ -399,6 +399,9 @@ class Whole:
         self.kind = torch.where(mask, kind, self.kind)
         kind, level = self.kind, self.level.values
         holding = kind >= GRIPPED
+        # `grasp`: as `gripped`, on the first table, but the hand around the thing is still open.
+        on_first = (kind == GRIPPED) | (kind == GRASP)
+        away_from_it = (kind == CARRY) | (kind == OVER) | (kind == LET)
         pick = torch.randint(0, len(self._bank["side"]), (n,), device=device)
         pose, told, side = (self._bank[k][pick] for k in ("pose", "target", "side"))
         half = torch.stack([lo + (hi - lo) * u() for lo, hi in THING_HALF_M], 1)
@@ -436,7 +439,7 @@ class Whole:
         which = torch.arange(n, device=device)
         jaws = torch.zeros(n, 2, device=device)
         # `let`: the thing stands on its mark and the hand around it has opened.
-        wider = 0.03 * (kind == LET)
+        wider = 0.03 * ((kind == LET) | (kind == GRASP))
         jaws[which, side] = self._hold_angle(side, 2 * half[:, 0] - 0.001 + wider)
         jaws = jaws * holding[:, None]
         jaws_told = torch.zeros(n, 2, device=device)
@@ -472,11 +475,11 @@ class Whole:
         bottom = gap[:, 2] - half[:, 2] + 0.01 * u()
         edge = torch.cat([gap[:, :2] - into * held_in[:, None], into], 1)
         under, _ = self._table(edge, held_in, bottom - 0.002)
-        first = torch.where((kind == GRIPPED)[:, None], under, first)
+        first = torch.where(on_first[:, None], under, first)
         behind = torch.cat([at - front * 1.2, -front], 1)
         away, left_at = self._table(behind, inward, top[:, 0])
-        thing = torch.where((kind >= CARRY)[:, None], left_at, thing)
-        first = torch.where((kind >= CARRY)[:, None], away, first)
+        thing = torch.where(away_from_it[:, None], left_at, thing)
+        first = torch.where(away_from_it[:, None], away, first)
 
         # The second table: from the first one, or from the robot that carries.
         back = torch.nn.functional.normalize(at - first[:, :2], dim=1)
@@ -485,7 +488,7 @@ class Whole:
         apart = 1.2 + 1.8 * level * u() + first[:, 5]
         edge = torch.cat([first[:, :2] + out * apart[:, None], out], 1)
         # At first the second table is mostly no higher than where the thing starts.
-        from_m = torch.where(kind == GRIPPED, bottom, top[:, 0])
+        from_m = torch.where(on_first, bottom, top[:, 0])
         easy_top = (from_m - 0.1 * u()).clamp(min=0.25)
         second_top = torch.where(u() < 0.8 - 0.5 * level, easy_top, top[:, 1])
         second, mark = self._table(edge, inward, second_top)
@@ -504,7 +507,7 @@ class Whole:
         edge = torch.cat([over_mark - into * held_in[:, None], into], 1)
         drop = torch.where(kind == LET, 0.001, 0.01 + 0.03 * u())
         below, _ = self._table(edge, held_in, bottom - drop)
-        over = (kind >= OVER)[:, None]
+        over = ((kind == OVER) | (kind == LET))[:, None]
         second, mark = torch.where(over, below, second), torch.where(over, over_mark, mark)
 
         tables = torch.stack([first, second], 1)
@@ -529,7 +532,7 @@ class Whole:
         r.qvel[:, v : v + 6] = torch.where(chosen, 0.0, r.qvel[:, v : v + 6])
         self._rest = torch.where(chosen, place, self._rest)
         # What it was told: where the thing stood, and the mark, each a little wrong.
-        stood = torch.where((kind == GRIPPED)[:, None], place, rests)
+        stood = torch.where(on_first[:, None], place, rests)
         told = torch.stack([stood, mark], 1) + torch.tensor(TOLD_OFF_M, device=device) * (
             2 * u(2, 3) - 1
         )
@@ -867,7 +870,9 @@ class Whole:
             "alive": w["alive"] + 0 * far,
             "style": w["style"] * style,
             "follow": w["follow"] * follow,
-            "reach": w["reach"] * seeking * (torch.exp(-near / 0.1) + torch.exp(-near / 0.03)),
+            "reach": w["reach"]
+            * seeking
+            * ((1 - near / 0.6).clamp(min=0) + torch.exp(-near / 0.1) + torch.exp(-near / 0.03)),
             "approach": w["approach"] * walks * coming.clamp(-0.5, 0.8),
             "face": w["face"] * (way * front).sum(1) * (far < 1.5),
             "gaze": w["gaze"] * looking,

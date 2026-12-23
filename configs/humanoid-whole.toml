@@ -19,12 +19,13 @@ steadied = "/home/timothy/Projects/robots/modules/training/.venv/lib/python3.12/
 motions = "/home/timothy/Projects/robots/artifacts/motions"
 
 [env.starts]
-far = 0.2
-at = 0.15
+far = 0.15
+at = 0.2
 gripped = 0.2
 carry = 0.15
-over = 0.15
-let = 0.15
+over = 0.08
+let = 0.07
+grasp = 0.15
 
 # By motor, as for getting up.
 [env.torque_limits_nm]
@@ -44,7 +45,7 @@ num_mini_batches = 4
 # What each term of the reward weighs (ADR 0042).
 [reward]
 alive = 1.0
-reach = 1.0
+reach = 2.0
 moves = -0.005
 approach = 6.0
 style = 3.0

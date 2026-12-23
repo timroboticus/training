@@ -88,7 +88,7 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
     body = env.robots if hasattr(env, "robots") else env.arms
     model = body.physics.model(0)
     data = mj.MjData(model)
-    read, tries = 0.0, 0
+    read, tries, label = 0.0, 0, ""
     network = None
     with mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as w:
         w.cam.distance, w.cam.elevation = 2.4, -15
@@ -99,7 +99,9 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
             if file.exists() and file.stat().st_mtime != read:
                 try:
                     network, read = Network(file, env.device), file.stat().st_mtime
-                    print(f"read {file}, written {time.strftime('%H:%M:%S', time.localtime(read))}")
+                    saved = time.strftime("%H:%M:%S", time.localtime(read))
+                    print(f"read {file}, written {saved}", flush=True)
+                    label = f"{file.parent.name}, saved {saved}"
                 except (ValueError, struct.error) as error:
                     print(f"kept the network before: {error}")
             if network is None:
@@ -120,6 +122,8 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
             data.qpos[:] = body.qpos[0].numpy()
             mj.mj_forward(body.physics.model(0), data)
             w.cam.lookat[:] = [*data.qpos[:2], 0.5]
+            shown = (mj.mjtFontScale.mjFONTSCALE_150, mj.mjtGridPos.mjGRID_TOPLEFT)
+            w.set_texts((*shown, label, f"start: {kinds[tries % len(kinds)] or 'as practised'}"))
             w.sync()
             time.sleep(max(0.0, 1 / DECISION_HZ - (time.monotonic() - began)))
 
