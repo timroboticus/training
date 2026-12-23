@@ -27,6 +27,7 @@ from training.gpu.layout import mirrored as mirrored
 from training.gpu.prior import Prior, clips
 from training.gpu.robots import (
     DECISION_HZ,
+    Network,
     Robots,
     ahead_left_up,
     body_joints,
@@ -34,6 +35,8 @@ from training.gpu.robots import (
     rotation,
 )
 from training.gpu.spread import ROBOTS
+from training.gpu.stairs import MOST as WALK_MOST
+from training.gpu.stairs import WALK_RAD
 from training.gpu.table import grippers, width_m, yaw_quat
 
 STEP_RAD = 0.1
@@ -154,6 +157,7 @@ class Whole:
     REWARD = {
         "alive": 1.0,
         "style": 0.0,
+        "follow": 0.0,
         "reach": 1.0,
         "approach": 2.0,
         "face": 0.3,
@@ -193,6 +197,7 @@ class Whole:
         seed: int = 0,
         starts: dict[str, float] | None = None,
         motions: str | None = None,
+        guided: bool = False,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
         reward: dict[str, float] | None = None,
@@ -287,6 +292,11 @@ class Whole:
         self.level = Level(n, device, self.PACE.changed(curriculum))
         self._won = torch.zeros(len(KINDS), device=device)
         """Of the tries of each kind that ended lately, the share that placed the thing."""
+        # The legs' own walking network shows the legs how to get somewhere, while it practises.
+        self.walking = Network(Path(robot["walking"]), device) if guided else None
+        legs = [i for i in range(len(r.joints)) if i not in set(self._arm.tolist())]
+        self._legs = tensor(legs, torch.long)
+        self._seeks, self._said = per_env(2), per_env(len(r.joints))
         self._walks = None
         self.prior = self._recorded(Path(motions), motion_kinds) if motions else None
         if motions:
@@ -504,6 +514,7 @@ class Whole:
         self._told_at = torch.where(chosen[:, None], told, self._told_at)
         self._drift = torch.where(chosen, DRIFT * (2 * u(2) - 1), self._drift)
         self._walked = torch.where(mask, 0.0, self._walked)
+        self._said = torch.where(chosen, 0.0, self._said)
 
         self._act = torch.where(chosen, 0.0, self._act)
         self._before = torch.where(chosen, 0.0, self._before)
@@ -639,6 +650,26 @@ class Whole:
         """The thing has stood on its mark for a second, let go of."""
         return self._placed_s > 1.0
 
+    def _shown(self) -> tuple[torch.Tensor, torch.Tensor] | None:
+        """The steps that the walking network would take with the legs towards where the robot is
+        going, and whether it is far enough from there to walk."""
+        if self.walking is None:
+            return None
+        r = self.robots
+        at, front, left = self._frame()
+        to = self._seeks - at[:, :2]
+        far = to.norm(dim=1)
+        angle = torch.atan2((to * left).sum(1), (to * front).sum(1))
+        go = far > REACH_M
+        ahead = go * (far - REACH_M + 0.1).clamp(max=0.4) * torch.cos(angle).clamp(min=0)
+        wish = torch.stack([ahead, 0 * ahead, go * (1.5 * angle).clamp(-1, 1)], 1)
+        told = self._told[:, self._body]
+        # It remembers what it said itself, as where it learned, not what the legs were told.
+        seen = [wish, r.gyro, -r.up, r.angles - r.start, r.speeds, self._said]
+        self._said = self.walking(torch.cat(seen, 1))
+        wanted = r.start + WALK_RAD * self._said.clamp(-WALK_MOST, WALK_MOST)
+        return ((wanted - told) / STEP_RAD).clamp(-MOST, MOST)[:, self._legs], go
+
     def _state(self) -> dict[str, torch.Tensor]:
         """What the reward and the end of a try go by."""
         r = self.robots
@@ -668,6 +699,7 @@ class Whole:
         change = (a - self._act).square().sum(1)
         bend = (a - 2 * self._act + self._before).square().sum(1)
         self._before, self._act = self._act, a
+        shown = self._shown()
         step = STEP_RAD * a
         most = JAW_RAD_S / DECISION_HZ
         step[:, self._jaws] = step[:, self._jaws].clamp(-most, most)
@@ -699,6 +731,11 @@ class Whole:
         style = self.prior.pay(was, moved) if self.prior and w["style"] else 0 * far
         coming = torch.where(fresh, 0.0, (self._far - far) * DECISION_HZ)
         self._far = far
+        self._seeks = goal[:, :2].clone()
+        follow = 0 * far
+        if shown is not None:
+            miss = (a[:, self._body][:, self._legs] - shown[0]).square().mean(1)
+            follow = shown[1] * torch.exp(-miss / 0.25)
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
         walks = far > REACH_M
         way = to_goal / far.clamp(min=1e-3)[:, None]
@@ -740,6 +777,7 @@ class Whole:
         parts = {
             "alive": w["alive"] + 0 * far,
             "style": w["style"] * style,
+            "follow": w["follow"] * follow,
             "reach": w["reach"] * seeking * (torch.exp(-near / 0.1) + torch.exp(-near / 0.03)),
             "approach": w["approach"] * walks * coming.clamp(-0.5, 0.8),
             "face": w["face"] * (way * front).sum(1) * (far < 1.5),
@@ -906,6 +944,7 @@ class Whole:
         return {
             "alive": preflight.as_is,
             "style": preflight.as_is,
+            "follow": preflight.as_is,
             "reach": preflight.as_is,
             "approach": walking,
             "face": lambda: self._begin(AT),

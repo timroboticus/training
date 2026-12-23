@@ -11,6 +11,7 @@ init_std = 0.3
 episode_s = 20.0
 
 # Where tries begin, as shares.
+guided = true
 motions = "/home/timothy/Projects/robots/artifacts/motions"
 
 [env.starts]
@@ -42,7 +43,8 @@ alive = 1.0
 reach = 1.0
 moves = -0.005
 approach = 6.0
-style = 6.0
+style = 3.0
+follow = 8.0
 face = 0.3
 gaze = 0.5
 open = 0.3
