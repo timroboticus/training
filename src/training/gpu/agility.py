@@ -54,11 +54,13 @@ class Agility(Stairs):
     REWARD = Stairs.REWARD | {"fast": 4.0, "flight": 4.0, "over": 20.0}
     PACE = Pace(start=(0.0, 0.3), up=0.06, down=0.04, resumed=(0.4, 1.0), redraw_at_top=True)
     SLABS, CONTACTS = FIRST + SECOND, 70
+    STATIONS = STATIONS
+    """A practice with stations of its own names them here, the first as a sprint."""
 
     def __init__(self, *args: Any, shares: dict[str, int] | None = None, **more: Any) -> None:
         """`shares`: how many robots practise each station, 1 where it doesn't say."""
         self.shares = shares or {}
-        if unknown := set(self.shares) - set(STATIONS):
+        if unknown := set(self.shares) - set(self.STATIONS):
             raise ValueError(f"no station {', '.join(sorted(unknown))}")
         super().__init__(*args, **more)
 
@@ -68,8 +70,8 @@ class Agility(Stairs):
     def _prepare(self) -> None:
         n, device = self.num_envs, self.device
         self._down[:] = False
-        each = torch.tensor([self.shares.get(name, 1) for name in STATIONS], device=device)
-        turns = torch.arange(len(STATIONS), device=device).repeat_interleave(each)
+        each = torch.tensor([self.shares.get(name, 1) for name in self.STATIONS], device=device)
+        turns = torch.arange(len(self.STATIONS), device=device).repeat_interleave(each)
         self.station = turns[torch.arange(n, device=device) % len(turns)]
         self._at = torch.zeros(n, self.SLABS, 3, device=device)
         self._half = torch.full((n, self.SLABS, 3), 0.01, device=device)
@@ -79,14 +81,14 @@ class Agility(Stairs):
         self._void = torch.zeros(n, 2, 2, device=device)
         self._flying = torch.zeros(n, device=device)
         self._best_flight = torch.zeros(n, device=device)
-        self._ended, self._got_over = torch.zeros(2, len(STATIONS), device=device)
+        self._ended, self._got_over = torch.zeros(2, len(self.STATIONS), device=device)
 
     def practises(self) -> str:
         """How often it got over each station since the last time."""
         shares = (self._got_over / self._ended.clamp(min=1)).tolist()
         self._ended.zero_()
         self._got_over.zero_()
-        return ", ".join(f"{n} {s:.0%}" for n, s in zip(STATIONS, shares, strict=True))
+        return ", ".join(f"{n} {s:.0%}" for n, s in zip(self.STATIONS, shares, strict=True))
 
     def _station(
         self, kind: torch.Tensor, start: torch.Tensor, count: int
@@ -193,7 +195,7 @@ class Agility(Stairs):
             self.level.values = torch.where(mask, between(0, 1), self.level.values)
         first = self._station(self.station, between(0.5, 1.4), FIRST)
         # Loose slabs have too many boxes to come second.
-        other = torch.randint(0, len(STATIONS), (n,), device=device)
+        other = torch.randint(0, len(self.STATIONS), (n,), device=device)
         other = torch.where(other == SLABS, SPRINT, other)
         second = self._station(other, first[3] + APART_M, SECOND)
         two = (torch.rand(n, device=device) < 0.3) & (self.station != SPRINT)
@@ -290,9 +292,9 @@ class Agility(Stairs):
         won = over & (quick | (self.station != SPRINT))
         self.level.update(done, won, ~self._flat)
         one = ~self._flat
-        self._ended += torch.bincount(self.station[done & one], minlength=len(STATIONS))
-        self._got_over += torch.bincount(self.station[over & one], minlength=len(STATIONS))
-        for i, name in enumerate(STATIONS):
+        self._ended += torch.bincount(self.station[done & one], minlength=len(self.STATIONS))
+        self._got_over += torch.bincount(self.station[over & one], minlength=len(self.STATIONS))
+        for i, name in enumerate(self.STATIONS):
             mine = (self.station == i) & ~self._flat
             log[f"/level {name}"] = self.level.values[mine].mean()
             if ended := (done & mine).sum():

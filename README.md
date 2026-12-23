@@ -412,7 +412,9 @@ Everything other modules and users may rely on. If it's not listed here, it's in
   `[curriculum]` tables, `go-task preflight` and `go-task reward:audit`. `task = "package.module:Class"` in a config
   practises a class of your own.
 - `training.gpu.agility.Agility` and `training.gpu.table.TablePick`, to subclass for such a task: `_prepare`, `_station`,
-  `_restart`, `_wishes`, `height`, `fallen`, `success`, `probes` and `_judge`. The rest of `training.gpu` is internal.
+  `_restart`, `_wishes`, `height`, `fallen`, `success`, `probes` and `_judge`; for `Agility` also `STATIONS` (the names
+  of a practice's own stations, the first a sprint), `_more` (more inputs for the teacher, at the end), `total`, `act`
+  and `get_observations`. The rest of `training.gpu` is internal.
 
 ## Development
 
