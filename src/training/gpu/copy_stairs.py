@@ -117,6 +117,8 @@ def main() -> None:
     parser.add_argument(
         "--led", type=float, default=0.15, help="share of the time until the student walks alone"
     )
+    parser.add_argument("--epochs", type=int, default=EPOCHS, help="passes over a round's moments")
+    parser.add_argument("--batches", type=int, default=BATCHES, help="steps of learning in a pass")
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
     config = tomllib.loads(args.config.read_text())
@@ -159,8 +161,8 @@ def main() -> None:
                 fell += float(failed.sum())
         x, y, w = torch.cat(seen), torch.cat(wanted), torch.cat(weights)
         total = torch.zeros((), device=env.device)
-        for _ in range(EPOCHS):
-            for pick in torch.randperm(len(x), device=env.device).chunk(BATCHES):
+        for _ in range(args.epochs):
+            for pick in torch.randperm(len(x), device=env.device).chunk(args.batches):
                 a, b = x[pick], y[pick]
                 flip = torch.rand(len(a), device=env.device) < 0.5
                 a = torch.where(flip[:, None], senses.mirrored(a), a)
