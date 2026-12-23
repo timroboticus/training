@@ -309,6 +309,8 @@ class Whole:
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
         self._resting, self._held_out = per_env().bool(), per_env().bool()
+        self.wished: torch.Tensor | None = None  # for trying the guide by hand
+        self.arms_hidden = True
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
         self.steadying = Network(Path(steadied), device) if guided and steadied else None
@@ -713,8 +715,8 @@ class Whole:
         angle = torch.atan2(aside, ahead)
         long = far > 0.15
         go = go & (long | ~blocked)
-        # At a table it first steps back: its feet have no room to turn there.
-        stride = torch.where(blocked, -0.15, 0.4 * torch.cos(angle).clamp(min=0))
+        # At a table it turns on the spot until the table is no longer ahead.
+        stride = ~blocked * 0.4 * torch.cos(angle).clamp(min=0)
         # A long way: it turns to it and walks. A short way: one step ahead, back or aside, and
         # not slower than the walk can step; the walk learned these one at a time.
         along = ahead.abs() > aside.abs()
@@ -724,16 +726,23 @@ class Whole:
                 [
                     torch.where(long, stride, along * pace * ahead.sign()),
                     torch.where(long, 0.0, ~along * pace * aside.sign()),
-                    torch.where(long & ~blocked, 1.5 * angle, 0.0).clamp(-1, 1),
+                    torch.where(long, 1.5 * angle, 0.0).clamp(-1, 1),
                 ],
                 1,
             )
             * go[:, None]
         )
+        if self.wished is not None:
+            wish, go = self.wished.expand(len(wish), -1), torch.ones_like(go)
         self._wish = wish
         told = self._told[:, self._body]
         # It remembers what it said itself, as where it learned, not what the legs were told.
-        seen = torch.cat([wish, r.gyro, -r.up, r.angles - r.start, r.speeds, self._said], 1)
+        angles, speeds = r.angles - r.start, r.speeds
+        if self.arms_hidden:
+            # It learned to walk with its arms near its sides: with one held out it stands.
+            angles, speeds = angles.clone(), speeds.clone()
+            angles[:, self._arm], speeds[:, self._arm] = 0.0, 0.0
+        seen = torch.cat([wish, r.gyro, -r.up, angles, speeds, self._said], 1)
         self._said = self.walking(seen)
         if self.steadying is not None:
             # With an arm held out it falls without the correction that it has in robots-gym.
