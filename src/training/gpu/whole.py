@@ -488,9 +488,10 @@ class Whole:
 
         # The second table: from the first one, or from the robot that carries.
         back = torch.nn.functional.normalize(at - first[:, :2], dim=1)
-        swing = (1.0 + 1.6 * u()) * torch.where(u() < 0.5, -1.0, 1.0)
+        # At first it stands beside the first one, a turn and a step away; later anywhere around.
+        swing = (0.6 + 0.6 * u() + 1.4 * level * u()) * torch.where(u() < 0.5, -1.0, 1.0)
         out = turned(back, swing)
-        apart = 1.2 + 1.8 * level * u() + first[:, 5]
+        apart = 0.45 + 0.3 * u() + 2.2 * level * u() + first[:, 5]
         edge = torch.cat([first[:, :2] + out * apart[:, None], out], 1)
         # At first the second table is mostly no higher than where the thing starts.
         from_m = torch.where(on_first, bottom, top[:, 0])
@@ -941,7 +942,8 @@ class Whole:
         late = self.episode_length_buf >= self.max_episode_length
         done = fell | dropped | late | won
         self.ended = {"fell": fell, "dropped": dropped, "late": late, "won": won}
-        self.level.update(done, won, self.kind <= AT)
+        counts = (self.kind <= AT) | (self.kind == GRIPPED) | (self.kind == GRASP)
+        self.level.update(done, won, counts)
         ended = torch.bincount(self.kind[done], minlength=len(KINDS))
         wins = torch.bincount(self.kind[done & won], minlength=len(KINDS))
         keep = 0.99**ended
