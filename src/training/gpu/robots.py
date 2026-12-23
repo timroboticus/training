@@ -256,7 +256,12 @@ class Robots(Batch):
         camera = (roles.head or {}).get("camera")
         mount = self.host.body(camera).id if camera else -1
         others = (0, mount, int(self.host.body_parentid[mount]) if camera else -1)
-        limbs = [g for g in range(self.host.ngeom) if self.host.geom_bodyid[g] not in others]
+        loose = {int(g) for g in self.things}
+        limbs = [
+            g
+            for g in range(self.host.ngeom)
+            if self.host.geom_bodyid[g] not in others and g not in loose
+        ]
         size = self.host.geom_size[limbs].copy()
         tube = self.host.geom_type[limbs] == mj.mjtGeom.mjGEOM_CYLINDER
         size[tube] = np.stack([0.9 * size[tube, 0], 0.9 * size[tube, 0], size[tube, 1]], 1)
@@ -349,9 +354,12 @@ class Robots(Batch):
     def sight(
         self, eye: torch.Tensor, turn: torch.Tensor, rays: torch.Tensor, who: Any = slice(None)
     ) -> torch.Tensor:
-        """Distances that a camera at `eye` measures along `camera_rays`, for some of the robots."""
-        which = torch.cat([self.boxes, self._limbs])
-        half = torch.cat([self.box_half(), self._limb_half.expand(self.count, -1, -1)], 1)
+        """Distances that a camera at `eye` measures along `camera_rays`, for some of the robots, to
+        the floor, its boxes, its loose things and itself."""
+        which = torch.cat([self.boxes, self.things, self._limbs])
+        sizes = self.physics.own("geom_size") if len(which) > len(self._limbs) else None
+        own = [sizes[:, self.boxes], sizes[:, self.things]] if sizes is not None else []
+        half = torch.cat([*own, self._limb_half.expand(self.count, -1, -1)], 1)
         rays = rays @ turn.transpose(1, 2)
         at, turned = self.geom_pos[:, which], self.geom_rotation(which)
         # All at once would take more memory than the card has.

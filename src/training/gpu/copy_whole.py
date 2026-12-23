@@ -1,0 +1,161 @@
+"""Teaches a network that has only the robot's own senses what the teacher of `whole.py` does. The
+network moves the robot itself, and the teacher says what it would have done (DAgger).
+
+    python -m training.gpu.copy_whole configs/humanoid-whole.toml --robot JSON \\
+        --teacher runs/x/policy.bin --name y
+"""
+
+import argparse
+import json
+import time
+import tomllib
+from pathlib import Path
+
+import torch
+
+from training.gpu.contract import HUMANOID
+from training.gpu.copy_stairs import FAR_M, FOV_DEG, HEIGHT, NEAR_M, WIDTH, Student
+from training.gpu.layout import Row, picture
+from training.gpu.robots import DECISION_HZ, Network, camera_rays
+from training.gpu.train import make_env, save_network
+from training.gpu.whole import MOST, Whole
+
+FRAMES = 5
+PICTURES = 2
+AGO = round(HUMANOID["stairs_ago_s"] * DECISION_HZ)
+FINER = HUMANOID["finer"]
+ROLLOUT = 24
+HIDDEN = [1024, 512, 256]
+
+
+def rays(device: torch.device) -> torch.Tensor:
+    """Those of the camera's small picture, then those of the middle of its finer one."""
+    wide = camera_rays(WIDTH, HEIGHT, FOV_DEG, device)
+    fine = camera_rays(FINER * WIDTH, FINER * HEIGHT, FOV_DEG, device)
+    fine = fine.reshape(FINER * HEIGHT, FINER * WIDTH, 3)
+    top, left = (FINER - 1) * HEIGHT // 2, (FINER - 1) * WIDTH // 2
+    middle = fine[top : top + HEIGHT, left : left + WIDTH]
+    return torch.cat([wide, middle.reshape(-1, 3)])
+
+
+class Senses:
+    """What the robot knows of the world, as `walker.rs` in robots-gym builds it for a whole-body
+    network: the last moments, oldest first, then the pictures, newest first."""
+
+    def __init__(self, env: Whole, picture_hz: float = 15.0) -> None:
+        self.env, self.new = env, picture_hz / DECISION_HZ
+        self.rays = rays(env.device)
+        first = self.picture()[:, None]
+        self.pictures = first.repeat(1, (PICTURES - 1) * AGO + 4, 1)
+        self.frames = env.senses()[:, None].repeat(1, FRAMES, 1)
+
+    def picture(self) -> torch.Tensor:
+        env = self.env
+        depth = env.robots.sight(*env.robots.camera, self.rays)
+        depth = depth * (1 + env.noise * 0.01 * depth * torch.randn_like(depth))
+        return torch.where((depth >= NEAR_M) & (depth <= FAR_M), 1 - depth / FAR_M, 0.0)
+
+    def look(self, fresh: torch.Tensor) -> None:
+        """After every step. Robots in `fresh` have just started."""
+        new = self.picture()[:, None]
+        comes = fresh | (torch.rand_like(fresh, dtype=torch.float) < self.new)
+        new = torch.where(comes[:, None, None], new, self.pictures[:, -1:])
+        kept = torch.cat([self.pictures[:, 1:], new], 1)
+        self.pictures = torch.where(fresh[:, None, None], new, kept)
+        row = self.env.senses()[:, None]
+        kept = torch.cat([self.frames[:, 1:], row], 1)
+        self.frames = torch.where(fresh[:, None, None], row, kept)
+
+    def all(self) -> torch.Tensor:
+        n, device = self.env.num_envs, self.env.device
+        late = torch.randint(1, 4, (n,), device=device)
+        robots = torch.arange(n, device=device)
+        seen = [self.pictures[robots, -late - i * AGO] for i in range(PICTURES)]
+        return torch.cat([self.frames.flatten(1), *seen], 1)
+
+    def mirrored(self, seen: torch.Tensor) -> torch.Tensor:
+        taken = ("pictures", PICTURES * 2 * WIDTH * HEIGHT, picture(WIDTH))
+        return Row(self.env.sensed().times(FRAMES), taken).mirrored(seen)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--robot", type=Path, required=True)
+    parser.add_argument("--teacher", type=Path, required=True)
+    parser.add_argument("--name", required=True, help="run folder under runs/")
+    parser.add_argument("--minutes", type=float, default=30)
+    parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
+    parser.add_argument("--robots", type=int, default=2048)
+    parser.add_argument(
+        "--led", type=float, default=0.3, help="share of the time until the student moves alone"
+    )
+    parser.add_argument("--rate", type=float, default=1e-3, help="learning rate at the start")
+    parser.add_argument("--epochs", type=int, default=4, help="passes over a round's moments")
+    parser.add_argument("--batches", type=int, default=16, help="steps of learning in a pass")
+    args = parser.parse_args()
+    torch.backends.cuda.matmul.allow_tf32 = True
+    config = tomllib.loads(args.config.read_text())
+    run = Path("runs") / args.name
+    run.mkdir(parents=True)
+    env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
+    teacher = Network(args.teacher, env.device)
+    obs = env.get_observations()
+    senses = Senses(env)
+    mirror = env.observed.actions
+    student = Student(senses.all().shape[1], HIDDEN, env.num_actions).to(env.device)
+    if args.resume:
+        student.load_state_dict(torch.load(args.resume, map_location=env.device))
+    adam = torch.optim.Adam(student.mlp.parameters(), 1e-3)
+    began, round_ = time.monotonic(), 0
+    logs: dict[str, float] = {}
+    while (share := (time.monotonic() - began) / (60 * args.minutes)) < 1:
+        for group in adam.param_groups:
+            group["lr"] = args.rate * (1 - share) + 5e-5 * share
+        seen, wanted = [], []
+        # At first the teacher moves most of the robots; some it always moves.
+        leads = 0.1 if args.resume or not args.led else max(0.1, 1 - share / args.led)
+        led = torch.rand(env.num_envs, 1, device=env.device) < leads
+        with torch.no_grad():
+            for _ in range(ROLLOUT):
+                right = teacher(obs["policy"]).clamp(-MOST, MOST)
+                mine = senses.all()
+                if share < 0.2:
+                    student.obs_normalizer.update(mine)
+                seen.append(mine)
+                wanted.append(right)
+                chosen = torch.where(led, right, student(mine))
+                obs, _, done, extras = env.step(chosen)
+                senses.look(done)
+                for name, value in extras["log"].items():
+                    logs[name] = 0.98 * logs.get(name, float(value)) + 0.02 * float(value)
+        x, y = torch.cat(seen), torch.cat(wanted)
+        total = torch.zeros((), device=env.device)
+        for _ in range(args.epochs):
+            for pick in torch.randperm(len(x), device=env.device).chunk(args.batches):
+                a, b = x[pick], y[pick]
+                flip = torch.rand(len(a), device=env.device) < 0.5
+                a = torch.where(flip[:, None], senses.mirrored(a), a)
+                b = torch.where(flip[:, None], mirror(b), b)
+                loss = torch.nn.functional.smooth_l1_loss(student(a), b)
+                adam.zero_grad()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(student.mlp.parameters(), 1.0)
+                adam.step()
+                total = loss.detach()
+        round_ += 1
+        if round_ % 25 == 0:
+            shown = {k: round(v, 3) for k, v in logs.items() if "reward" not in k}
+            print(
+                f"{100 * share:3.0f}%: error {float(total):.4f}, led {leads:.2f}, {shown}",
+                flush=True,
+            )
+            save_network(student, run / "policy.bin")
+            torch.save(student.state_dict(), run / "model.pt")
+    save_network(student, run / "policy.bin")
+
+
+if __name__ == "__main__":
+    main()

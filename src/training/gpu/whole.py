@@ -9,6 +9,7 @@ that the late stages are learned before the early ones lead to them.
 import copy
 import math
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import mujoco as mj
@@ -23,6 +24,7 @@ from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
 from training.gpu.layout import Mirror, Observed, Row, flipped, negated, same, signs
 from training.gpu.layout import mirrored as mirrored
+from training.gpu.prior import Prior, clips
 from training.gpu.robots import (
     DECISION_HZ,
     Robots,
@@ -43,6 +45,10 @@ JAW_RAD_S = 3.0
 KINDS = ("far", "at", "gripped", "carry", "over")
 """Where a try begins."""
 FAR, AT, GRIPPED, CARRY, OVER = range(5)
+TOLD_OFF_M = (0.06, 0.06, 0.02)
+"""How wrong the places that it is told may be, each way."""
+DRIFT = 0.04
+"""And how much further off its own reckoning takes them, for each metre that it walks."""
 TOP_M = (0.3, 0.8)
 TABLE_HALF_M = ((0.2, 0.5), (0.2, 0.35))
 """Across and deep."""
@@ -146,12 +152,31 @@ class Whole:
 
     CHECKS = check.Checks(fallen_up=0.5, fallen_m=0.33, lifted_m=0.03, placed_m=0.05)
     REWARD = {
-        "alive": 1.0, "reach": 1.0, "approach": 2.0, "face": 0.3, "gaze": 0.5, "open": 0.3,
-        "shut": 1.0, "grip": 3.0, "lift": 3.0, "carry": 4.0, "lower": 3.0, "placed": 20.0,
-        "strides": 2.0, "upright": -2.0, "torque": -0.02, "jerk": -0.01, "smooth": -0.005,
-        "limits": -1.0, "itself": -0.2, "bumps": -0.1, "slide": -1.0, "pushed": -2.0,
+        "alive": 1.0,
+        "style": 0.0,
+        "reach": 1.0,
+        "approach": 2.0,
+        "face": 0.3,
+        "gaze": 0.5,
+        "open": 0.3,
+        "shut": 1.0,
+        "grip": 3.0,
+        "lift": 3.0,
+        "carry": 4.0,
+        "lower": 3.0,
+        "placed": 20.0,
+        "strides": 2.0,
+        "upright": -2.0,
+        "torque": -0.02,
+        "jerk": -0.01,
+        "smooth": -0.005,
+        "limits": -1.0,
+        "itself": -0.2,
+        "bumps": -0.1,
+        "slide": -1.0,
+        "pushed": -2.0,
         "moves": -0.005,
-    }  # fmt: skip
+    }
     PACE = Pace(start=(0.0, 0.0), up=0.05, down=0.02)
     """Tables further away and further apart."""
     STARTS = {"far": 0.2, "at": 0.15, "gripped": 0.25, "carry": 0.2, "over": 0.2}
@@ -165,6 +190,8 @@ class Whole:
         spread: bool = True,
         seed: int = 0,
         starts: dict[str, float] | None = None,
+        motions: str | None = None,
+        motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
         reward: dict[str, float] | None = None,
         curriculum: dict[str, Any] | None = None,
@@ -253,11 +280,54 @@ class Whole:
         self._half, self._mark, self._rest = per_env(3), per_env(3), per_env(3)
         self._placed_s, self._air, self._far = per_env(), per_env(2), per_env()
         self._feet_at = per_env(2, 3)
+        self._told_at, self._drift, self._walked = per_env(2, 3), per_env(2), per_env()
+        self.noise = 1.0 if spread else 0.0
         self.level = Level(n, device, self.PACE.changed(curriculum))
         self._won = torch.zeros(len(KINDS), device=device)
         """Of the tries of each kind that ended lately, the share that placed the thing."""
+        self.prior = self._recorded(Path(motions), motion_kinds) if motions else None
         self._restart(preflight.everyone(self))
         r.forward()
+        self._moved = self._style()
+
+    def _style(self) -> torch.Tensor:
+        """What the motion prior sees of a moment: the body without its grippers."""
+        r = self.robots
+        at = r.qpos[:, :3]
+        speed = ahead_left_up((r.qvel[:, None, :3] @ rotation(r.qpos[:, 3:7]))[:, 0])
+        limbs = slice(0, self._jaws.start)
+        angles = (r.qpos[:, self._q] - self._start)[:, limbs]
+        speeds = r.qvel[:, self._v][:, limbs] * HUMANOID["speed_scale"]
+        ends = torch.cat([self._hands(), r.geom_pos[:, r.feet]], 1)
+        columns = [at[:, 2:3], r.up, speed, r.gyro, angles, speeds, self._local(ends).flatten(1)]
+        return torch.cat(columns, 1).nan_to_num()
+
+    def _recorded(self, folder: Path, kinds: list[str] | None) -> Prior:
+        """Every pair of moments of the recordings, measured as `_style` measures the robots: each
+        robot of the simulator stands in for one moment."""
+        r, n = self.robots, self.num_envs
+        found = clips(folder, r.host, DECISION_HZ, kinds)
+        if not found:
+            raise ValueError(f"no recordings in {folder}")
+        qpos = torch.tensor(np.concatenate([c[1] for c in found]), dtype=torch.float32)
+        qvel = torch.tensor(np.concatenate([c[2] for c in found]), dtype=torch.float32)
+        last = torch.zeros(len(qpos), dtype=torch.bool)
+        last[torch.tensor([len(c[1]) for c in found]).cumsum(0) - 1] = True
+        rows = []
+        for a in range(0, len(qpos), n):
+            some = slice(a, min(a + n, len(qpos)))
+            count = some.stop - some.start
+            r.qpos[:count], r.qvel[:count] = qpos[some].to(r.device), qvel[some].to(r.device)
+            r.forward()
+            rows.append(self._style()[:count].clone())
+        rows = torch.cat(rows)
+        first = torch.nonzero(~last[:-1])[:, 0].to(r.device)
+        self.motion_s = len(qpos) / DECISION_HZ
+        return Prior(torch.stack([rows[first], rows[first + 1]], 1))
+
+    def after_round(self) -> dict[str, float]:
+        """After each round of practice the prior learns to tell the robots from the recordings."""
+        return self.prior.learn() if self.prior else {}
 
     # Where a try begins
 
@@ -347,7 +417,8 @@ class Whole:
         under, _ = self._table(edge, held_in, bottom - 0.002)
         first = torch.where((kind == GRIPPED)[:, None], under, first)
         behind = torch.cat([at - front * 1.2, -front], 1)
-        away, _ = self._table(behind, inward, top[:, 0])
+        away, left_at = self._table(behind, inward, top[:, 0])
+        thing = torch.where((kind >= CARRY)[:, None], left_at, thing)
         first = torch.where((kind >= CARRY)[:, None], away, first)
 
         # The second table: from the first one, or from the robot that carries.
@@ -392,6 +463,14 @@ class Whole:
         r.qpos[:, q : q + 7] = torch.where(chosen, whole, r.qpos[:, q : q + 7])
         r.qvel[:, v : v + 6] = torch.where(chosen, 0.0, r.qvel[:, v : v + 6])
         self._rest = torch.where(chosen, place, self._rest)
+        # What it was told: where the thing stood, and the mark, each a little wrong.
+        stood = torch.where((kind == GRIPPED)[:, None], place, rests)
+        told = torch.stack([stood, mark], 1) + torch.tensor(TOLD_OFF_M, device=device) * (
+            2 * u(2, 3) - 1
+        )
+        self._told_at = torch.where(chosen[:, None], told, self._told_at)
+        self._drift = torch.where(chosen, DRIFT * (2 * u(2) - 1), self._drift)
+        self._walked = torch.where(mask, 0.0, self._walked)
 
         self._act = torch.where(chosen, 0.0, self._act)
         self._before = torch.where(chosen, 0.0, self._before)
@@ -483,6 +562,37 @@ class Whole:
         ]  # fmt: skip
         return torch.cat(columns, 1).nan_to_num()
 
+    def senses(self) -> torch.Tensor:
+        """What the robot itself knows of a moment, as `whole_row` of robots-gym builds it: where it
+        was told that the thing stood and the mark is, by its own reckoning, and what it measures
+        of its body."""
+        r, noise = self.robots, self.noise
+
+        def rough(values: torch.Tensor, size: float) -> torch.Tensor:
+            return values + noise * size * torch.randn_like(values)
+
+        off = (self._drift * self._walked[:, None] * noise)[:, None]
+        told = self._told_at.clone()
+        told[..., :2] += off
+        places = self._local(told).flatten(1)
+        angles = rough(r.qpos[:, self._q], 0.01) - self._start
+        speeds = rough(r.qvel[:, self._v], 0.2) * HUMANOID["speed_scale"]
+        columns = [
+            places, rough(r.gyro, 0.05), -rough(r.up, 0.02), angles, speeds,
+            self._told - self._start, self._act,
+        ]  # fmt: skip
+        return torch.cat(columns, 1).nan_to_num()
+
+    def sensed(self) -> Row:
+        """`senses`'s row, for its mirror image."""
+        vector, turn = signs(self.device, 1, -1, 1), signs(self.device, -1, 1, -1)
+        every, swap = self.num_actions, self.observed.actions
+        return Row(
+            ("thing", 3, vector), ("mark", 3, vector), ("gyro", 3, turn), ("down", 3, vector),
+            ("angles", every, swap), ("speeds", every, swap), ("told", every, swap),
+            ("last", every, swap),
+        )  # fmt: skip
+
     def get_observations(self) -> TensorDict:
         known = self._known()
         left = 1 - self.episode_length_buf / self.max_episode_length
@@ -536,6 +646,8 @@ class Whole:
         r.forward()
         self.episode_length_buf += 1
 
+        moved, was = self._style(), self._moved
+        w = self.weights
         s = self._state()
         thing, gripped = s["thing"], s["gripped"]
         at, front, _ = self._frame()
@@ -548,8 +660,10 @@ class Whole:
         to_goal = goal[:, :2] - at[:, :2]
         far = to_goal.norm(dim=1)
         fresh = self._fresh
+        style = self.prior.pay(was, moved) * ~fresh if self.prior and w["style"] else 0 * far
         coming = torch.where(fresh, 0.0, (self._far - far) * DECISION_HZ)
         self._far = far
+        self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
         walks = far > REACH_M
         way = to_goal / far.clamp(min=1e-3)[:, None]
         eye, view = r.camera
@@ -577,9 +691,9 @@ class Whole:
         every = r.physics.state("actuator_force")
         beyond = (self._low + 0.02 - r.qpos[:, self._q]).clamp(0)
         beyond = beyond + (r.qpos[:, self._q] - self._high + 0.02).clamp(0)
-        w = self.weights
         parts = {
             "alive": w["alive"] + 0 * far,
+            "style": w["style"] * style,
             "reach": w["reach"] * seeking * (torch.exp(-near / 0.1) + torch.exp(-near / 0.03)),
             "approach": w["approach"] * walks * coming.clamp(-0.5, 0.8),
             "face": w["face"] * (way * front).sum(1) * (far < 1.5),
@@ -632,6 +746,7 @@ class Whole:
         self._fresh = torch.zeros_like(done)
         self._restart(done)
         r.forward()
+        self._moved = self._style()
         # A try that placed the thing goes on in the critic's eyes: standing there is worth more.
         return (
             self.get_observations(),
@@ -736,6 +851,7 @@ class Whole:
 
         return {
             "alive": preflight.as_is,
+            "style": preflight.as_is,
             "reach": preflight.as_is,
             "approach": walking,
             "face": lambda: self._begin(AT),

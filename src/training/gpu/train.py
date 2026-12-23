@@ -174,6 +174,10 @@ def train(
                 # first steps at that rate would wreck it.
                 runner.alg.learning_rate = RESUMED_RATE
             value.requires_grad_(learns)
+        # A practice may learn something of its own between rounds, such as a motion prior.
+        if hasattr(env, "after_round"):
+            for name, value in env.after_round().items():
+                runner.logger.writer.add_scalar(name.lstrip("/"), value, iteration)
         if iteration % 50 == 0:
             save_network(runner.alg.get_policy(), run / "policy.bin")
         if unfired := watch(runner.logger.ep_extras):
