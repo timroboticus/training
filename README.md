@@ -299,7 +299,8 @@ The ninja course is learned like the stairs: `gpu:train` with `configs/humanoid-
 `model.pt` of the stairs teacher makes a teacher, and `humanoid:copy-stairs` with the same config its student
 (`agility.bin`). A last round with `--resume` and `configs/humanoid-agility-gaps.toml` works on what the student does
 worst: `[env.shares]` says how many robots practise each station
-([ADR 0054](https://github.com/timroboticus/robots/blob/main/docs/decisions/0054-a-ninja-course.md)).
+([ADR 0054](https://github.com/timroboticus/robots/blob/main/docs/decisions/0054-a-ninja-course.md)). `--picture-hz 15` gives the student a new depth
+picture only that often, as a camera slower than its decisions does.
 
 No outside force ever helps it. The times are for an RTX 4070 Ti.
 

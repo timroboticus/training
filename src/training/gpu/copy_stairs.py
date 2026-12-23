@@ -49,8 +49,9 @@ class Senses:
     """What the robot knows of the world. `walker.rs` in robots-gym builds the same row: the last
     moments, oldest first, and the pictures, newest first."""
 
-    def __init__(self, env: Stairs) -> None:
-        self.env = env
+    def __init__(self, env: Stairs, picture_hz: float = DECISION_HZ) -> None:
+        """`picture_hz`: how often the camera has a new picture, if not at every decision."""
+        self.env, self.new = env, picture_hz / DECISION_HZ
         n, device = env.num_envs, env.device
         self.rays = camera_rays(WIDTH, HEIGHT, FOV_DEG, device)
         self.pictures = torch.zeros(n, (PICTURES - 1) * AGO + 4, ROW, device=device)
@@ -74,6 +75,10 @@ class Senses:
     def look(self, fresh: torch.Tensor) -> None:
         """After every step. Robots in `fresh` have just started."""
         new = self.picture()[:, None]
+        if self.new < 1:
+            # Between two pictures of the camera it has the last one again.
+            comes = fresh | (torch.rand_like(fresh, dtype=torch.float) < self.new)
+            new = torch.where(comes[:, None, None], new, self.pictures[:, -1:])
         kept = torch.cat([self.pictures[:, 1:], new], 1)
         self.pictures = torch.where(fresh[:, None, None], new, kept)
         row = self._row()[:, None]
@@ -105,6 +110,9 @@ def main() -> None:
     parser.add_argument("--name", required=True, help="run folder under runs/")
     parser.add_argument("--minutes", type=float, default=20)
     parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
+    parser.add_argument(
+        "--picture-hz", type=float, default=DECISION_HZ, help="new pictures a second, if fewer"
+    )
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
     config = tomllib.loads(args.config.read_text())
@@ -114,7 +122,7 @@ def main() -> None:
     env.any_height = True
     teacher = Network(args.teacher, env.device)
     obs = env.get_observations()
-    senses = Senses(env)
+    senses = Senses(env, args.picture_hz)
     r = env.robots
     student = Student(senses.all().shape[1], config["net_arch"], env.num_actions).to(env.device)
     if args.resume:
