@@ -196,6 +196,18 @@ def walking(env: Any) -> dict[str, Probe]:
         place = torch.einsum("nfi,nij->nfj", feet, rotation(r.qpos[:, 3:7]))
         return (place[:, 0] - place[:, 1]).norm(dim=1)
 
+    def narrow() -> torch.Tensor:
+        """Feet near each other but not touching, and held there: the walking policy parts them."""
+        from training.gpu.stairs import WALK_RAD
+
+        near = 0.15
+        posed(
+            r, q, r.start - near, r.start + near,
+            lambda: (apart() < 0.09) & (r.touches(boxes=False) == 0),
+        )  # fmt: skip
+        env.get_observations()
+        return (r.angles - r.start) / WALK_RAD - env._base
+
     probes: dict[str, Probe] = {
         "upright": lambda: tilt(r),
         "wobble": lambda: spin(r),
@@ -205,7 +217,7 @@ def walking(env: Any) -> dict[str, Probe]:
         "speed": as_is,
         "limits": lambda: at_limits(r, q, low),
         "itself": lambda: posed(r, q, low, high, lambda: r.touches(boxes=False) > 0),
-        "narrow": lambda: posed(r, q, low, high, lambda: apart() < 0.03),
+        "narrow": narrow,
         "arms": shaken(env),
     }
     return {term: probe for term, probe in probes.items() if term in env.weights}
