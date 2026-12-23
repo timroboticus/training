@@ -300,7 +300,8 @@ The ninja course is learned like the stairs: `gpu:train` with `configs/humanoid-
 (`agility.bin`). A last round with `--resume` and `configs/humanoid-agility-gaps.toml` works on what the student does
 worst: `[env.shares]` says how many robots practise each station
 ([ADR 0054](https://github.com/timroboticus/robots/blob/main/docs/decisions/0054-a-ninja-course.md)). `--picture-hz 15` gives the student a new depth
-picture only that often, as a camera slower than its decisions does. `--epochs` and `--batches` set how many steps it learns from each round (2 and 8 as it is; more
+picture only that often, as a camera slower than its decisions does. `--rate` is the learning rate at the start (lower to go on from a student
+without shaking it), `--epochs` and `--batches` set how many steps it learns from each round (2 and 8 as it is; more
 steps on smaller batches copy closer), `--led 0.05` lets the student walk alone sooner, and a
 practice with a method `matters()` weighs each robot's moments in the copying, as those before an edge.
 

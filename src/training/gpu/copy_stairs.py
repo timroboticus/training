@@ -117,6 +117,7 @@ def main() -> None:
     parser.add_argument(
         "--led", type=float, default=0.15, help="share of the time until the student walks alone"
     )
+    parser.add_argument("--rate", type=float, default=1e-3, help="learning rate at the start")
     parser.add_argument("--epochs", type=int, default=EPOCHS, help="passes over a round's moments")
     parser.add_argument("--batches", type=int, default=BATCHES, help="steps of learning in a pass")
     args = parser.parse_args()
@@ -138,7 +139,7 @@ def main() -> None:
     over = fell = 0.0
     while (share := (time.monotonic() - began) / (60 * args.minutes)) < 1:
         for group in adam.param_groups:
-            group["lr"] = 1e-3 * (1 - 0.95 * share)
+            group["lr"] = args.rate * (1 - share) + 5e-5 * share
         seen, wanted, weights = [], [], []
         # At first the teacher walks most of the robots.
         leads = 0.0 if args.resume or not args.led else max(0.0, 1 - share / args.led)
