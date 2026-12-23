@@ -2,6 +2,9 @@
 practice logs. It runs in plain MuJoCo on the processor, so it can run beside a training.
 
     python -m training.gpu.look runs/NAME --out pictures/ [--start KIND] [--robots 32]
+    python -m training.gpu.look runs/NAME --live [--start KIND]
+
+`--live` opens a window instead, and reads the network again whenever the training writes it.
 
 Needs the `pictures` extra. A practice with several kinds of starts has `begin(kind)`.
 """
@@ -9,12 +12,16 @@ Needs the `pictures` extra. A practice with several kinds of starts has `begin(k
 import argparse
 import json
 import os
+import struct
+import sys
+import time
 import tomllib
 from pathlib import Path
 from typing import Any
 
 # MuJoCo chooses how it draws when it is imported: without a window.
-os.environ["MUJOCO_GL"] = os.environ.get("MUJOCO_GL") or "egl"
+if "--live" not in sys.argv:
+    os.environ["MUJOCO_GL"] = os.environ.get("MUJOCO_GL") or "egl"
 
 import mujoco as mj  # noqa: E402
 import numpy as np  # noqa: E402
@@ -67,10 +74,55 @@ class Camera:
         return self._renderers[robot].render()
 
 
+def live(env: Any, run: Path, start: str | None) -> None:
+    """One robot in a window, try after try, each kind of start in turn."""
+    import mujoco.viewer
+
+    file = run / "policy.bin"
+    kinds = [start] if start else list(getattr(env, "starts", [None]))
+    body = env.robots if hasattr(env, "robots") else env.arms
+    model = body.physics.model(0)
+    data = mj.MjData(model)
+    read, tries = 0.0, 0
+    network = None
+    with mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as w:
+        w.cam.distance, w.cam.elevation = 2.4, -15
+        obs = env.get_observations()
+        while w.is_running():
+            began = time.monotonic()
+            if file.exists() and file.stat().st_mtime != read:
+                try:
+                    network, read = Network(file, env.device), file.stat().st_mtime
+                    print(f"read {file}, written {time.strftime('%H:%M:%S', time.localtime(read))}")
+                except (ValueError, struct.error) as error:
+                    print(f"kept the network before: {error}")
+            if network is None:
+                w.sync()
+                time.sleep(1)
+                continue
+            with torch.no_grad():
+                obs, _, done, extras = env.step(network(obs["policy"]))
+            if done[0]:
+                how = "in time or placed" if extras["time_outs"][0] else "fell or dropped"
+                tries += 1
+                kind = kinds[tries % len(kinds)]
+                print(f"try {tries} ended: {how}; next start: {kind or 'as practised'}", flush=True)
+                if kind:
+                    env.begin(kind)
+                    obs = env.get_observations()
+            body.physics.forward()
+            data.qpos[:] = body.qpos[0].numpy()
+            mj.mj_forward(body.physics.model(0), data)
+            w.cam.lookat[:] = [*data.qpos[:2], 0.5]
+            w.sync()
+            time.sleep(max(0.0, 1 / DECISION_HZ - (time.monotonic() - began)))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="a run's folder, with config.toml and policy.bin")
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path, help="a folder for the strips")
+    parser.add_argument("--live", action="store_true", help="a window that follows the training")
     parser.add_argument("--start", help="a kind of start, for a practice that has `begin`")
     parser.add_argument("--robots", type=int, default=32)
     parser.add_argument("--shown", type=int, default=2, help="robots that get a strip")
@@ -85,7 +137,11 @@ def main() -> None:
 
     config = tomllib.loads((args.run / "config.toml").read_text())
     robot = json.loads((args.run / "robot.json").read_text())
-    env = make_env(config, robot, num_envs=args.robots, spread=False)
+    if args.live == bool(args.out):
+        parser.error("either --out FOLDER or --live")
+    env = make_env(config, robot, num_envs=2 if args.live else args.robots, spread=False)
+    if args.live:
+        return live(env, args.run, args.start)
     network = Network(args.run / "policy.bin", env.device)
     if args.level is not None:
         env.level.values.fill_(args.level)

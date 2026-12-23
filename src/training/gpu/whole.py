@@ -781,6 +781,8 @@ class Whole:
 
     # Before practice: a state in which each term must fire (ADR 0042).
 
+    starts = KINDS
+
     def begin(self, kind: str) -> None:
         """Every robot starts anew at one of `KINDS`."""
         self._begin(KINDS.index(kind))
