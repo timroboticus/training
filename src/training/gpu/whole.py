@@ -891,8 +891,9 @@ class Whole:
             "alive": w["alive"] + 0 * far,
             "style": w["style"] * style,
             "follow": w["follow"] * follow,
+            # It goes on while it holds the thing: else closing the hand costs what reaching paid.
             "reach": w["reach"]
-            * seeking
+            * ~s["there"]
             * ((1 - near / 0.6).clamp(min=0) + torch.exp(-near / 0.1) + torch.exp(-near / 0.03)),
             "approach": w["approach"] * walks * coming.clamp(-0.5, 0.8),
             "face": w["face"] * (way * front).sum(1) * (far < 1.5),
