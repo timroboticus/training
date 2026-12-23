@@ -62,7 +62,7 @@ CLEAR_M = 0.2
 """From the trunk to a table's edge, at least."""
 PRESS_M = 0.01
 """A gripper that holds is told to be this much narrower than the thing."""
-STAND_OFF_M = 0.25
+STAND_OFF_M = 0.15
 """How near a table's edge the walk takes the trunk."""
 TUCKED_M = 0.24
 """How far ahead of the trunk it carries a thing."""
@@ -815,7 +815,7 @@ class Whole:
         apart = (hands - thing[:, None]).norm(dim=-1)
         near = apart.amin(1)
         # Before it has the thing it goes for the thing, then for the mark.
-        seeking = ~gripped & ~(s["stands"] & (s["off"] < 0.1))
+        seeking = ~gripped & ~s["there"]
         goal = torch.where(gripped[:, None], self._mark, thing)
         to_goal = goal[:, :2] - at[:, :2]
         far = to_goal.norm(dim=1)
@@ -831,7 +831,7 @@ class Whole:
         on_the_way = gripped & (s["off"] > 0.5)
         tucked = on_the_way * torch.exp(-(out - TUCKED_M).clamp(min=0) / 0.08)
         self._held_out = on_the_way & (out > TUCKED_M + 0.1)
-        self._settled = s["stands"] & (s["off"] < 0.1)
+        self._settled = s["there"]
         follow = 0 * far
         if shown is not None:
             miss = (mine[:, self._legs] - shown[0]).square().mean(1)
@@ -866,7 +866,8 @@ class Whole:
         # On its mark the thing counts as held, so that letting go of it costs nothing.
         # No edge at the mark's 5 cm: what stands near it pays by how near, held or not.
         on = s["stands"] * torch.exp(-s["off"] / 0.04)
-        has = gripped | (s["stands"] & (s["off"] < 0.1))
+        # Put down beside its mark, it counts for as little as it is far from it.
+        has = torch.maximum(gripped.float(), on)
         nearest = apart.argmin(1, keepdim=True)
         # By what the jaw is told, which the next step changes, not by where it is.
         span = self._high[self._jaws] - self._least[self._jaws]
@@ -901,14 +902,15 @@ class Whole:
             "grip": w["grip"] * has,
             "lift": w["lift"] * has * aloft,
             "carry": w["carry"]
-            * (has & (aloft > 0.3))
+            * has
+            * (aloft > 0.3)
             * (
                 torch.exp(-s["off"] / 1.0)
                 + torch.exp(-s["off"] / 0.15)
                 + torch.exp(-s["off"] / 0.03)
             ),
             "tuck": w["tuck"] * tucked,
-            "lower": w["lower"] * (has & close) * torch.exp(-depth / 0.02),
+            "lower": w["lower"] * has * close * torch.exp(-depth / 0.02),
             "release": w["release"] * letting,
             "placed": w["placed"] * on * (1 + free * (1 + away)),
             "strides": w["strides"] * strides,
