@@ -409,7 +409,10 @@ Everything other modules and users may rely on. If it's not listed here, it's in
   `(observations, signals, is_first_step) -> actions`.
 - `training.cost.count_macs(policy)`: multiply-accumulates of one decision.
 - The `humanoid:*`, `arm:*` and `duck:*` commands and their configs, with their `[reward]`, `[checks]` and
-  `[curriculum]` tables, `go-task preflight` and `go-task reward:audit`. Not the Python code in `training.gpu`.
+  `[curriculum]` tables, `go-task preflight` and `go-task reward:audit`. `task = "package.module:Class"` in a config
+  practises a class of your own.
+- `training.gpu.agility.Agility` and `training.gpu.table.TablePick`, to subclass for such a task: `_prepare`, `_station`,
+  `_restart`, `_wishes`, `height`, `fallen`, `success`, `probes` and `_judge`. The rest of `training.gpu` is internal.
 
 ## Development
 

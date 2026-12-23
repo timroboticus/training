@@ -7,7 +7,6 @@ python -m training.gpu.preflight configs/x.toml --robot ROBOT.json [--audit]
 """
 
 import argparse
-import importlib
 import json
 import math
 import tomllib
@@ -73,10 +72,9 @@ def check(env: Any) -> tuple[list[str], list[str]]:
 
 def run(config: dict[str, Any], robot: dict[str, Any], count: int = COUNT) -> list[str]:
     """Prints what it finds, and returns what is wrong."""
-    from training.gpu.train import TASKS, make_env
+    from training.gpu.train import make_env, practice
 
-    module, _, name = TASKS[config["task"]].partition(":")
-    small = getattr(getattr(importlib.import_module(module), name), "PREFLIGHT", {})
+    small = getattr(practice(config["task"])[1], "PREFLIGHT", {})
     env = make_env(config, robot, num_envs=count, spread=False, **small)
     problems, missing = check(env)
     for problem in problems:

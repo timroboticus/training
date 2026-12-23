@@ -38,24 +38,32 @@ TASKS = {
 }
 
 
+def practice(task: str) -> tuple[Any, type]:
+    """The module and class of a task: one of `TASKS`, or `package.module:Class` of your own."""
+    if task not in TASKS and ":" not in task:
+        raise ValueError(f"no task {task}: package.module:Class, or {', '.join(sorted(TASKS))}")
+    path, _, name = TASKS.get(task, task).partition(":")
+    module = importlib.import_module(path)
+    return module, getattr(module, name)
+
+
 def make_env(config: dict[str, Any], robot: dict[str, Any], **changes: Any) -> Any:
     """With the config's `[checks]`, `[reward]` and `[curriculum]` tables, where it has them."""
-    module, _, name = TASKS[config["task"]].partition(":")
     tables = {k: config[k] for k in ("checks", "reward", "curriculum") if k in config}
     settings = {"num_envs": config["num_envs"], **config["env"], **tables, **changes}
-    return getattr(importlib.import_module(module), name)(robot, **settings)
+    return practice(config["task"])[1](robot, **settings)
 
 
 def runner_config(config: dict[str, Any]) -> dict[str, Any]:
     net = {"class_name": "MLPModel", "hidden_dims": config["net_arch"], "obs_normalization": True}
     noise = {"class_name": "GaussianDistribution", "init_std": config["init_std"]}
     noise["std_range"] = (0.05, config["init_std"])
-    module = TASKS[config["task"]].partition(":")[0]
+    module, _ = practice(config["task"])
     symmetry = {
-        "data_augmentation_func": f"{module}:mirrored",
+        "data_augmentation_func": f"{module.__name__}:mirrored",
         "use_data_augmentation": True,
     }
-    if not hasattr(importlib.import_module(module), "mirrored"):
+    if not hasattr(module, "mirrored"):
         symmetry = None
     return {
         "num_steps_per_env": config["steps_per_env"],

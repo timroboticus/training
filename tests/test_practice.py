@@ -1,6 +1,5 @@
 """What makes practice harder or easier, and the tables of the configs. No simulator."""
 
-import importlib
 import tomllib
 from pathlib import Path
 
@@ -110,15 +109,14 @@ def test_the_watch_says_which_paying_terms_never_fired() -> None:
 def test_every_table_of_a_config_names_what_its_practice_has() -> None:
     pytest.importorskip("mujoco_warp")
     pytest.importorskip("rsl_rl")
-    from training.gpu.train import TASKS
+    from training.gpu.train import practice
 
     found = 0
     for file in CONFIGS.glob("*.toml"):
         config = tomllib.loads(file.read_text())
         if not isinstance(config.get("task"), str):
             continue
-        module, _, name = TASKS[config["task"]].partition(":")
-        task = getattr(importlib.import_module(module), name)
+        _, task = practice(config["task"])
         weights(task.REWARD, config.get("reward"))
         if "checks" in config:
             task.CHECKS.changed(config["checks"])
@@ -126,3 +124,13 @@ def test_every_table_of_a_config_names_what_its_practice_has() -> None:
             (getattr(task, "PACE", None) or task.DRAWS).changed(config["curriculum"])
         found += "reward" in config
     assert found
+
+
+def test_a_task_of_ones_own() -> None:
+    pytest.importorskip("rsl_rl")
+    from training.gpu.train import practice
+
+    module, task = practice("training.gpu.agility:Agility")
+    assert (module.__name__, task.__name__) == ("training.gpu.agility", "Agility")
+    with pytest.raises(ValueError, match="no task fly"):
+        practice("fly")
