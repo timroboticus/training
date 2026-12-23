@@ -300,6 +300,7 @@ class Whole:
         legs = [i for i in range(len(r.joints)) if i not in set(self._arm.tolist())]
         self._legs = tensor(legs, torch.long)
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
+        self._low_in_hand = per_env().bool()
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
         self.steadying = Network(Path(steadied), device) if guided and steadied else None
@@ -480,7 +481,10 @@ class Whole:
         second, mark = self._table(edge, inward, top[:, 1])
         out = turned(front, (2 * u() - 1) * (0.3 + 1.2 * level))
         edge = torch.cat([at + out * (0.5 + 2.5 * level * u())[:, None], out], 1)
-        carried, carried_mark = self._table(edge, inward, top[:, 1])
+        # At first the table that it carries to is mostly lower than the thing in its hand.
+        lower = u() < 0.8 - 0.5 * level
+        carried_top = torch.where(lower, bottom - 0.02 - 0.08 * u(), top[:, 1])
+        carried, carried_mark = self._table(edge, inward, carried_top)
         carrying = (kind == CARRY)[:, None]
         second, mark = (
             torch.where(carrying, carried, second),
@@ -670,7 +674,8 @@ class Whole:
         to = self._seeks - at[:, :2]
         far = to.norm(dim=1)
         angle = torch.atan2((to * left).sum(1), (to * front).sum(1))
-        go = far > REACH_M
+        # With the thing lower than the table ahead it waits a step away until it is raised.
+        go = (far > REACH_M) & ~(self._low_in_hand & (far < 0.65))
         ahead = go * (far - REACH_M + 0.1).clamp(max=0.4) * torch.cos(angle).clamp(min=0)
         wish = torch.stack([ahead, 0 * ahead, go * (1.5 * angle).clamp(-1, 1)], 1)
         told = self._told[:, self._body]
@@ -774,6 +779,10 @@ class Whole:
         closing = ((1 - jaws) * between).amax(1) * seeking
         aloft = ((s["bottom"] - s["ground"]) / 0.08).clamp(0, 1)
         close = s["off"] < 0.06
+        # On the way the thing is also to be higher than the table that it goes to.
+        clear = ((s["bottom"] - self._tables[:, 1, 3] + 0.01) / 0.05).clamp(0, 1)
+        aloft = torch.where(gripped, torch.minimum(aloft, clear), aloft)
+        self._low_in_hand = gripped & (clear < 0.5)
         aloft = torch.where(close, 1.0, aloft)
         depth = (s["bottom"] - self._tables[:, 1, 3]).abs()
         away = (near / 0.15).clamp(max=1)
