@@ -74,6 +74,29 @@ class Camera:
         return self._renderers[robot].render()
 
 
+def motors(scene: Any, model: mj.MjModel, data: mj.MjData, forces: np.ndarray) -> None:
+    """Draws each motor's limb in the colour of how hard it pushes: green for nothing, through
+    yellow, to red for the most that the motor may."""
+    scene.ngeom = 0
+    most = np.abs(model.actuator_forcerange).max(1)
+    for i in range(min(model.nu, scene.maxgeom)):
+        joint = model.actuator_trnid[i, 0]
+        share = float(min(abs(forces[i]) / most[i], 1.0)) if most[i] else 0.0
+        colour = np.array([min(2 * share, 1), min(2 - 2 * share, 1), 0.1, 1], np.float32)
+        geom = scene.geoms[scene.ngeom]
+        mj.mjv_initGeom(
+            geom, mj.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.zeros(9), colour
+        )
+        to = data.xipos[model.jnt_bodyid[joint]]
+        mj.mjv_connector(geom, mj.mjtGeom.mjGEOM_CAPSULE, 0.012, data.xanchor[joint], to)
+        geom = scene.geoms[scene.ngeom + 1]
+        mj.mjv_initGeom(
+            geom, mj.mjtGeom.mjGEOM_SPHERE, np.full(3, 0.022), data.xanchor[joint],
+            np.eye(3).flatten(), colour,
+        )  # fmt: skip
+        scene.ngeom += 2
+
+
 def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
     """One robot in a window, try after try, each kind of start in turn. With `follow` it shows
     the network of whichever run of that pattern was written last, so it outlives a run."""
@@ -90,7 +113,15 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
     data = mj.MjData(model)
     read, tries, label = 0.0, 0, ""
     network = None
-    with mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as w:
+    shows = [True]
+
+    def pressed(key: int) -> None:
+        if key == ord("K"):
+            shows[0] = not shows[0]
+
+    with mujoco.viewer.launch_passive(
+        model, data, show_left_ui=False, show_right_ui=False, key_callback=pressed
+    ) as w:
         w.cam.distance, w.cam.elevation = 2.4, -15
         obs = env.get_observations()
         while w.is_running():
@@ -122,8 +153,19 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
             data.qpos[:] = body.qpos[0].numpy()
             mj.mj_forward(body.physics.model(0), data)
             w.cam.lookat[:] = [*data.qpos[:2], 0.5]
+            with w.lock():
+                # Seen through the body, as the skeleton of the A key is.
+                w.opt.flags[mj.mjtVisFlag.mjVIS_TRANSPARENT] = shows[0]
+                if shows[0]:
+                    forces = body.physics.state("actuator_force")[0].numpy()
+                    motors(w.user_scn, model, data, forces)
+                else:
+                    w.user_scn.ngeom = 0
             shown = (mj.mjtFontScale.mjFONTSCALE_150, mj.mjtGridPos.mjGRID_TOPLEFT)
-            w.set_texts((*shown, label, f"start: {kinds[tries % len(kinds)] or 'as practised'}"))
+            below = f"start: {kinds[tries % len(kinds)] or 'as practised'}"
+            if shows[0]:
+                below += "\nmotors: green idle, red at their most (K hides)"
+            w.set_texts((*shown, label, below))
             w.sync()
             time.sleep(max(0.0, 1 / DECISION_HZ - (time.monotonic() - began)))
 
