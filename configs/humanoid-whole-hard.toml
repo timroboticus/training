@@ -8,7 +8,7 @@ net_arch = [512, 256, 128]
 init_std = 0.3
 
 [env]
-episode_s = 30.0
+episode_s = 60.0
 
 # Where tries begin, as shares.
 guided = true

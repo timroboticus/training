@@ -65,9 +65,13 @@ TURN_DRIFT_RAD_S = 0.004
 TOP_M = (0.3, 0.62)
 TABLE_HALF_M = ((0.2, 0.5), (0.2, 0.35))
 """Across and deep."""
-THING_HALF_M = ((0.025, 0.03), (0.025, 0.03), (0.037, 0.044))
+THING_HALF_M = ((0.025, 0.03), (0.02, 0.03), (0.037, 0.044))
 IN_M = (0.05, 0.2)
 """From a table's near edge to the thing's middle."""
+AISLE_M = (0.45, 0.6)
+"""From the middle of an aisle to the edge of a table that faces it: 0.5 m in the arenas."""
+APART_M = 0.12
+"""From a table to the middle of any part of the robot that is no higher, where a try begins."""
 CLEAR_M = 0.2
 """From the trunk to a table's edge, at least."""
 PRESS_M = 0.01
@@ -244,6 +248,7 @@ class Whole:
         steadied: str | None = None,
         midstep: float = 0.5,
         tiptoe: float = 0.0,
+        aisle: float = 0.5,
         top_m: tuple[float, float] = TOP_M,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
@@ -371,6 +376,9 @@ class Whole:
         # Tries that begin at the table have the thing up to this much higher (m) than a hand
         # reaches while the robot stands as it does: it must stretch its legs or rise on its toes.
         self.tiptoe = tiptoe
+        # The share of tries whose tables stand as in the arenas' warehouse: side-on along an
+        # aisle, on opposite sides of it, the second one some metres further along.
+        self.aisle = aisle
         # A network that robots-gym ships, by its path in the package.
         shipped = Path(str(resources.files("robots_gym") / steadied)) if steadied else None
         self.steadying = Network(shipped, device) if guided and shipped else None
@@ -456,6 +464,27 @@ class Whole:
         yaw = torch.atan2(-deep_axis[:, 0], deep_axis[:, 1])
         place = at + deep_axis * inward[:, None]
         return torch.stack([middle[:, 0], middle[:, 1], yaw, top, across, deep], 1), place
+
+    def _apart(self, table: torch.Tensor, place: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """The table and a place on it, moved away from the robot until no part of the robot
+        that is lower than its top is within `APART_M` of it."""
+        r = self.robots
+        at, front, _ = self._frame()
+        limbs = r.geom_pos[:, r._limbs]
+        low = limbs[..., 2] < table[:, None, 3] + 0.05
+        away = torch.nn.functional.normalize(table[:, :2] - at[:, :2] + 1e-3 * front, dim=1)
+        cos, sin = torch.cos(table[:, None, 2]), torch.sin(table[:, None, 2])
+        for _ in range(12):
+            off = limbs[..., :2] - table[:, None, :2]
+            inside = torch.stack(
+                [cos * off[..., 0] + sin * off[..., 1], cos * off[..., 1] - sin * off[..., 0]], -1
+            )
+            gap = (inside.abs() - table[:, None, 4:6]).clamp(min=0).norm(dim=-1)
+            gap = torch.where(low, gap, math.inf).amin(1)
+            move = away * (APART_M + 0.05 - gap).clamp(min=0)[:, None] * (gap < APART_M)[:, None]
+            table = torch.cat([table[:, :2] + move, table[:, 2:]], 1)
+            place = place + move
+        return table, place
 
     def _restart(self, mask: torch.Tensor) -> None:
         r, n, device = self.robots, self.num_envs, self.device
@@ -548,7 +577,17 @@ class Whole:
         skew = 1.5 * (2 * u() - 1)
         far = 0.3 + 0.55 * torch.sin(skew).abs() + (0.3 + 1.9 * out) * u()
         edge = torch.cat([at + way * far[:, None], turned(way, skew)], 1)
-        first, thing = self._table(edge, inward, top[:, 0])
+        # An aisle: it goes about the way the robot faces, with the robot near its middle.
+        aisle = u() < self.aisle
+        lane = turned(front, 0.3 * (2 * u() - 1))
+        side = torch.where(u() < 0.5, -1.0, 1.0)[:, None]
+        aside = side * torch.stack([-lane[:, 1], lane[:, 0]], 1)
+        aisle_m = (AISLE_M[0] + (AISLE_M[1] - AISLE_M[0]) * u() + 0.1 * (2 * u() - 1))[:, None]
+        # The arenas' first table is 2 to 2.8 m along the aisle.
+        along = (0.6 + 1.2 * out + 1.2 * u())[:, None]
+        beside = torch.cat([at + lane * along + aside * aisle_m, aside], 1)
+        edge = torch.where(aisle[:, None], beside, edge)
+        first, thing = self._apart(*self._table(edge, inward, top[:, 0]))
         # In its hand: the table is where the thing is.
         held_in = torch.minimum(inward, ahead - CLEAR_M)
         into = turned(front, 0.35 * (2 * u() - 1))
@@ -565,8 +604,12 @@ class Whole:
         sunk = torch.where(raised, SAG_M + 0.06 + 0.08 * u(), 0.002)
         under, _ = self._table(edge, held_in, bottom - sunk)
         first = torch.where(on_first[:, None], under, first)
+        faced = torch.where(on_first[:, None], edge, beside)
         behind = torch.cat([at - front * 1.2, -front], 1)
-        away, left_at = self._table(behind, inward, top[:, 0])
+        # In an aisle it carries from a table on the other side, anywhere back along it.
+        other = torch.cat([at - lane * (4 * u() - 0.5)[:, None] - aside * aisle_m, -aside], 1)
+        behind = torch.where((aisle & (kind == CARRY))[:, None], other, behind)
+        away, left_at = self._apart(*self._table(behind, inward, top[:, 0]))
         thing = torch.where(away_from_it[:, None], left_at, thing)
         first = torch.where(away_from_it[:, None], away, first)
 
@@ -577,20 +620,32 @@ class Whole:
         out = turned(back, swing)
         apart = 0.45 + 0.3 * u() + 2.2 * level * u() + first[:, 5]
         edge = torch.cat([first[:, :2] + out * apart[:, None], out], 1)
+        # In an aisle it faces the first one from the other side, 3.2 to 4 m further along in
+        # the arenas, and nearer at the low levels.
+        inwards = faced[:, 2:]
+        further = (0.9 + 2.1 * level + 1.4 * u())[:, None]
+        width = 2 * (AISLE_M[0] + (AISLE_M[1] - AISLE_M[0]) * u())[:, None]
+        along = side * torch.stack([inwards[:, 1], -inwards[:, 0]], 1)
+        opposite = faced[:, :2] - inwards * width + along * further
+        edge = torch.where(aisle[:, None], torch.cat([opposite, -inwards], 1), edge)
         # At first the second table is mostly no higher than where the thing starts.
         from_m = torch.where(on_first, bottom - raised * SAG_M, top[:, 0])
         easy_top = (from_m - 0.1 * u()).clamp(min=0.25)
         second_top = torch.where(u() < 0.8 - 0.5 * level, easy_top, top[:, 1])
-        second, mark = self._table(edge, inward, second_top)
+        second, mark = self._apart(*self._table(edge, inward, second_top))
         # Half of them a step ahead, the others a turn and a few steps away: what lies between
         # putting down and leaving the first table.
         wide = u() < 0.5
         out = turned(front, (2 * u() - 1) * (0.3 + 0.9 * wide + 1.2 * level))
         edge = torch.cat([at + out * (0.5 + (0.8 * wide + 2.5 * level) * u())[:, None], out], 1)
+        # In an aisle the table that it carries to is beside its way, up to 4.2 m along.
+        along = (0.3 + (1.2 + 2.7 * level) * u())[:, None]
+        beside = torch.cat([at + lane * along + aside * aisle_m, aside], 1)
+        edge = torch.where(aisle[:, None], beside, edge)
         # At first the table that it carries to is mostly lower than the thing in its hand.
         lower = u() < 0.8 - 0.5 * level
         carried_top = torch.where(lower, bottom - 0.02 - 0.08 * u(), top[:, 1])
-        carried, carried_mark = self._table(edge, inward, carried_top)
+        carried, carried_mark = self._apart(*self._table(edge, inward, carried_top))
         carrying = (kind == CARRY)[:, None]
         second, mark = (
             torch.where(carrying, carried, second),
