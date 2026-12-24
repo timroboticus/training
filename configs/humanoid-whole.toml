@@ -23,11 +23,11 @@ motions = "../../artifacts/motions"
 far = 0.1
 at = 0.15
 gripped = 0.2
-carry = 0.2
+carry = 0.15
 over = 0.05
 let = 0.05
 grasp = 0.1
-short = 0.15
+short = 0.2
 
 # By motor, as for getting up.
 [env.torque_limits_nm]

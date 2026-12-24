@@ -515,6 +515,10 @@ class Whole:
         held_in = torch.minimum(inward, ahead - CLEAR_M)
         into = turned(front, 0.2 * (2 * u() - 1))
         bottom = gap[:, 2] - half[:, 2] + 0.01 * u()
+        # Half of the short ones have the hand above the thing, where a hand that comes up past
+        # the table's edge arrives: its pads up to 6 cm over the thing's top, and beside it.
+        above = short & (u() < 0.5)
+        bottom = bottom - above * (0.045 + 0.035 * u())
         edge = torch.cat([gap[:, :2] - into * held_in[:, None], into], 1)
         # Half of those that begin with the thing gripped have it lifted off the table already,
         # the step between gripping and carrying.
@@ -577,15 +581,13 @@ class Whole:
         in_hand = torch.cat([gap[:, :2], (bottom + half[:, 2])[:, None]], 1)
         mouth = torch.nn.functional.normalize(torch.stack([-across[:, 1], across[:, 0]], 1), dim=1)
         mouth = mouth * torch.where((mouth * front).sum(1) < 0, -1.0, 1.0)[:, None]
-        ahead_m = 0.02 + 0.1 * u()
-        aside_m = 0.04 * (2 * u() - 1) * (ahead_m > 0.08)
+        ahead_m = torch.where(above, 0.03 * u(), 0.02 + 0.1 * u())
+        aside_m = torch.where(above, 0.06 * (2 * u() - 1), 0.04 * (2 * u() - 1) * (ahead_m > 0.08))
         sideways = torch.stack([-mouth[:, 1], mouth[:, 0]], 1)
         in_hand[:, :2] += short[:, None] * (mouth * ahead_m[:, None] + sideways * aside_m[:, None])
-        # Where the hand is still open around the thing, the thing stands against its fixed pad.
+        # Where the hand is open around the thing, the thing stands against its fixed pad.
         to_fixed = -torch.nn.functional.normalize(across[:, :2], dim=1)
-        in_hand[:, :2] += (
-            (short | (kind == GRASP))[:, None] * to_fixed * (wider / 2 - 0.004)[:, None]
-        )
+        in_hand[:, :2] += (kind == GRASP)[:, None] * to_fixed * (wider / 2 - 0.006)[:, None]
         place = torch.where(holding[:, None], in_hand, rests)
         yaw = torch.where(holding, torch.atan2(across[:, 1], across[:, 0]), yaw)
         q, v = r.thing_q[0], r.thing_v[0]
