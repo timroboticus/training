@@ -510,7 +510,7 @@ class Whole:
         # The second table: from the first one, or from the robot that carries.
         back = torch.nn.functional.normalize(at - first[:, :2], dim=1)
         # At first it stands beside the first one, a turn and a step away; later anywhere around.
-        swing = (0.6 + 0.6 * u() + 1.4 * level * u()) * torch.where(u() < 0.5, -1.0, 1.0)
+        swing = (1.2 + 0.5 * u() + (2 * u() - 1) * 1.2 * level) * torch.where(u() < 0.5, -1.0, 1.0)
         out = turned(back, swing)
         apart = 0.45 + 0.3 * u() + 2.2 * level * u() + first[:, 5]
         edge = torch.cat([first[:, :2] + out * apart[:, None], out], 1)
@@ -792,6 +792,7 @@ class Whole:
             self._anew = torch.zeros_like(self._anew)
             self._said = self._said + self.steadying(self._rows.flatten(1))
         wanted = r.start + WALK_RAD * self._said.clamp(-WALK_MOST, WALK_MOST)
+        self._wanted = wanted[:, self._legs]
         return ((wanted - told) / STEP_RAD).clamp(-MOST, MOST)[:, self._legs], go
 
     def _state(self) -> dict[str, torch.Tensor]:
@@ -824,7 +825,8 @@ class Whole:
         bend = (a - 2 * self._act + self._before).square().sum(1)
         self._before, self._act = self._act, a
         shown = self._shown()
-        mine = a
+        # Where its own steps would bring the legs, whoever moves them.
+        own = (self._told + STEP_RAD * a)[:, self._legs]
         if shown is not None:
             # In some robots the walking network moves the legs itself while there is a way to go,
             # so that the rest of the body practises on a robot that walks.
@@ -880,11 +882,13 @@ class Whole:
         self._settled = s["there"]
         follow = 0 * far
         if shown is not None:
-            miss = (mine[:, self._legs] - shown[0]).square().mean(1)
-            # By how near, all the way: a sharp peak pays nothing to legs that don't follow yet.
+            # By how near its own steps bring the legs to where the guide wants them, in radians:
+            # the guide's steps themselves are nearly always the largest there are, and say little.
+            miss = (own - self._wanted).abs().mean(1)
             # Where the guide waits it pays what following pays the others just now: else what
             # makes the guide wait or go, such as resting the thing or lifting it, would pay.
-            match, goes = (1 - miss / 4).clamp(min=0), shown[1].bool()
+            match = ((1 - miss / 0.4).clamp(min=0) + torch.exp(-miss / 0.08)) / 2
+            goes = shown[1].bool()
             usual = (match * goes).sum() / goes.sum().clamp(min=1)
             follow = torch.where(goes, match, usual)
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
