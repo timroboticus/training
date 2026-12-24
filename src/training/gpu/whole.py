@@ -788,7 +788,8 @@ class Whole:
         bearing = torch.atan2((to_spot * left).sum(1), (to_spot * front).sum(1))
         on_the_way = self._holds & (to_spot.norm(dim=1) > 0.15)
         angle = torch.where(on_the_way, bearing, torch.atan2(aside, ahead))
-        long = far > 0.15
+        # Not yet where it can stand, it goes there, however near the thing is to its mark.
+        long = (far > 0.15) | on_the_way
         go = go & (long | ~blocked)
         # At a table it turns on the spot until the table is no longer ahead.
         stride = ~blocked * 0.4 * torch.cos(angle).clamp(min=0)
