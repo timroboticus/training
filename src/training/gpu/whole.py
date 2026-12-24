@@ -73,6 +73,8 @@ CLEAR_M = 0.05
 CLEAR_STEPS = 8
 GRIP = (1.5, 0.6)
 """The thing's friction against the pads, at the lowest level and at the highest."""
+EASE_STEPS = (10, 20)
+"""The guide waits this many steps at the start of a try, then takes this many to reach its pace."""
 SAG_M = 0.1
 """About how far a stretched arm sinks with the thing in its hand, when told no higher."""
 HAND_AT_M = 0.12
@@ -797,6 +799,11 @@ class Whole:
         close = (thing - at[:, :2]).norm(dim=1) < 0.7
         gentle = torch.where(self._holds | close, 0.5, 1.0)
         wish[:, 2] = wish[:, 2].clamp(-gentle, gentle)
+        # It stands for a moment at the start of a try and then eases into its walk: the hand has
+        # to settle on what it holds first.
+        ease = ((self.episode_length_buf - EASE_STEPS[0]) / EASE_STEPS[1]).clamp(0, 1)
+        go = go & (ease > 0)
+        wish = wish * ease[:, None]
         if self.wished is not None:
             wish, go = self.wished.expand(len(wish), -1), torch.ones_like(go)
         self._wish = wish
@@ -1110,6 +1117,7 @@ class Whole:
 
         def walking() -> None:
             self._begin(FAR)
+            self.episode_length_buf.fill_(sum(EASE_STEPS))
             self._tables[:, 0, :2] += 3.0
             self._put(self._rest + torch.tensor([3.0, 3.0, 0], device=self.device))
             self._rest[:, :2] += 3.0
