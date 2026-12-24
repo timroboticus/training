@@ -524,8 +524,11 @@ class Whole:
         easy_top = (from_m - 0.1 * u()).clamp(min=0.25)
         second_top = torch.where(u() < 0.8 - 0.5 * level, easy_top, top[:, 1])
         second, mark = self._table(edge, inward, second_top)
-        out = turned(front, (2 * u() - 1) * (0.3 + 1.2 * level))
-        edge = torch.cat([at + out * (0.5 + 2.5 * level * u())[:, None], out], 1)
+        # Half of them a step ahead, the others a turn and a few steps away: what lies between
+        # putting down and leaving the first table.
+        wide = u() < 0.5
+        out = turned(front, (2 * u() - 1) * (0.3 + 0.9 * wide + 1.2 * level))
+        edge = torch.cat([at + out * (0.5 + (0.8 * wide + 2.5 * level) * u())[:, None], out], 1)
         # At first the table that it carries to is mostly lower than the thing in its hand.
         lower = u() < 0.8 - 0.5 * level
         carried_top = torch.where(lower, bottom - 0.02 - 0.08 * u(), top[:, 1])

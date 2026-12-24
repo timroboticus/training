@@ -22,8 +22,8 @@ motions = "../../artifacts/motions"
 [env.starts]
 far = 0.1
 at = 0.1
-gripped = 0.35
-carry = 0.15
+gripped = 0.25
+carry = 0.25
 over = 0.08
 let = 0.07
 grasp = 0.15
