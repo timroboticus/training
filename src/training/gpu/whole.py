@@ -46,9 +46,9 @@ MOST = 2.0
 PRESS_RAD = 0.3
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
-KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp")
+KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
 """Where a try begins."""
-FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP = range(7)
+FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP, SHORT = range(8)
 TOLD_OFF_M = (0.06, 0.06, 0.02)
 """How wrong the places that it is told may be, each way."""
 DRIFT = 0.04
@@ -433,7 +433,9 @@ class Whole:
         kind, level = self.kind, self.level.values
         holding = kind >= GRIPPED
         # `grasp`: as `gripped`, on the first table, but the hand around the thing is still open.
-        on_first = (kind == GRIPPED) | (kind == GRASP)
+        # `short`: as `grasp`, but the open hand is still a few centimetres short of the thing.
+        short = kind == SHORT
+        on_first = (kind == GRIPPED) | (kind == GRASP) | short
         away_from_it = (kind == CARRY) | (kind == OVER) | (kind == LET)
         pick = torch.randint(0, len(self._bank["side"]), (n,), device=device)
         pose, told, side = (self._bank[k][pick] for k in ("pose", "target", "side"))
@@ -472,7 +474,7 @@ class Whole:
         which = torch.arange(n, device=device)
         jaws = torch.zeros(n, 2, device=device)
         # `let`: the thing stands on its mark and the hand around it has opened.
-        wider = 0.03 * ((kind == LET) | (kind == GRASP))
+        wider = 0.03 * ((kind == LET) | (kind == GRASP)) + 0.04 * short
         jaws[which, side] = self._hold_angle(side, 2 * half[:, 0] - 0.001 + wider)
         jaws = jaws * holding[:, None]
         jaws_told = torch.zeros(n, 2, device=device)
@@ -566,6 +568,9 @@ class Whole:
         rests = torch.cat([thing, (top[:, 0] + half[:, 2] + 0.002)[:, None]], 1)
         yaw = 2 * math.pi * u()
         in_hand = torch.cat([gap[:, :2], (bottom + half[:, 2])[:, None]], 1)
+        mouth = torch.nn.functional.normalize(torch.stack([-across[:, 1], across[:, 0]], 1), dim=1)
+        mouth = mouth * torch.where((mouth * front).sum(1) < 0, -1.0, 1.0)[:, None]
+        in_hand[:, :2] += short[:, None] * mouth * (0.02 + 0.05 * u())[:, None]
         place = torch.where(holding[:, None], in_hand, rests)
         yaw = torch.where(holding, torch.atan2(across[:, 1], across[:, 0]), yaw)
         q, v = r.thing_q[0], r.thing_v[0]
@@ -1088,7 +1093,7 @@ class Whole:
         late = self.episode_length_buf >= self.max_episode_length
         done = fell | dropped | late | won
         self.ended = {"fell": fell, "dropped": dropped, "late": late, "won": won}
-        counts = (self.kind <= AT) | (self.kind == GRIPPED) | (self.kind == GRASP)
+        counts = (self.kind <= AT) | (self.kind == GRIPPED) | (self.kind >= GRASP)
         self.level.update(done, won, counts)
         ended = torch.bincount(self.kind[done], minlength=len(KINDS))
         wins = torch.bincount(self.kind[done & won], minlength=len(KINDS))
