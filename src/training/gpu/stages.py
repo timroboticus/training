@@ -30,24 +30,41 @@ def main() -> None:
     parser.add_argument("--start", action="append", help="only these kinds of start")
     parser.add_argument("--helped", action="store_true", help="with the practice's help")
     parser.add_argument("--level", type=float, help="difficulty, where the practice has levels")
+    parser.add_argument(
+        "--student",
+        type=Path,
+        help="a whole-body student's policy.bin, by its own senses; `run` is then its teacher's",
+    )
     args = parser.parse_args()
     config = tomllib.loads((args.run / "config.toml").read_text())
     robot = json.loads((args.run / "robot.json").read_text())
     env = make_env(config, robot, num_envs=args.robots, spread=False)
-    network = Network(args.run / "policy.bin", env.device)
+    network = Network(args.student or args.run / "policy.bin", env.device)
+    senses = None
+    if args.student:
+        from training.gpu.copy_whole import Senses  # noqa: PLC0415
+
+        env.absolute, senses = True, Senses(env)
     if args.level is not None:
         env.level.values.fill_(args.level)
     if hasattr(env, "led"):
         env.led = 1.0 if args.helped else 0.0
-    print(f"{args.run.name}, {args.robots} robots, {'helped' if args.helped else 'alone'}")
+    name = args.student or args.run.name
+    print(f"{name}, {args.robots} robots, {'helped' if args.helped else 'alone'}")
     for kind in args.start or env.starts:
         env.begin(kind)
         obs = env.get_observations()
         first = torch.ones(args.robots, dtype=torch.bool)
+        if senses:
+            senses.look(first)
+            senses.look(first)
         ends: dict[str, int] = {}
         for _ in range(env.max_episode_length + DECISION_HZ):
             with torch.no_grad():
-                obs, _, done, _ = env.step(network(obs["policy"]))
+                seen = senses.all() if senses else obs["policy"]
+                obs, _, done, _ = env.step(network(seen))
+            if senses:
+                senses.look(done)
             # The first way that applies: a try that won also ran out of time.
             left = done & first
             for how in ("won", "fell", "dropped", "late"):
