@@ -63,14 +63,15 @@ lower = 3.0
 release = 10.0
 placed = 20.0
 strides = 2.0
-upright = -2.0
+upright = -6.0
 torque = -0.02
 jerk = -0.01
 smooth = -0.005
 limits = -1.0
 past = -5.0
 itself = -0.2
-bumps = -0.1
+bumps = -0.5
+stoop = -4.0
 slide = -1.0
 pushed = -2.0
 

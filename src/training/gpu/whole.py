@@ -196,6 +196,7 @@ class Whole:
         "past": -5.0,
         "itself": -0.2,
         "bumps": -0.1,
+        "stoop": -4.0,
         "slide": -1.0,
         "pushed": -2.0,
         "moves": -0.005,
@@ -320,6 +321,7 @@ class Whole:
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
         self._resting = per_env().bool()
         self._clear = per_env().long()
+        self._tall = per_env()
         self.wished: torch.Tensor | None = None  # for trying the guide by hand
         self.arms_hidden = True
         self.raised = 0.5
@@ -567,6 +569,7 @@ class Whole:
         self._said = torch.where(chosen, 0.0, self._said)
         self._led = torch.where(mask, u() < self.led, self._led)
         self._anew = self._anew | mask
+        self._tall = torch.where(mask, r.qpos[:, 2], self._tall)
         # What the guide goes by, before the first step says it.
         grips = (self.kind >= GRIPPED) & (self.kind <= OVER)
         self._holds = torch.where(mask, grips, self._holds)
@@ -972,6 +975,8 @@ class Whole:
             "past": w["past"] * past,
             "itself": w["itself"] * r.touches(boxes=False).clamp(max=5),
             "bumps": w["bumps"] * r.touches(boxes=True).clamp(max=5),
+            # Else it sinks down and props itself against the table, and never leaves.
+            "stoop": w["stoop"] * ((self._tall - 0.03 - r.qpos[:, 2]) / 0.1).clamp(0, 1),
             "slide": w["slide"] * (slid * down).sum(1).clamp(max=2),
             "pushed": w["pushed"] * moved.clamp(max=0.3),
         }
@@ -1056,6 +1061,10 @@ class Whole:
             self._begin(FAR)
             self._put(self._mark + torch.tensor([0, 0, 0.001], device=self.device))
 
+        def stooped() -> None:
+            self._begin(AT)
+            self._tall += 0.15
+
         def won() -> None:
             stands()
             self._placed_s.fill_(1.5)
@@ -1136,6 +1145,7 @@ class Whole:
             "past": shut,
             "itself": shut,
             "bumps": lambda: preflight.boxed(r, r.feet[0]),
+            "stoop": stooped,
             "slide": sliding,
             "pushed": shoved,
             preflight.SUCCESS: won,
