@@ -8,8 +8,8 @@ that the late stages are learned before the early ones lead to them.
 
 import copy
 import math
-from importlib import resources
 from dataclasses import replace
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
