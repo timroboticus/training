@@ -67,6 +67,13 @@ STAND_OFF_M = 0.15
 """How near a table's edge the walk takes the trunk."""
 TUCKED_M = (0.32, 0.15)
 """Where it carries a thing: ahead of the trunk, and to the side of the hand."""
+CLEAR_M = 0.05
+"""How far above its table a thing is clear of it, and for how many steps before the legs go."""
+CLEAR_STEPS = 8
+HAND_AT_M = 0.12
+"""How near the thing a hand is at it."""
+HAND_ASIDE_M = 0.2
+"""How far to the side of the trunk a hand still reaches a thing with ease."""
 GRASP_M = 0.42
 """How far ahead of the trunk a thing is easy to grip."""
 REACH_M = 0.4
@@ -310,6 +317,7 @@ class Whole:
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
         self._resting = per_env().bool()
+        self._clear = per_env().long()
         self.wished: torch.Tensor | None = None  # for trying the guide by hand
         self.arms_hidden = True
         self.led, self._led = led, per_env().bool()
@@ -551,6 +559,13 @@ class Whole:
         self._said = torch.where(chosen, 0.0, self._said)
         self._led = torch.where(mask, u() < self.led, self._led)
         self._anew = self._anew | mask
+        # What the guide goes by, before the first step says it.
+        grips = (self.kind >= GRIPPED) & (self.kind <= OVER)
+        self._holds = torch.where(mask, grips, self._holds)
+        self._resting = torch.where(mask, self.kind == GRIPPED, self._resting)
+        self._clear = torch.where(mask, CLEAR_STEPS * (self.kind != GRIPPED), self._clear)
+        self._settled = torch.where(mask, self.kind == LET, self._settled)
+        self._low_in_hand = self._low_in_hand & ~mask
 
         self._act = torch.where(chosen, 0.0, self._act)
         self._before = torch.where(chosen, 0.0, self._before)
@@ -699,11 +714,17 @@ class Whole:
         reach = at[:, :2] + GRASP_M * front
         gap = torch.where(self._holds[:, None], self._seeks - thing, thing - reach)
         ahead, aside = (gap * front).sum(1), (gap * left).sum(1)
-        far = gap.norm(dim=1)
+        # A hand is beside the trunk, so the thing need not come straight ahead of it.
+        beside = aside.sign() * (aside.abs() - HAND_ASIDE_M).clamp(min=0)
+        aside = torch.where(self._holds, aside, beside)
+        far = torch.hypot(ahead, aside)
         # With the thing lower than the table ahead it waits a step away until it is raised.
         # And it does not walk off with a thing that still rests on its table.
         near_mark = (self._seeks - at[:, :2]).norm(dim=1) < 0.65
         waits = self._resting | (self._low_in_hand & near_mark)
+        # With a hand at the thing the legs stand, and the arm does the rest.
+        to_hand = (self._hands() - self._thing()[0][:, None]).norm(dim=-1).amin(1)
+        waits = waits | (~self._holds & (to_hand < HAND_AT_M))
         # Nor does it walk its knees into a table: the arm does the rest from a step away.
         tables = self._tables
         off = at[:, None, :2] - tables[..., :2]
@@ -735,8 +756,9 @@ class Whole:
             )
             * go[:, None]
         )
-        # With a thing in its hand it turns gently.
-        gentle = torch.where(self._holds, 0.5, 1.0)
+        # With a thing in its hand or an arm out for it, it turns gently.
+        close = (thing - at[:, :2]).norm(dim=1) < 0.7
+        gentle = torch.where(self._holds | close, 0.5, 1.0)
         wish[:, 2] = wish[:, 2].clamp(-gentle, gentle)
         if self.wished is not None:
             wish, go = self.wished.expand(len(wish), -1), torch.ones_like(go)
@@ -831,13 +853,17 @@ class Whole:
         self._far = far
         self._seeks = self._mark[:, :2].clone()
         self._holds = gripped
-        self._resting = gripped & (s["bottom"] - s["ground"] < 0.02) & (s["off"] > 0.1)
+        # The legs wait until the thing has been clear of its table for a moment: stepping with
+        # a hand that still leans on a table throws the robot over.
+        clear_of_it = s["bottom"] - s["ground"] > CLEAR_M
+        self._clear = torch.where(clear_of_it, self._clear + 1, 0)
+        self._resting = gripped & (self._clear < CLEAR_STEPS) & (s["off"] > 0.1)
         # With a way to go it holds the thing close to its body, as a person would.
         held = self._local(thing)
         miss = torch.stack([held[:, 0] - TUCKED_M[0], held[:, 1].abs() - TUCKED_M[1]], 1).norm(
             dim=1
         )
-        on_the_way = gripped & (s["off"] > 0.5) & ~self._resting
+        on_the_way = gripped & (s["off"] > 0.3) & ~self._resting
         tucked = on_the_way * (torch.exp(-miss / 0.1) + (1 - miss / 0.5).clamp(min=0)) / 2
         self._settled = s["there"]
         follow = 0 * far
@@ -1087,7 +1113,7 @@ class Whole:
             "grip": held,
             "lift": lifted,
             "carry": lifted,
-            "tuck": held,
+            "tuck": lifted,
             "lower": lowered,
             "release": stands,
             "placed": stands,
