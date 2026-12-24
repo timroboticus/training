@@ -337,6 +337,9 @@ class Whole:
         # For a network that learned its legs from the guide: where the guide does not move the
         # legs, the action's leg part is angles as the walking network gives them, not steps.
         self.absolute = False
+        # How far away a try from far may begin at the least level, as a level: for a network
+        # that is to learn the walk there before the practice's level lets it out.
+        self.roam = 0.0
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
         # A network that robots-gym ships, by its path in the package.
@@ -498,9 +501,10 @@ class Whole:
 
         # From the robot: far away, or within reach.
         near = kind == AT
-        bearing = (2 * u() - 1) * torch.where(near, 0.3, 0.3 + 0.9 * level)
+        out = level.clamp(min=self.roam)
+        bearing = (2 * u() - 1) * torch.where(near, 0.3, 0.3 + 0.9 * out)
         way = turned(front, bearing)
-        far = torch.where(near, 0.22 + 0.1 * u(), 0.3 + (0.3 + 1.9 * level) * u())
+        far = torch.where(near, 0.22 + 0.1 * u(), 0.3 + (0.3 + 1.9 * out) * u())
         skew = (2 * u() - 1) * torch.where(near, 0.1, 0.3)
         edge = torch.cat([at + way * far[:, None], turned(way, skew)], 1)
         first, thing = self._table(edge, inward, top[:, 0])

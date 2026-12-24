@@ -18,7 +18,7 @@ from training.gpu.copy_stairs import FAR_M, FOV_DEG, HEIGHT, NEAR_M, WIDTH, Stud
 from training.gpu.layout import Row, picture
 from training.gpu.robots import DECISION_HZ, Network, camera_rays
 from training.gpu.train import make_env, save_network
-from training.gpu.whole import MOST, STEP_RAD, WALK_RAD, Whole
+from training.gpu.whole import FAR, MOST, STEP_RAD, WALK_RAD, Whole
 
 FRAMES = 5
 PICTURES = 2
@@ -97,6 +97,8 @@ def main() -> None:
     )
     parser.add_argument("--rate", type=float, default=1e-3, help="learning rate at the start")
     parser.add_argument("--epochs", type=int, default=4, help="passes over a round's moments")
+    parser.add_argument("--roam", type=float, default=0.0, help="least level of how far `far` is")
+    parser.add_argument("--far", type=float, help="share of the tries that begin far away")
     parser.add_argument("--batches", type=int, default=16, help="steps of learning in a pass")
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
@@ -104,7 +106,10 @@ def main() -> None:
     run = Path("runs") / args.name
     run.mkdir(parents=True)
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
-    env.led, env.absolute = 0.0, True
+    env.led, env.absolute, env.roam = 0.0, True, args.roam
+    if args.far is not None:
+        others = env._shares.sum() - env._shares[FAR]
+        env._shares[FAR] = others * args.far / (1 - args.far)
     teacher, taught = Network(args.teacher, env.device), args.teacher.stat().st_mtime
     obs = env.get_observations()
     senses = Senses(env)
