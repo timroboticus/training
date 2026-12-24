@@ -104,6 +104,7 @@ def main() -> None:
     run = Path("runs") / args.name
     run.mkdir(parents=True)
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
+    env.led = 0.0
     teacher, taught = Network(args.teacher, env.device), args.teacher.stat().st_mtime
     obs = env.get_observations()
     senses = Senses(env)
@@ -133,9 +134,18 @@ def main() -> None:
                 if share < 0.2:
                     student.obs_normalizer.update(mine)
                 seen.append(mine)
-                wanted.append(right)
                 chosen = torch.where(led, right, student(mine))
+                # The guide moves the legs of the robots that the teacher moves, and no others.
+                env._led.copy_(led[:, 0])
                 obs, _, done, extras = env.step(chosen)
+                if env.shown is not None:
+                    # The legs are learned from the guide where it goes: the teacher's own
+                    # were never its strength, and the guide is not there when this one runs.
+                    steps, goes = env.shown
+                    legs = torch.where(goes[:, None].bool(), steps, right[:, env._legs])
+                    right = right.clone()
+                    right[:, env._legs] = legs
+                wanted.append(right)
                 senses.look(done)
                 for name, value in extras["log"].items():
                     logs[name] = 0.98 * logs.get(name, float(value)) + 0.02 * float(value)

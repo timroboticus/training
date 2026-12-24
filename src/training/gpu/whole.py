@@ -887,6 +887,8 @@ class Whole:
         bend = (a - 2 * self._act + self._before).square().sum(1)
         self._before, self._act = self._act, a
         shown = self._shown()
+        # For a network that learns its legs from the guide: its steps, and where it goes.
+        self.shown = shown
         # Where its own steps would bring the legs, whoever moves them.
         own = (self._told + STEP_RAD * a)[:, self._legs]
         if shown is not None:
