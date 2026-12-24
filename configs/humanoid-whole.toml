@@ -20,9 +20,9 @@ steadied = "robots/humanoid/legs.bin"
 motions = "../../artifacts/motions"
 
 [env.starts]
-far = 0.15
-at = 0.2
-gripped = 0.2
+far = 0.1
+at = 0.1
+gripped = 0.35
 carry = 0.15
 over = 0.08
 let = 0.07

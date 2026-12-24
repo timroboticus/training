@@ -320,6 +320,7 @@ class Whole:
         self._clear = per_env().long()
         self.wished: torch.Tensor | None = None  # for trying the guide by hand
         self.arms_hidden = True
+        self.raised = 0.5
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
         # A network that robots-gym ships, by its path in the package.
@@ -490,7 +491,12 @@ class Whole:
         into = turned(front, 0.2 * (2 * u() - 1))
         bottom = gap[:, 2] - half[:, 2] + 0.01 * u()
         edge = torch.cat([gap[:, :2] - into * held_in[:, None], into], 1)
-        under, _ = self._table(edge, held_in, bottom - 0.002)
+        # Half of those that begin with the thing gripped have it lifted off the table already,
+        # the step between gripping and carrying.
+        raised = (kind == GRIPPED) & (u() < self.raised)
+        under, _ = self._table(
+            edge, held_in, bottom - torch.where(raised, 0.06 + 0.08 * u(), 0.002)
+        )
         first = torch.where(on_first[:, None], under, first)
         behind = torch.cat([at - front * 1.2, -front], 1)
         away, left_at = self._table(behind, inward, top[:, 0])
@@ -562,8 +568,9 @@ class Whole:
         # What the guide goes by, before the first step says it.
         grips = (self.kind >= GRIPPED) & (self.kind <= OVER)
         self._holds = torch.where(mask, grips, self._holds)
-        self._resting = torch.where(mask, self.kind == GRIPPED, self._resting)
-        self._clear = torch.where(mask, CLEAR_STEPS * (self.kind != GRIPPED), self._clear)
+        on_table = (self.kind == GRIPPED) & ~raised
+        self._resting = torch.where(mask, on_table, self._resting)
+        self._clear = torch.where(mask, CLEAR_STEPS * ~on_table, self._clear)
         self._settled = torch.where(mask, self.kind == LET, self._settled)
         self._low_in_hand = self._low_in_hand & ~mask
 
