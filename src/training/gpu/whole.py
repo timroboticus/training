@@ -664,10 +664,14 @@ class Whole:
         off = thing[:, None] - fixed
         t = (off * across).sum(-1) / across.square().sum(-1).clamp(min=1e-6)
         aside = (off - t[..., None] * across).norm(dim=-1)
-        near = (torch.exp(-aside / 0.03) + torch.exp(-aside / 0.1)) / 2
+        near = (torch.exp(-aside / 0.03) + torch.exp(-aside / 0.15)) / 2
+        # Lined up with the mouth of the hand counts from a way back: a hand that comes from the
+        # side ends with a pad against the thing, and from there no small move brings it between.
+        beside = (t - 0.5).abs() * across.norm(dim=-1)
+        lined = (torch.exp(-beside / 0.02) + torch.exp(-beside / 0.06)) / 2
         # Only with the pads beside each other: one above the other, the thing never comes between.
         flat = 1 - torch.nn.functional.normalize(across, dim=-1)[..., 2].abs()
-        return ((1 - (2 * t - 1).abs()).clamp(min=0) * near * flat).amax(1)
+        return (lined * near * flat).amax(1)
 
     def _level(self, thing: torch.Tensor) -> torch.Tensor:
         """How level the nearer hand holds its pads, one beside the other, as it comes near the
