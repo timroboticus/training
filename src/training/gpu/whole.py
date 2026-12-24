@@ -768,14 +768,25 @@ class Whole:
             [cos * to[..., 0] - sin * to[..., 1], sin * to[..., 0] + cos * to[..., 1]], -1
         )
         before = (torch.nn.functional.normalize(to, dim=-1) * front[:, None]).sum(-1) > 0.6
-        blocked = ((edge < STAND_OFF_M) & before).any(1)
+        blocking = (edge < STAND_OFF_M) & before
+        blocked = blocking.any(1)
+        # On which side the table in its way is: it steps aside along it, away from that side.
+        beside = (
+            (torch.nn.functional.normalize(to, dim=-1) * left[:, None]).sum(-1) * blocking
+        ).sum(1)
         go = (far > 0.06) & ~waits & ~self._settled
         # With the thing in its hand and a way to go it turns its trunk to the mark, as a person
         # faces where they carry something. Turning by where the thing must go would point it
         # anywhere when the hand is off to one side. Near the mark the thing's own way counts.
-        to_mark = self._seeks - at[:, :2]
-        bearing = torch.atan2((to_mark * left).sum(1), (to_mark * front).sum(1))
-        on_the_way = self._holds & (to_mark.norm(dim=1) > 0.65)
+        # It goes to where it can stand at the edge that the mark is nearest to, an arm's length
+        # from the mark: from another edge the mark may be out of reach.
+        second = self._tables[:, 1]
+        deep = torch.stack([-torch.sin(second[:, 2]), torch.cos(second[:, 2])], 1)
+        inner = ((second[:, :2] - self._seeks) * deep).sum(1)
+        into = deep * torch.where(inner < 0, -1.0, 1.0)[:, None]
+        to_spot = self._seeks - GRASP_M * into - at[:, :2]
+        bearing = torch.atan2((to_spot * left).sum(1), (to_spot * front).sum(1))
+        on_the_way = self._holds & (to_spot.norm(dim=1) > 0.15)
         angle = torch.where(on_the_way, bearing, torch.atan2(aside, ahead))
         long = far > 0.15
         go = go & (long | ~blocked)
@@ -784,12 +795,18 @@ class Whole:
         # A long way: it turns to it and walks. A short way: one step ahead, back or aside, and
         # not slower than the walk can step; the walk learned these one at a time.
         along = ahead.abs() > aside.abs()
+        # Turned to where it goes with a table still in the way, on its way with the thing.
+        dodge = (
+            -0.15
+            * torch.where(beside < 0, -1.0, 1.0)
+            * (blocked & on_the_way & (angle.abs() < 0.4))
+        )
         pace = (1.5 * far).clamp(min=0.12, max=0.2)
         wish = (
             torch.stack(
                 [
                     torch.where(long, stride, along * pace * ahead.sign()),
-                    torch.where(long, 0.0, ~along * pace * aside.sign()),
+                    torch.where(long, dodge, ~along * pace * aside.sign()),
                     torch.where(long, 1.5 * angle, 0.0).clamp(-1, 1),
                 ],
                 1,
