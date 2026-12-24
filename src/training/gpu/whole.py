@@ -687,7 +687,7 @@ class Whole:
         return (t > 0.1) & (t < 0.9) & (aside < 0.03)
 
     def _astride(self, thing: torch.Tensor) -> torch.Tensor:
-        """How nearly a hand has the thing between its pads, from 0 to 1, of the hand that reaches."""
+        """How nearly the hand that reaches has the thing between its pads, from 0 to 1."""
         pads = self.robots.geom_pos[:, self._pads]
         fixed, across = pads[:, :, 0], pads[:, :, 1] - pads[:, :, 0]
         off = thing[:, None] - fixed
@@ -718,7 +718,7 @@ class Whole:
         return torch.where(s["gripped"], 1.0, known * still * torch.exp(-miss / 0.15))
 
     def _level(self, thing: torch.Tensor) -> torch.Tensor:
-        """How level the hand that reaches holds its pads, one beside the other, as it comes near the
+        """How level the hand that reaches holds its pads, one beside the other, as it nears the
         thing, from 0 to 1. With one above the other the table is in the lower one's way."""
         pads = self.robots.geom_pos[:, self._pads]
         across = torch.nn.functional.normalize(pads[:, :, 1] - pads[:, :, 0], dim=-1)
