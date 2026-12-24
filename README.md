@@ -324,6 +324,22 @@ go-task reward:audit -- configs/humanoid-legs.toml              # each term's me
 arm, otherwise none (the walking policy alone, or standing still). A practice also stops when a term that pays has never
 fired after 200 rounds (`unfired_iterations` in the config, 0 for never).
 
+### Watching and measuring a practice
+
+Both run in plain MuJoCo on the processor, so they can run beside a training on the graphics card.
+
+```sh
+go-task look -- runs/whole-1 --out pictures/                    # strips of pictures, a try from each kind of start
+go-task look -- runs/whole-1 --live --follow 'runs/whole-*'     # a window on the newest run's network, read again as it is written
+go-task stages -- runs/whole-1                                  # how tries end from each kind of start
+go-task stages -- runs/whole-1 --helped --start gripped         # with the help that the practice gives while it trains
+```
+
+The window names the run and when its network was saved, and draws each motor's limb in the colour of how hard it
+pushes: green for nothing, through yellow, to red for the most the motor may (K hides it). `stages` needs a practice
+with `starts`, `begin(kind)` and `ended`; it tells a link of a task that is not learned from one that the help cannot
+do either.
+
 A practice's config may have these tables. What it leaves out keeps the practice's own value; a name that the practice
 doesn't have is an error.
 

@@ -91,6 +91,16 @@ tasks:
     cmds:
       - "{{.WARP}} python -m training.gpu.preflight --audit {{.CLI_ARGS}}"
 
+  look:
+    desc: "Pictures of what a trained network does in its practice, or a window on it while it trains (pass -- runs/NAME --out DIR | --live [--follow 'runs/NAME-*'])"
+    cmds:
+      - "{{.WARP}} --extra pictures python -m training.gpu.look {{.CLI_ARGS}}"
+
+  stages:
+    desc: "How a network's tries end from each kind of start of its practice (pass -- runs/NAME [--helped] [--start KIND])"
+    cmds:
+      - "{{.WARP}} python -m training.gpu.stages {{.CLI_ARGS}}"
+
   humanoid:search:
     desc: "Search for movements that get it up (pass -- configs/humanoid-getup.toml OUT.json)"
     deps: [robots]
