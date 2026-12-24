@@ -21,11 +21,11 @@ motions = "../../artifacts/motions"
 
 [env.starts]
 far = 0.1
-at = 0.1
+at = 0.15
 gripped = 0.25
 carry = 0.25
-over = 0.08
-let = 0.07
+over = 0.05
+let = 0.05
 grasp = 0.15
 
 # By motor, as for getting up.
@@ -55,6 +55,7 @@ face = 0.3
 gaze = 2.5
 open = 0.3
 shut = 1.0
+astride = 3.0
 grip = 1.5
 lift = 6.0
 carry = 4.0

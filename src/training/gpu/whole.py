@@ -185,6 +185,7 @@ class Whole:
         "gaze": 0.5,
         "open": 0.3,
         "shut": 1.0,
+        "astride": 3.0,
         "grip": 3.0,
         "lift": 3.0,
         "carry": 4.0,
@@ -640,6 +641,16 @@ class Whole:
         aside = (off - t[..., None] * across).norm(dim=-1)
         return (t > 0.1) & (t < 0.9) & (aside < 0.03)
 
+    def _astride(self, thing: torch.Tensor) -> torch.Tensor:
+        """How nearly a hand has the thing between its pads, from 0 to 1, the better hand's."""
+        pads = self.robots.geom_pos[:, self._pads]
+        fixed, across = pads[:, :, 0], pads[:, :, 1] - pads[:, :, 0]
+        off = thing[:, None] - fixed
+        t = (off * across).sum(-1) / across.square().sum(-1).clamp(min=1e-6)
+        aside = (off - t[..., None] * across).norm(dim=-1)
+        near = (torch.exp(-aside / 0.03) + torch.exp(-aside / 0.1)) / 2
+        return ((1 - (2 * t - 1).abs()).clamp(min=0) * near).amax(1)
+
     def _on(self, table: int, thing: torch.Tensor) -> torch.Tensor:
         """Whether the thing's middle is over that table."""
         t = self._tables[:, table]
@@ -1022,6 +1033,9 @@ class Whole:
             "gaze": w["gaze"] * looking,
             "open": w["open"] * opening,
             "shut": w["shut"] * closing,
+            # By how nearly, where `open` and `shut` only know between the pads or not: else
+            # the open hand stops beside the thing. It goes on while it holds, as `reach` does.
+            "astride": w["astride"] * ~s["there"] * self._astride(thing),
             "grip": w["grip"] * has,
             "lift": w["lift"] * has * aloft,
             "carry": w["carry"]
@@ -1200,6 +1214,7 @@ class Whole:
             "gaze": preflight.as_is,
             "open": coming,
             "shut": inside,
+            "astride": inside,
             "grip": held,
             "lift": lifted,
             "carry": lifted,
