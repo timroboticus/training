@@ -84,6 +84,8 @@ SAG_M = 0.1
 """About how far a stretched arm sinks with the thing in its hand, when told no higher."""
 HAND_AT_M = 0.12
 """How near the thing a hand is at it."""
+ARM_REACH_M = (0.27, 0.5)
+"""How far ahead of the trunk a hand reaches a thing on a table."""
 HAND_ASIDE_M = (0.05, 0.3)
 """How far to the side of the trunk a hand reaches a thing with ease: in front of a shoulder. Nearer
 the middle the arm cannot hold its pads level; the elbow's roll is at its end there."""
@@ -685,7 +687,7 @@ class Whole:
         return (t > 0.1) & (t < 0.9) & (aside < 0.03)
 
     def _astride(self, thing: torch.Tensor) -> torch.Tensor:
-        """How nearly a hand has the thing between its pads, from 0 to 1, the better hand's."""
+        """How nearly a hand has the thing between its pads, from 0 to 1, of the hand that reaches."""
         pads = self.robots.geom_pos[:, self._pads]
         fixed, across = pads[:, :, 0], pads[:, :, 1] - pads[:, :, 0]
         off = thing[:, None] - fixed
@@ -701,7 +703,7 @@ class Whole:
         lined = (torch.exp(-beside / 0.02) + torch.exp(-beside / 0.06)) / 2
         # Only with the pads beside each other: one above the other, the thing never comes between.
         flat = 1 - torch.nn.functional.normalize(across, dim=-1)[..., 2].abs()
-        return (lined * near * flat).amax(1)
+        return (lined * near * flat).gather(1, self._reaches[:, None])[:, 0]
 
     def _posed(self, s: dict[str, torch.Tensor]) -> torch.Tensor:
         """How nearly the arm on the thing's side is told what an arm was told that held the
@@ -716,12 +718,13 @@ class Whole:
         return torch.where(s["gripped"], 1.0, known * still * torch.exp(-miss / 0.15))
 
     def _level(self, thing: torch.Tensor) -> torch.Tensor:
-        """How level the nearer hand holds its pads, one beside the other, as it comes near the
+        """How level the hand that reaches holds its pads, one beside the other, as it comes near the
         thing, from 0 to 1. With one above the other the table is in the lower one's way."""
         pads = self.robots.geom_pos[:, self._pads]
         across = torch.nn.functional.normalize(pads[:, :, 1] - pads[:, :, 0], dim=-1)
         away = (pads.mean(2) - thing[:, None]).norm(dim=-1)
-        return ((1 - across[..., 2].abs()) * torch.exp(-away / 0.3)).amax(1)
+        level = (1 - across[..., 2].abs()) * torch.exp(-away / 0.3)
+        return level.gather(1, self._reaches[:, None])[:, 0]
 
     def _on(self, table: int, thing: torch.Tensor) -> torch.Tensor:
         """Whether the thing's middle is over that table."""
@@ -828,6 +831,10 @@ class Whole:
         side = torch.where(aside < 0, -1.0, 1.0)
         beside = side * (aside.abs() - aside.abs().clamp(*HAND_ASIDE_M))
         aside = torch.where(self._holds, aside, beside)
+        # Nor need it come to the middle of the arm's reach: a step or a turn for that moves
+        # the thing from where the arm was going.
+        short = ahead - ahead.clamp(ARM_REACH_M[0] - GRASP_M, ARM_REACH_M[1] - GRASP_M)
+        ahead = torch.where(self._holds, ahead, short)
         far = torch.hypot(ahead, aside)
         # With the thing lower than the table ahead it waits a step away until it is raised.
         # And it does not walk off with a thing that still rests on its table.
@@ -1004,7 +1011,14 @@ class Whole:
         at, front, _ = self._frame()
         hands = self._hands()
         apart = (hands - thing[:, None]).norm(dim=-1)
-        near = apart.amin(1)
+        # Coming from far, the hand that reaches is the one on the thing's side, as in every pose
+        # that holds a thing: with the other one a joint of the arm ends at its end. Only that
+        # hand's reach is paid, or it takes either hand and half of the time the wrong one.
+        aside = ((thing[:, :2] - r.qpos[:, :2]) * self._frame()[2]).sum(1)
+        free = (self.kind == FAR) & ~gripped & (apart.amin(1) > 0.15)
+        sided = torch.where(aside > 0.03, 0, torch.where(aside < -0.03, 1, self._reaches))
+        self._reaches = torch.where(free, sided, self._reaches)
+        near = apart.gather(1, self._reaches[:, None])[:, 0]
         # Before it has the thing it goes for the thing, then for the mark.
         seeking = ~gripped & ~s["there"]
         goal = torch.where(gripped[:, None], self._mark, thing)
@@ -1082,7 +1096,7 @@ class Whole:
         on = s["stands"] * torch.exp(-s["off"] / 0.04)
         # Put down beside its mark, it counts for as little as it is far from it.
         has = torch.maximum(gripped.float(), on)
-        nearest = apart.argmin(1, keepdim=True)
+        nearest = self._reaches[:, None]
         # By what the jaw is told, which the next step changes, not by where it is.
         span = self._high[self._jaws] - self._least[self._jaws]
         told = (self._told[:, self._jaws] - self._least[self._jaws]) / span
