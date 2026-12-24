@@ -239,6 +239,7 @@ class Whole:
         led: float = 0.0,
         steadied: str | None = None,
         midstep: float = 0.5,
+        tiptoe: float = 0.0,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
         reward: dict[str, float] | None = None,
@@ -360,6 +361,9 @@ class Whole:
         self.roam = 0.0
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
+        # Tries that begin at the table have the thing up to this much higher (m) than a hand
+        # reaches while the robot stands as it does: it must stretch its legs or rise on its toes.
+        self.tiptoe = tiptoe
         # A network that robots-gym ships, by its path in the package.
         shipped = Path(str(resources.files("robots_gym") / steadied)) if steadied else None
         self.steadying = Network(shipped, device) if guided and shipped else None
@@ -537,7 +541,7 @@ class Whole:
         # In its hand: the table is where the thing is.
         held_in = torch.minimum(inward, ahead - CLEAR_M)
         into = turned(front, 0.2 * (2 * u() - 1))
-        bottom = gap[:, 2] - half[:, 2] + 0.01 * u()
+        bottom = gap[:, 2] - half[:, 2] + 0.01 * u() + near * self.tiptoe * u()
         # Half of the short ones have the hand above the thing, where a hand that comes up past
         # the table's edge arrives: its pads up to 6 cm over the thing's top, and beside it.
         above = short & (u() < 0.5)
