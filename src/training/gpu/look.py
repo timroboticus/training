@@ -97,9 +97,11 @@ def motors(scene: Any, model: mj.MjModel, data: mj.MjData, forces: np.ndarray) -
         scene.ngeom += 2
 
 
-def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
+def live(env: Any, run: Path, start: str | None, follow: str | None, level: float | None) -> None:
     """One robot in a window, try after try, each kind of start in turn. With `follow` it shows
-    the network of whichever run of that pattern was written last, so it outlives a run."""
+    the network of whichever run of that pattern was written last, so it outlives a run. The
+    comma and full stop keys make the next tries easier and harder, and N takes the next kind
+    of start."""
     import mujoco.viewer
 
     def newest() -> Path:
@@ -107,7 +109,10 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
         return max(files, key=lambda f: f.stat().st_mtime, default=run / "policy.bin")
 
     file = newest()
-    kinds = [start] if start else list(getattr(env, "starts", [None]))
+    every = list(getattr(env, "starts", [None]))
+    kinds = [start] if start else every
+    levels = hasattr(env, "level")
+    hard = [level or 0.0]
     body = env.robots if hasattr(env, "robots") else env.arms
     model = body.physics.model(0)
     data = mj.MjData(model)
@@ -118,6 +123,10 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
     def pressed(key: int) -> None:
         if key == ord("K"):
             shows[0] = not shows[0]
+        elif key in (ord(","), ord(".")) and levels:
+            hard[0] = min(1.0, max(0.0, hard[0] + (0.25 if key == ord(".") else -0.25)))
+        elif key == ord("N") and every[0]:
+            kinds[:] = [every[(every.index(kinds[0]) + 1) % len(every)]]
 
     with mujoco.viewer.launch_passive(
         model, data, show_left_ui=False, show_right_ui=False, key_callback=pressed
@@ -146,6 +155,8 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
                 tries += 1
                 kind = kinds[tries % len(kinds)]
                 print(f"try {tries} ended: {how}; next start: {kind or 'as practised'}", flush=True)
+                if levels:
+                    env.level.values.fill_(hard[0])
                 if kind:
                     env.begin(kind)
                     obs = env.get_observations()
@@ -162,7 +173,9 @@ def live(env: Any, run: Path, start: str | None, follow: str | None) -> None:
                 else:
                     w.user_scn.ngeom = 0
             shown = (mj.mjtFontScale.mjFONTSCALE_150, mj.mjtGridPos.mjGRID_TOPLEFT)
-            below = f"start: {kinds[tries % len(kinds)] or 'as practised'}"
+            below = f"start: {kinds[tries % len(kinds)] or 'as practised'} (N: the next kind)"
+            if levels:
+                below += f"\nlevel of the next try: {hard[0]:.2f} (comma lower, full stop higher)"
             if shows[0]:
                 below += "\nmotors: green idle, red at their most (K hides)"
             w.set_texts((*shown, label, below))
@@ -199,7 +212,7 @@ def main() -> None:
         env.led = 1.0 if args.helped else 0.0
         env._led.fill_(args.helped)
     if args.live:
-        return live(env, args.run, args.start, args.follow)
+        return live(env, args.run, args.start, args.follow, args.level)
     network = Network(args.run / "policy.bin", env.device)
     if args.level is not None:
         env.level.values.fill_(args.level)
