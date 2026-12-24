@@ -70,6 +70,8 @@ TUCKED_M = (0.32, 0.15)
 CLEAR_M = 0.05
 """How far above its table a thing is clear of it, and for how many steps before the legs go."""
 CLEAR_STEPS = 8
+GRIP = (1.5, 0.6)
+"""The thing's friction against the pads, at the lowest level and at the highest."""
 SAG_M = 0.1
 """About how far a stretched arm sinks with the thing in its hand, when told no higher."""
 HAND_AT_M = 0.12
@@ -584,6 +586,10 @@ class Whole:
         for values in (self._placed_s, self._air):
             values.masked_fill_(mask.reshape(-1, *[1] * (values.dim() - 1)), 0.0)
         self.episode_length_buf.masked_fill_(mask, 0)
+        # The hand holds a thing in a wedge, which lets go of a slippery one when the body
+        # shakes: the thing is rough at first and as smooth as cardboard at the top.
+        rough = r.physics.own("geom_friction")[:, r.things[0], 0]
+        rough.copy_(torch.where(mask, GRIP[0] + (GRIP[1] - GRIP[0]) * level, rough))
         r.physics.restart(mask)
         self._fresh = mask.clone()
 

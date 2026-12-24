@@ -182,6 +182,7 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=20.0)
     parser.add_argument("--every", type=float, default=1.0, help="seconds between pictures")
     parser.add_argument("--level", type=float, help="difficulty, where the practice has levels")
+    parser.add_argument("--helped", action="store_true", help="with the practice's help")
     args = parser.parse_args()
     os.environ["ROBOTS_PHYSICS"], os.environ["ROBOTS_SIM_DEVICE"] = "mujoco", "cpu"
     from PIL import Image
@@ -195,8 +196,8 @@ def main() -> None:
     env = make_env(config, robot, num_envs=2 if args.live else args.robots, spread=False)
     # Help that a practice gives while it trains is off: this shows the network alone.
     if hasattr(env, "led"):
-        env.led = 0.0
-        env._led.zero_()
+        env.led = 1.0 if args.helped else 0.0
+        env._led.fill_(args.helped)
     if args.live:
         return live(env, args.run, args.start, args.follow)
     network = Network(args.run / "policy.bin", env.device)
