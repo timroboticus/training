@@ -97,6 +97,7 @@ def main() -> None:
     )
     parser.add_argument("--rate", type=float, default=1e-3, help="learning rate at the start")
     parser.add_argument("--epochs", type=int, default=4, help="passes over a round's moments")
+    parser.add_argument("--legs", type=float, default=3.0, help="weight of the legs' error")
     parser.add_argument("--roam", type=float, default=0.0, help="least level of how far `far` is")
     parser.add_argument("--far", type=float, help="share of the tries that begin far away")
     parser.add_argument("--batches", type=int, default=16, help="steps of learning in a pass")
@@ -118,6 +119,9 @@ def main() -> None:
     if args.resume:
         student.load_state_dict(torch.load(args.resume, map_location=env.device))
     adam = torch.optim.Adam(student.mlp.parameters(), 1e-3)
+    # The walk forgives the least: a leg's angle a little off, and it falls.
+    heed = torch.ones(env.num_actions, device=env.device)
+    heed[env._legs] = args.legs
     began, round_ = time.monotonic(), 0
     logs: dict[str, float] = {}
     while (share := (time.monotonic() - began) / (60 * args.minutes)) < 1:
@@ -163,7 +167,8 @@ def main() -> None:
                 flip = torch.rand(len(a), device=env.device) < 0.5
                 a = torch.where(flip[:, None], senses.mirrored(a), a)
                 b = torch.where(flip[:, None], mirror(b), b)
-                loss = torch.nn.functional.smooth_l1_loss(student(a), b)
+                miss = torch.nn.functional.smooth_l1_loss(student(a), b, reduction="none")
+                loss = (miss * heed).mean()
                 adam.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(student.mlp.parameters(), 1.0)
