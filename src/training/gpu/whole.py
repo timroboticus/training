@@ -81,8 +81,9 @@ SAG_M = 0.1
 """About how far a stretched arm sinks with the thing in its hand, when told no higher."""
 HAND_AT_M = 0.12
 """How near the thing a hand is at it."""
-HAND_ASIDE_M = 0.2
-"""How far to the side of the trunk a hand still reaches a thing with ease."""
+HAND_ASIDE_M = (0.05, 0.3)
+"""How far to the side of the trunk a hand reaches a thing with ease: in front of a shoulder. Nearer
+the middle the arm cannot hold its pads level; the elbow's roll is at its end there."""
 GRASP_M = 0.42
 """How far ahead of the trunk a thing is easy to grip."""
 REACH_M = 0.4
@@ -441,7 +442,9 @@ class Whole:
         # `grasp`: as `gripped`, on the first table, but the hand around the thing is still open.
         # `short`: as `grasp`, but the open hand is still a few centimetres short of the thing.
         short = kind == SHORT
-        on_first = (kind == GRIPPED) | (kind == GRASP) | short
+        # `at`: the thing stands where a hand could hold it, and the arms still hang.
+        near = kind == AT
+        on_first = (kind == GRIPPED) | (kind == GRASP) | short | near
         away_from_it = (kind == CARRY) | (kind == OVER) | (kind == LET)
         pick = torch.randint(0, len(self._bank["side"]), (n,), device=device)
         pose, told, side = (self._bank[k][pick] for k in ("pose", "target", "side"))
@@ -487,6 +490,12 @@ class Whole:
         jaws_told[which, side] = self._hold_angle(side, 2 * half[:, 0] - PRESS_M + 1.5 * wider)
         jaws_told = jaws_told * holding[:, None]
         qpos[:, r.hand_q] = jaws
+        # Where the pads of a hand that held the thing would be, for those whose arms hang.
+        held = qpos.clone()
+        held[:, arm_q] = torch.where(near[:, None], pose, held[:, arm_q])
+        r.place(mask, held, qvel, target)
+        r.forward()
+        pads = r.geom_pos[:, self._pads][which, side].clone()
         r.place(mask, qpos, qvel, target)
         r.hand_target.copy_(torch.where(mask[:, None], jaws_told, r.hand_target))
         r.head_target.copy_(torch.where(mask[:, None], r.head_start, r.head_target))
@@ -496,20 +505,16 @@ class Whole:
 
         at = r.qpos[:, :2]
         front = torch.stack([-torch.sin(heading), torch.cos(heading)], 1)
-        pads = r.geom_pos[:, self._pads][which, side]
         gap, across = pads.mean(1), pads[:, 1] - pads[:, 0]
         ahead = ((gap[:, :2] - at) * front).sum(1)
         inward = IN_M[0] + (IN_M[1] - IN_M[0]) * u()
         top = TOP_M[0] + (TOP_M[1] - TOP_M[0]) * u(2)
 
-        # From the robot: far away, or within reach.
-        near = kind == AT
+        # Far from the robot.
         out = level.clamp(min=self.roam)
-        bearing = (2 * u() - 1) * torch.where(near, 0.3, 0.3 + 0.9 * out)
-        way = turned(front, bearing)
-        far = torch.where(near, 0.22 + 0.1 * u(), 0.3 + (0.3 + 1.9 * out) * u())
-        skew = (2 * u() - 1) * torch.where(near, 0.1, 0.3)
-        edge = torch.cat([at + way * far[:, None], turned(way, skew)], 1)
+        way = turned(front, (2 * u() - 1) * (0.3 + 0.9 * out))
+        far = 0.3 + (0.3 + 1.9 * out) * u()
+        edge = torch.cat([at + way * far[:, None], turned(way, 0.3 * (2 * u() - 1))], 1)
         first, thing = self._table(edge, inward, top[:, 0])
         # In its hand: the table is where the thing is.
         held_in = torch.minimum(inward, ahead - CLEAR_M)
@@ -588,8 +593,9 @@ class Whole:
         # Where the hand is open around the thing, the thing stands against its fixed pad.
         to_fixed = -torch.nn.functional.normalize(across[:, :2], dim=1)
         in_hand[:, :2] += (kind == GRASP)[:, None] * to_fixed * (wider / 2 - 0.006)[:, None]
-        place = torch.where(holding[:, None], in_hand, rests)
-        yaw = torch.where(holding, torch.atan2(across[:, 1], across[:, 0]), yaw)
+        in_reach = holding | near
+        place = torch.where(in_reach[:, None], in_hand, rests)
+        yaw = torch.where(in_reach, torch.atan2(across[:, 1], across[:, 0]), yaw)
         q, v = r.thing_q[0], r.thing_v[0]
         whole = torch.cat([place, yaw_quat(yaw)], 1)
         r.qpos[:, q : q + 7] = torch.where(chosen, whole, r.qpos[:, q : q + 7])
@@ -794,8 +800,9 @@ class Whole:
         reach = at[:, :2] + GRASP_M * front
         gap = torch.where(self._holds[:, None], self._seeks - thing, thing - reach)
         ahead, aside = (gap * front).sum(1), (gap * left).sum(1)
-        # A hand is beside the trunk, so the thing need not come straight ahead of it.
-        beside = aside.sign() * (aside.abs() - HAND_ASIDE_M).clamp(min=0)
+        # A hand is beside the trunk, so the thing is to come ahead of a shoulder, not the chest.
+        side = torch.where(aside < 0, -1.0, 1.0)
+        beside = side * (aside.abs() - aside.abs().clamp(*HAND_ASIDE_M))
         aside = torch.where(self._holds, aside, beside)
         far = torch.hypot(ahead, aside)
         # With the thing lower than the table ahead it waits a step away until it is raised.
