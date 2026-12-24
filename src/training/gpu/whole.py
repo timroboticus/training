@@ -574,7 +574,10 @@ class Whole:
         in_hand = torch.cat([gap[:, :2], (bottom + half[:, 2])[:, None]], 1)
         mouth = torch.nn.functional.normalize(torch.stack([-across[:, 1], across[:, 0]], 1), dim=1)
         mouth = mouth * torch.where((mouth * front).sum(1) < 0, -1.0, 1.0)[:, None]
-        in_hand[:, :2] += short[:, None] * mouth * (0.02 + 0.05 * u())[:, None]
+        ahead_m = 0.02 + 0.1 * u()
+        aside_m = 0.04 * (2 * u() - 1) * (ahead_m > 0.08)
+        sideways = torch.stack([-mouth[:, 1], mouth[:, 0]], 1)
+        in_hand[:, :2] += short[:, None] * (mouth * ahead_m[:, None] + sideways * aside_m[:, None])
         place = torch.where(holding[:, None], in_hand, rests)
         yaw = torch.where(holding, torch.atan2(across[:, 1], across[:, 0]), yaw)
         q, v = r.thing_q[0], r.thing_v[0]
