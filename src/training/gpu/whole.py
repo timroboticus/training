@@ -71,6 +71,8 @@ far above the trunk's origin."""
 CLEAR_M = 0.05
 """How far above its table a thing is clear of it, and for how many steps before the legs go."""
 CLEAR_STEPS = 8
+# From the middle of a pad to the side of a thing that it presses on.
+PAD_M = 0.01
 GRIP = (1.5, 0.6)
 """The thing's friction against the pads, at the lowest level and at the highest."""
 EASE_STEPS = (10, 20)
@@ -579,6 +581,11 @@ class Whole:
         aside_m = 0.04 * (2 * u() - 1) * (ahead_m > 0.08)
         sideways = torch.stack([-mouth[:, 1], mouth[:, 0]], 1)
         in_hand[:, :2] += short[:, None] * (mouth * ahead_m[:, None] + sideways * aside_m[:, None])
+        # Where the hand is still open around the thing, the thing stands against its fixed pad.
+        to_fixed = -torch.nn.functional.normalize(across[:, :2], dim=1)
+        in_hand[:, :2] += (
+            (short | (kind == GRASP))[:, None] * to_fixed * (wider / 2 - 0.004)[:, None]
+        )
         place = torch.where(holding[:, None], in_hand, rests)
         yaw = torch.where(holding, torch.atan2(across[:, 1], across[:, 0]), yaw)
         q, v = r.thing_q[0], r.thing_v[0]
@@ -667,7 +674,10 @@ class Whole:
         near = (torch.exp(-aside / 0.03) + torch.exp(-aside / 0.15)) / 2
         # Lined up with the mouth of the hand counts from a way back: a hand that comes from the
         # side ends with a pad against the thing, and from there no small move brings it between.
-        beside = (t - 0.5).abs() * across.norm(dim=-1)
+        # Against the fixed pad, not in the middle: the pad that closes then presses the thing
+        # on the other one. Across a gap it pushes the thing near its top, and the thing tips.
+        against = (self._half[:, 0] + PAD_M)[:, None]
+        beside = (t * across.norm(dim=-1) - against).abs()
         lined = (torch.exp(-beside / 0.02) + torch.exp(-beside / 0.06)) / 2
         # Only with the pads beside each other: one above the other, the thing never comes between.
         flat = 1 - torch.nn.functional.normalize(across, dim=-1)[..., 2].abs()
@@ -893,13 +903,14 @@ class Whole:
         thing, quat = self._thing()
         touching = self._touching()
         gripped = check.gripped(touching)
-        bottom = thing[:, 2] - self._half[:, 2]
+        # Its lowest point, however it is turned: in the hand it tilts with the hand, which has
+        # no joint to keep it upright, and it may lie where it is put, as in the exam.
+        bottom = thing[:, 2] - (rotation(quat)[:, 2].abs() * self._half).sum(1)
         tops = self._tables[..., 3]
         over = torch.stack([self._on(0, thing), self._on(1, thing)], 1)
         ground = (tops * over).amax(1)
         off = (thing[:, :2] - self._mark[:, :2]).norm(dim=1)
-        upright = rotation(quat)[:, 2, 2] > 0.9
-        stands = over[:, 1] & ((bottom - tops[:, 1]).abs() < 0.01) & upright
+        stands = over[:, 1] & ((bottom - tops[:, 1]).abs() < 0.01)
         v = r.thing_v[0]
         calm = r.qvel[:, v : v + 3].norm(dim=1) < 0.05
         there = stands & (off < self.checks.placed_m)
