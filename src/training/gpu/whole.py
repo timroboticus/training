@@ -732,6 +732,9 @@ class Whole:
             )
             * go[:, None]
         )
+        # With a thing in its hand it turns gently.
+        gentle = torch.where(self._holds, 0.5, 1.0)
+        wish[:, 2] = wish[:, 2].clamp(-gentle, gentle)
         if self.wished is not None:
             wish, go = self.wished.expand(len(wish), -1), torch.ones_like(go)
         self._wish = wish
@@ -838,17 +841,21 @@ class Whole:
         if shown is not None:
             miss = (mine[:, self._legs] - shown[0]).square().mean(1)
             # By how near, all the way: a sharp peak pays nothing to legs that don't follow yet.
-            # Never less than nothing: else whatever starts the guide, such as lifting, would cost.
-            follow = shown[1] * (1 - miss / 4).clamp(min=0)
+            # Where the guide waits it pays what following pays the others just now: else what
+            # makes the guide wait or go, such as resting the thing or lifting it, would pay.
+            match, goes = (1 - miss / 4).clamp(min=0), shown[1].bool()
+            usual = (match * goes).sum() / goes.sum().clamp(min=1)
+            follow = torch.where(goes, match, usual)
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
         walks = far > REACH_M
         way = to_goal / far.clamp(min=1e-3)[:, None]
         eye, view = r.camera
         # It looks at the thing while it reaches, grips and puts down, and at the mark on the way:
         # the network that copies this one has only the camera to see the thing with.
-        watched = torch.where((gripped & (s["off"] > 0.3))[:, None], self._mark, thing)
-        sight = torch.nn.functional.normalize(watched - eye, dim=1)
-        seen = (sight * view[:, :, 1]).sum(1)
+        # On the way either will do, so that gripping does not throw the head round.
+        seen = (torch.nn.functional.normalize(thing - eye, dim=1) * view[:, :, 1]).sum(1)
+        ahead = (torch.nn.functional.normalize(self._mark - eye, dim=1) * view[:, :, 1]).sum(1)
+        seen = torch.where(gripped & (s["off"] > 0.3), torch.maximum(seen, ahead), seen)
         # Steep all the way, by the angle that it is off, and more within the camera's middle.
         off_rad = torch.acos(seen.clamp(-1, 1))
         looking = 1 - off_rad / (math.pi / 2) + 0.5 * (off_rad < math.radians(15))
