@@ -332,6 +332,7 @@ class Whole:
         self.wished: torch.Tensor | None = None  # for trying the guide by hand
         self.arms_hidden = True
         self.raised = 0.5
+        self.direct = True
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
         # A network that robots-gym ships, by its path in the package.
@@ -871,6 +872,12 @@ class Whole:
         step[:, self._jaws] = step[:, self._jaws].clamp(-most, most)
         asked = self._told + step
         self._told = asked.clamp(self._least, self._high)
+        if shown is not None and self.direct:
+            # Legs that the guide moves get its angles as they are, as the walking network's
+            # legs do where it runs: through steps of a limited size they lag and walk roughly.
+            legs = self._legs
+            exact = self._wanted.clamp(self._least[legs], self._high[legs])
+            self._told[:, legs] = torch.where(taken, exact, self._told[:, legs])
         # Steps past a joint's end do nothing, so nothing would tell the network to stop them.
         past = (asked - self._told).abs().sum(1)
         r.target.copy_(self._told[:, self._body])
