@@ -118,7 +118,9 @@ def turned(way: torch.Tensor, by: torch.Tensor) -> torch.Tensor:
     return torch.stack([way[:, 0] * cos - way[:, 1] * sin, way[:, 0] * sin + way[:, 1] * cos], 1)
 
 
-def holds(r: Robots, stand: np.ndarray, kp: np.ndarray, wanted: int = 768) -> dict[str, np.ndarray]:
+def holds(
+    r: Robots, stand: np.ndarray, kp: np.ndarray, tops: tuple[float, float], wanted: int = 768
+) -> dict[str, np.ndarray]:
     """Poses in which a hand holds an upright thing in front of the robot, over a table that
     nothing of the robot touches: any arm angles that do, found by trying. With each, what to tell
     the arm so that it stays there against its own weight."""
@@ -160,7 +162,7 @@ def holds(r: Robots, stand: np.ndarray, kp: np.ndarray, wanted: int = 768) -> di
             abs(across[2]) > 0.2 * np.linalg.norm(across)
             or not 0.27 < ahead < 0.55
             or not 0.02 < beside < 0.35
-            or not TOP_M[0] < top < TOP_M[1]
+            or not tops[0] < top < tops[1]
             or way[1] < 0.3
         ):
             continue
@@ -240,6 +242,7 @@ class Whole:
         steadied: str | None = None,
         midstep: float = 0.5,
         tiptoe: float = 0.0,
+        top_m: tuple[float, float] = TOP_M,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
         reward: dict[str, float] | None = None,
@@ -295,7 +298,8 @@ class Whole:
         stand[r._q], stand[r.head_q], stand[r.hand_q] = r.start, r.head_start, 0.0
         self._stand = stand
         kp = [j["stiffness_nm_per_rad"] * j["gear_efficiency"] for j in r.joints]
-        bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp))
+        self.top_m = tuple(top_m)
+        bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp), self.top_m)
         self._bank = {
             k: tensor(v, torch.long if k == "side" else torch.float32) for k, v in bank.items()
         }
@@ -530,7 +534,7 @@ class Whole:
         gap, across = pads.mean(1), pads[:, 1] - pads[:, 0]
         ahead = ((gap[:, :2] - at) * front).sum(1)
         inward = IN_M[0] + (IN_M[1] - IN_M[0]) * u()
-        top = TOP_M[0] + (TOP_M[1] - TOP_M[0]) * u(2)
+        top = self.top_m[0] + (self.top_m[1] - self.top_m[0]) * u(2)
 
         # Far from the robot.
         out = level.clamp(min=self.roam)

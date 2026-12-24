@@ -15,8 +15,8 @@ episode_s = 30.0
 guided = true
 led = 1.0
 midstep = 0.0
-# The thing stands up to this much higher than a hand reaches from where the robot stands.
-tiptoe = 0.06
+# Tables as high as those that the general practice left out, where the arm barely reaches.
+top_m = [0.6, 0.78]
 # The correction of the walk that robots-gym ships, from `python -m robots_gym.get humanoid`.
 steadied = "robots/humanoid/legs.bin"
 # Recordings of people fitted to this body, outside git: the humanoid example's `practice.motions` makes them.
