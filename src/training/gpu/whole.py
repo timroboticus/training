@@ -70,6 +70,8 @@ TUCKED_M = (0.32, 0.15)
 CLEAR_M = 0.05
 """How far above its table a thing is clear of it, and for how many steps before the legs go."""
 CLEAR_STEPS = 8
+SAG_M = 0.1
+"""About how far a stretched arm sinks with the thing in its hand, when told no higher."""
 HAND_AT_M = 0.12
 """How near the thing a hand is at it."""
 HAND_ASIDE_M = 0.2
@@ -494,9 +496,9 @@ class Whole:
         # Half of those that begin with the thing gripped have it lifted off the table already,
         # the step between gripping and carrying.
         raised = (kind == GRIPPED) & (u() < self.raised)
-        under, _ = self._table(
-            edge, held_in, bottom - torch.where(raised, 0.06 + 0.08 * u(), 0.002)
-        )
+        # The arm sinks under the thing's weight until it is told higher, so the gap is more.
+        sunk = torch.where(raised, SAG_M + 0.06 + 0.08 * u(), 0.002)
+        under, _ = self._table(edge, held_in, bottom - sunk)
         first = torch.where(on_first[:, None], under, first)
         behind = torch.cat([at - front * 1.2, -front], 1)
         away, left_at = self._table(behind, inward, top[:, 0])
@@ -511,7 +513,7 @@ class Whole:
         apart = 0.45 + 0.3 * u() + 2.2 * level * u() + first[:, 5]
         edge = torch.cat([first[:, :2] + out * apart[:, None], out], 1)
         # At first the second table is mostly no higher than where the thing starts.
-        from_m = torch.where(on_first, bottom, top[:, 0])
+        from_m = torch.where(on_first, bottom - raised * SAG_M, top[:, 0])
         easy_top = (from_m - 0.1 * u()).clamp(min=0.25)
         second_top = torch.where(u() < 0.8 - 0.5 * level, easy_top, top[:, 1])
         second, mark = self._table(edge, inward, second_top)
