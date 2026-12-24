@@ -752,11 +752,24 @@ class Whole:
         inside = torch.stack(
             [cos * off[..., 0] + sin * off[..., 1], cos * off[..., 1] - sin * off[..., 0]], -1
         )
-        edge = (inside.abs() - tables[..., 4:6]).clamp(min=0).norm(dim=-1)
-        before = (-off * front[:, None]).sum(-1) > 0
+        half = tables[..., 4:6]
+        edge = (inside.abs() - half).clamp(min=0).norm(dim=-1)
+        # Ahead is where the table's nearest point is, not its middle: beside a table that it
+        # has turned away from, it is free to walk.
+        to = torch.maximum(torch.minimum(inside, half), -half) - inside
+        to = torch.stack(
+            [cos * to[..., 0] - sin * to[..., 1], sin * to[..., 0] + cos * to[..., 1]], -1
+        )
+        before = (torch.nn.functional.normalize(to, dim=-1) * front[:, None]).sum(-1) > 0.6
         blocked = ((edge < STAND_OFF_M) & before).any(1)
         go = (far > 0.06) & ~waits & ~self._settled
-        angle = torch.atan2(aside, ahead)
+        # With the thing in its hand and a way to go it turns its trunk to the mark, as a person
+        # faces where they carry something. Turning by where the thing must go would point it
+        # anywhere when the hand is off to one side. Near the mark the thing's own way counts.
+        to_mark = self._seeks - at[:, :2]
+        bearing = torch.atan2((to_mark * left).sum(1), (to_mark * front).sum(1))
+        on_the_way = self._holds & (to_mark.norm(dim=1) > 0.65)
+        angle = torch.where(on_the_way, bearing, torch.atan2(aside, ahead))
         long = far > 0.15
         go = go & (long | ~blocked)
         # At a table it turns on the spot until the table is no longer ahead.
@@ -905,13 +918,15 @@ class Whole:
         eye, view = r.camera
         # It looks at the thing while it reaches, grips and puts down, and at the mark on the way:
         # the network that copies this one has only the camera to see the thing with.
-        # On the way either will do, so that gripping does not throw the head round.
         seen = (torch.nn.functional.normalize(thing - eye, dim=1) * view[:, :, 1]).sum(1)
         ahead = (torch.nn.functional.normalize(self._mark - eye, dim=1) * view[:, :, 1]).sum(1)
-        seen = torch.where(gripped & (s["off"] > 0.3), torch.maximum(seen, ahead), seen)
         # Steep all the way, by the angle that it is off, and more within the camera's middle.
         off_rad = torch.acos(seen.clamp(-1, 1))
         looking = 1 - off_rad / (math.pi / 2) + 0.5 * (off_rad < math.radians(15))
+        # On the way it need not see the thing, which it feels in its hand: paid for that, it
+        # holds the thing up to its camera. Looking where it goes pays the little more.
+        carrying = gripped & (s["off"] > 0.3)
+        looking = torch.where(carrying, 1 + 0.5 * (ahead > math.cos(math.radians(15))), looking)
         jaws = r.qpos[:, r.hand_q]
         jaws = (jaws - self._low[self._jaws]) / (self._high[self._jaws] - self._low[self._jaws])
         between = self._between(thing)
