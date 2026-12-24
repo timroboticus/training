@@ -232,6 +232,8 @@ class Whole:
         limits = [torque_limits_nm[j["motor"]] for j in body_joints(robot)]
         spread_by = replace(ROBOTS, friction=(0.45, 1.0)) if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, boxes=2, contacts=80, things=1)
+        # Each robot's own, from before the first step: `_restart` sets the thing's.
+        r.physics.own("geom_friction")
         n, device, host = num_envs, r.device, r.host
         self.num_envs, self.device, self.cfg = n, device, {}
         every = [j["name"] for j in robot["joints"]]
