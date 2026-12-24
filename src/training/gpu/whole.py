@@ -58,7 +58,9 @@ TOLD_OFF_M = (0.06, 0.06, 0.02)
 """How wrong the places that it is told may be, each way."""
 DRIFT = 0.04
 """And how much further off its own reckoning takes them, for each metre that it walks."""
-TOP_M = (0.3, 0.8)
+# No higher than the arenas' tables (0.3 to 0.6 m) and the arm: from the top of a table at 0.7 m it grips
+# the thing in 2 of 100 tries.
+TOP_M = (0.3, 0.62)
 TABLE_HALF_M = ((0.2, 0.5), (0.2, 0.35))
 """Across and deep."""
 THING_HALF_M = ((0.025, 0.03), (0.025, 0.03), (0.037, 0.044))
