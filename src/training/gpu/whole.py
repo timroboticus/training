@@ -65,8 +65,9 @@ PRESS_M = 0.01
 """A gripper that holds is told to be this much narrower than the thing."""
 STAND_OFF_M = 0.15
 """How near a table's edge the walk takes the trunk."""
-TUCKED_M = (0.32, 0.15)
-"""Where it carries a thing: ahead of the trunk, and to the side of the hand."""
+TUCKED_M = (0.32, 0.15, 0.12)
+"""Where it carries a thing: ahead of the trunk, to the side of the hand, and at the most this
+far above the trunk's origin."""
 CLEAR_M = 0.05
 """How far above its table a thing is clear of it, and for how many steps before the legs go."""
 CLEAR_STEPS = 8
@@ -895,9 +896,17 @@ class Whole:
         self._resting = gripped & (self._clear < CLEAR_STEPS) & (s["off"] > 0.1)
         # With a way to go it holds the thing close to its body, as a person would.
         held = self._local(thing)
-        miss = torch.stack([held[:, 0] - TUCKED_M[0], held[:, 1].abs() - TUCKED_M[1]], 1).norm(
-            dim=1
-        )
+        # And no higher than its chest: else it carries the thing above its head.
+        # Or as high as the table that it goes to asks.
+        top = (self._tables[:, 1, 3] + 0.1 - at[:, 2]).clamp(min=TUCKED_M[2])
+        miss = torch.stack(
+            [
+                held[:, 0] - TUCKED_M[0],
+                held[:, 1].abs() - TUCKED_M[1],
+                (held[:, 2] - top).clamp(min=0),
+            ],
+            1,
+        ).norm(dim=1)
         on_the_way = gripped & (s["off"] > 0.3) & ~self._resting
         tucked = on_the_way * (torch.exp(-miss / 0.1) + (1 - miss / 0.5).clamp(min=0)) / 2
         self._settled = s["there"]
