@@ -1168,7 +1168,7 @@ class Whole:
         return {
             "alive": preflight.as_is,
             "style": preflight.as_is,
-            "follow": preflight.as_is,
+            "follow": walking,
             "reach": preflight.as_is,
             "approach": walking,
             "face": lambda: self._begin(AT),
