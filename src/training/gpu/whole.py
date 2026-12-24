@@ -334,6 +334,9 @@ class Whole:
         self.arms_hidden = True
         self.raised = 0.5
         self.direct = True
+        # For a network that learned its legs from the guide: where the guide does not move the
+        # legs, the action's leg part is angles as the walking network gives them, not steps.
+        self.absolute = False
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
         # A network that robots-gym ships, by its path in the package.
@@ -909,6 +912,11 @@ class Whole:
             legs = self._legs
             exact = self._wanted.clamp(self._least[legs], self._high[legs])
             self._told[:, legs] = torch.where(taken, exact, self._told[:, legs])
+        if self.absolute:
+            legs = self._legs
+            given = r.start[legs] + WALK_RAD * actions[:, legs].clamp(-WALK_MOST, WALK_MOST)
+            given = given.clamp(self._least[legs], self._high[legs])
+            self._told[:, legs] = torch.where(self._led[:, None], self._told[:, legs], given)
         # Steps past a joint's end do nothing, so nothing would tell the network to stop them.
         past = (asked - self._told).abs().sum(1)
         r.target.copy_(self._told[:, self._body])

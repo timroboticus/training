@@ -70,3 +70,5 @@ WARNING Thu Dec 24 03:47:05 2026: Nan, Inf or huge value in QVEL at DOF 34. The 
 
 WARNING Thu Dec 24 03:47:08 2026: Nan, Inf or huge value in QACC at DOF 36. The simulation is unstable. Time = 10.6360.
 
+WARNING Thu Dec 24 09:38:49 2026: OpenGL error 0x502 in or before mjr_makeContext
+

@@ -18,7 +18,7 @@ from training.gpu.copy_stairs import FAR_M, FOV_DEG, HEIGHT, NEAR_M, WIDTH, Stud
 from training.gpu.layout import Row, picture
 from training.gpu.robots import DECISION_HZ, Network, camera_rays
 from training.gpu.train import make_env, save_network
-from training.gpu.whole import MOST, Whole
+from training.gpu.whole import MOST, STEP_RAD, WALK_RAD, Whole
 
 FRAMES = 5
 PICTURES = 2
@@ -104,7 +104,7 @@ def main() -> None:
     run = Path("runs") / args.name
     run.mkdir(parents=True)
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
-    env.led = 0.0
+    env.led, env.absolute = 0.0, True
     teacher, taught = Network(args.teacher, env.device), args.teacher.stat().st_mtime
     obs = env.get_observations()
     senses = Senses(env)
@@ -137,14 +137,15 @@ def main() -> None:
                 chosen = torch.where(led, right, student(mine))
                 # The guide moves the legs of the robots that the teacher moves, and no others.
                 env._led.copy_(led[:, 0])
+                legs, start = env._legs, env.robots.start[env._legs]
+                stood = env._told[:, legs] + STEP_RAD * right[:, legs]
                 obs, _, done, extras = env.step(chosen)
-                if env.shown is not None:
-                    # The legs are learned from the guide where it goes: the teacher's own
-                    # were never its strength, and the guide is not there when this one runs.
-                    steps, goes = env.shown
-                    legs = torch.where(goes[:, None].bool(), steps, right[:, env._legs])
-                    right = right.clone()
-                    right[:, env._legs] = legs
+                # The legs are learned as angles, the guide's where it goes and else where the
+                # teacher's steps would bring them: the guide's angles do not fit through steps,
+                # and the guide is not there when this one runs.
+                goes = env.shown[1][:, None]
+                right = right.clone()
+                right[:, legs] = (torch.where(goes, env._wanted, stood) - start) / WALK_RAD
                 wanted.append(right)
                 senses.look(done)
                 for name, value in extras["log"].items():
