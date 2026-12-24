@@ -712,7 +712,8 @@ class Whole:
         miss = (self._told.gather(1, arms) - self._reached).abs().mean(1)
         still = (s["thing"] - self._rest).norm(dim=1) < 0.03
         known = (self.kind == AT) | (self.kind == GRASP) | (self.kind == SHORT)
-        return known * still * ~s["gripped"] * torch.exp(-miss / 0.15)
+        # It goes on while it holds the thing: else gripping would cost what the pose paid.
+        return torch.where(s["gripped"], 1.0, known * still * torch.exp(-miss / 0.15))
 
     def _level(self, thing: torch.Tensor) -> torch.Tensor:
         """How level the nearer hand holds its pads, one beside the other, as it comes near the
