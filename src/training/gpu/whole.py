@@ -186,7 +186,7 @@ class Whole:
         "open": 0.3,
         "shut": 1.0,
         "astride": 3.0,
-        "level": 2.0,
+        "level": 4.0,
         "grip": 3.0,
         "lift": 3.0,
         "carry": 4.0,
@@ -665,7 +665,9 @@ class Whole:
         t = (off * across).sum(-1) / across.square().sum(-1).clamp(min=1e-6)
         aside = (off - t[..., None] * across).norm(dim=-1)
         near = (torch.exp(-aside / 0.03) + torch.exp(-aside / 0.1)) / 2
-        return ((1 - (2 * t - 1).abs()).clamp(min=0) * near).amax(1)
+        # Only with the pads beside each other: one above the other, the thing never comes between.
+        flat = 1 - torch.nn.functional.normalize(across, dim=-1)[..., 2].abs()
+        return ((1 - (2 * t - 1).abs()).clamp(min=0) * near * flat).amax(1)
 
     def _level(self, thing: torch.Tensor) -> torch.Tensor:
         """How level the nearer hand holds its pads, one beside the other, as it comes near the
@@ -673,7 +675,7 @@ class Whole:
         pads = self.robots.geom_pos[:, self._pads]
         across = torch.nn.functional.normalize(pads[:, :, 1] - pads[:, :, 0], dim=-1)
         away = (pads.mean(2) - thing[:, None]).norm(dim=-1)
-        return ((1 - across[..., 2].abs()) * torch.exp(-away / 0.2)).amax(1)
+        return ((1 - across[..., 2].abs()) * torch.exp(-away / 0.3)).amax(1)
 
     def _on(self, table: int, thing: torch.Tensor) -> torch.Tensor:
         """Whether the thing's middle is over that table."""
