@@ -1131,7 +1131,8 @@ class Whole:
             # By how nearly, where `open` and `shut` only know between the pads or not: else
             # the open hand stops beside the thing. It goes on while it holds, as `reach` does.
             "astride": w["astride"] * ~s["there"] * self._astride(thing),
-            "level": w["level"] * ~s["gripped"] * ~s["there"] * self._level(thing),
+            # It goes on in full while it holds: else shutting the hand on the thing costs it.
+            "level": w["level"] * ~s["there"] * torch.where(s["gripped"], 1.0, self._level(thing)),
             "pose": w["pose"] * self._posed(s),
             "grip": w["grip"] * has,
             "lift": w["lift"] * has * aloft,
