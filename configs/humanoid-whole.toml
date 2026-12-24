@@ -58,6 +58,7 @@ open = 0.3
 shut = 1.0
 astride = 3.0
 level = 4.0
+pose = 3.0
 grip = 1.5
 lift = 6.0
 carry = 4.0

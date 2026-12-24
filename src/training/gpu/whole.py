@@ -44,6 +44,9 @@ STEP_RAD = 0.1
 """How far an action of 1 moves a joint's target in one decision."""
 MOST = 2.0
 PRESS_RAD = 0.3
+# An arm's joint may be told this far past its end, so that its motor can bear a load there:
+# the motor pulls by how far the joint is from what it is told.
+ARM_PRESS_RAD = 0.4
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
 KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
@@ -190,6 +193,7 @@ class Whole:
         "shut": 1.0,
         "astride": 3.0,
         "level": 4.0,
+        "pose": 3.0,
         "grip": 3.0,
         "lift": 3.0,
         "carry": 4.0,
@@ -261,6 +265,7 @@ class Whole:
         self._least = self._low.clone()
         """A jaw may be told past where its tips meet, to press."""
         self._least[len(r.joints) + len(r.head_q) :] -= PRESS_RAD
+        self._most = self._high.clone()
         mirror, mirror_sign = mirrored_joints(host, every, r.roles.mirrors)
         mirror_sign = tensor(mirror_sign)
         body, head = len(r.joints), len(r.head_q)
@@ -268,6 +273,8 @@ class Whole:
         self._jaws = slice(body + head, len(every))
         names = [j["name"] for j in r.joints]
         self._arm = tensor([names.index(j) for a in r.roles.arms for j in a["joints"]], torch.long)
+        self._least[self._arm] -= ARM_PRESS_RAD
+        self._most[self._arm] += ARM_PRESS_RAD
         self._pads = check.pads(r)
         self._grippers = grippers(r.roles.hands, device)
         shares = self.STARTS | (starts or {})
@@ -333,6 +340,7 @@ class Whole:
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
         self._resting = per_env().bool()
         self._clear = per_env().long()
+        self._reached, self._reaches = per_env(len(self._arm) // 2), per_env().long()
         self._tall = per_env()
         self.wished: torch.Tensor | None = None  # for trying the guide by hand
         self.arms_hidden = True
@@ -448,6 +456,10 @@ class Whole:
         away_from_it = (kind == CARRY) | (kind == OVER) | (kind == LET)
         pick = torch.randint(0, len(self._bank["side"]), (n,), device=device)
         pose, told, side = (self._bank[k][pick] for k in ("pose", "target", "side"))
+        # What the arm that reaches was told where a hand held the thing just there.
+        reached = told.reshape(n, 2, -1)[torch.arange(n, device=device), side]
+        self._reached = torch.where(mask[:, None], reached, self._reached)
+        self._reaches = torch.where(mask, side, self._reaches)
         half = torch.stack([lo + (hi - lo) * u() for lo, hi in THING_HALF_M], 1)
 
         heading = 2 * math.pi * u()
@@ -690,6 +702,17 @@ class Whole:
         # Only with the pads beside each other: one above the other, the thing never comes between.
         flat = 1 - torch.nn.functional.normalize(across, dim=-1)[..., 2].abs()
         return (lined * near * flat).amax(1)
+
+    def _posed(self, s: dict[str, torch.Tensor]) -> torch.Tensor:
+        """How nearly the arm on the thing's side is told what an arm was told that held the
+        thing where it stood at the start, from 0 to 1, while the thing still stands there on
+        the first table. An arm that comes another way ends with a joint at its end and a pad
+        on top of the thing."""
+        arms = self._arm.reshape(2, -1)[self._reaches]
+        miss = (self._told.gather(1, arms) - self._reached).abs().mean(1)
+        still = (s["thing"] - self._rest).norm(dim=1) < 0.03
+        known = (self.kind == AT) | (self.kind == GRASP) | (self.kind == SHORT)
+        return known * still * ~s["gripped"] * torch.exp(-miss / 0.15)
 
     def _level(self, thing: torch.Tensor) -> torch.Tensor:
         """How level the nearer hand holds its pads, one beside the other, as it comes near the
@@ -952,7 +975,7 @@ class Whole:
         most = JAW_RAD_S / DECISION_HZ
         step[:, self._jaws] = step[:, self._jaws].clamp(-most, most)
         asked = self._told + step
-        self._told = asked.clamp(self._least, self._high)
+        self._told = asked.clamp(self._least, self._most)
         if shown is not None and self.direct:
             # Legs that the guide moves get its angles as they are, as the walking network's
             # legs do where it runs: through steps of a limited size they lag and walk roughly.
@@ -1094,6 +1117,7 @@ class Whole:
             # the open hand stops beside the thing. It goes on while it holds, as `reach` does.
             "astride": w["astride"] * ~s["there"] * self._astride(thing),
             "level": w["level"] * ~s["gripped"] * ~s["there"] * self._level(thing),
+            "pose": w["pose"] * self._posed(s),
             "grip": w["grip"] * has,
             "lift": w["lift"] * has * aloft,
             "carry": w["carry"]
@@ -1241,6 +1265,11 @@ class Whole:
             self._rest = self._thing()[0].clone()
             return torch.zeros_like(self._act)
 
+        def posed() -> torch.Tensor:
+            self._begin(AT)
+            self._told.scatter_(1, self._arm.reshape(2, -1)[self._reaches], self._reached)
+            return torch.zeros_like(self._act)
+
         def shoved() -> None:
             self._begin(AT)
             self._rest[:, :2] += 0.1
@@ -1274,6 +1303,7 @@ class Whole:
             "shut": inside,
             "astride": inside,
             "level": inside,
+            "pose": posed,
             "grip": held,
             "lift": lifted,
             "carry": lifted,
