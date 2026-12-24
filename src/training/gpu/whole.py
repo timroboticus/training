@@ -8,6 +8,7 @@ that the late stages are learned before the early ones lead to them.
 
 import copy
 import math
+from importlib import resources
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -313,7 +314,9 @@ class Whole:
         self.arms_hidden = True
         self.led, self._led = led, per_env().bool()
         self.midstep = midstep
-        self.steadying = Network(Path(steadied), device) if guided and steadied else None
+        # A network that robots-gym ships, by its path in the package.
+        shipped = Path(str(resources.files("robots_gym") / steadied)) if steadied else None
+        self.steadying = Network(shipped, device) if guided and shipped else None
         self._rows = per_env(HUMANOID["frames"], 9 + 3 * len(r.joints))
         self._anew = ~per_env().bool()
         self._walks = None
