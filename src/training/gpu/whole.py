@@ -47,6 +47,8 @@ PRESS_RAD = 0.3
 # An arm's joint may be told this far past its end, so that its motor can bear a load there:
 # the motor pulls by how far the joint is from what it is told.
 ARM_PRESS_RAD = 0.4
+# How far away the robot is told that a place is, at most (m): `WHOLE_TOLD_M` of robots-gym.
+TOLD_M = 1.2
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
 KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
@@ -782,7 +784,11 @@ class Whole:
         off = (self._drift * self._walked[:, None] * noise)[:, None]
         told = self._told_at.clone()
         told[..., :2] += off
-        places = self._local(told).flatten(1)
+        places = self._local(told)
+        # No farther than it has practised: beyond that it only needs the way.
+        flat = places[..., :2].norm(dim=-1, keepdim=True)
+        places[..., :2] *= (TOLD_M / flat.clamp(min=1e-6)).clamp(max=1)
+        places = places.flatten(1)
         angles = rough(r.qpos[:, self._q], 0.01) - self._start
         speeds = rough(r.qvel[:, self._v], 0.2) * HUMANOID["speed_scale"]
         columns = [
