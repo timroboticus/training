@@ -56,8 +56,10 @@ KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
 FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP, SHORT = range(8)
 TOLD_OFF_M = (0.06, 0.06, 0.02)
 """How wrong the places that it is told may be, each way."""
-DRIFT = 0.04
+DRIFT = 0.08
 """And how much further off its own reckoning takes them, for each metre that it walks."""
+TURN_DRIFT_RAD_S = 0.004
+"""How fast its reckoning of where it faces may drift: the gyro's bias, which it adds up."""
 # No higher than the arenas' tables (0.3 to 0.6 m) and the arm: from a table whose top is
 # at 0.7 m it grips the thing in 2 of 100 tries.
 TOP_M = (0.3, 0.62)
@@ -339,6 +341,7 @@ class Whole:
         self._placed_s, self._air, self._far = per_env(), per_env(2), per_env()
         self._feet_at = per_env(2, 3)
         self._told_at, self._drift, self._walked = per_env(2, 3), per_env(2), per_env()
+        self._turns = per_env()
         self.noise = 1.0 if spread else 0.0
         self.level = Level(n, device, self.PACE.changed(curriculum))
         self._won = torch.zeros(len(KINDS), device=device)
@@ -539,12 +542,16 @@ class Whole:
         # Far from the robot.
         out = level.clamp(min=self.roam)
         way = turned(front, (2 * u() - 1) * (0.3 + 0.9 * out))
-        far = 0.3 + (0.3 + 1.9 * out) * u()
-        edge = torch.cat([at + way * far[:, None], turned(way, 0.3 * (2 * u() - 1))], 1)
+        # The table may stand side-on to where the robot comes from, as in an aisle: then it has
+        # to walk round to the edge that the thing is at. Side-on it is farther off, so that
+        # the robot does not begin inside it.
+        skew = 1.5 * (2 * u() - 1)
+        far = 0.3 + 0.55 * torch.sin(skew).abs() + (0.3 + 1.9 * out) * u()
+        edge = torch.cat([at + way * far[:, None], turned(way, skew)], 1)
         first, thing = self._table(edge, inward, top[:, 0])
         # In its hand: the table is where the thing is.
         held_in = torch.minimum(inward, ahead - CLEAR_M)
-        into = turned(front, 0.2 * (2 * u() - 1))
+        into = turned(front, 0.35 * (2 * u() - 1))
         bottom = gap[:, 2] - half[:, 2] + 0.01 * u() + near * self.tiptoe * u()
         # Half of the short ones have the hand above the thing, where a hand that comes up past
         # the table's edge arrives: its pads up to 6 cm over the thing's top, and beside it.
@@ -634,6 +641,7 @@ class Whole:
         )
         self._told_at = torch.where(chosen[:, None], told, self._told_at)
         self._drift = torch.where(chosen, DRIFT * (2 * u(2) - 1), self._drift)
+        self._turns = torch.where(mask, TURN_DRIFT_RAD_S * (2 * u() - 1), self._turns)
         self._walked = torch.where(mask, 0.0, self._walked)
         self._said = torch.where(chosen, 0.0, self._said)
         self._led = torch.where(mask, u() < self.led, self._led)
@@ -795,6 +803,11 @@ class Whole:
         told = self._told_at.clone()
         told[..., :2] += off
         places = self._local(told)
+        # Its reckoning of where it faces drifts with time, and the places turn about it.
+        by = self._turns * noise * self.episode_length_buf / DECISION_HZ
+        cos, sin = torch.cos(by)[:, None], torch.sin(by)[:, None]
+        ahead, left = places[..., 0].clone(), places[..., 1].clone()
+        places[..., 0], places[..., 1] = cos * ahead - sin * left, sin * ahead + cos * left
         # No farther than it has practised: beyond that it only needs the way.
         flat = places[..., :2].norm(dim=-1, keepdim=True)
         places[..., :2] *= (TOLD_M / flat.clamp(min=1e-6)).clamp(max=1)
@@ -895,11 +908,26 @@ class Whole:
         bearing = torch.atan2((to_spot * left).sum(1), (to_spot * front).sum(1))
         on_the_way = self._holds & (to_spot.norm(dim=1) > 0.15)
         angle = torch.where(on_the_way, bearing, torch.atan2(aside, ahead))
+        # Before it has the thing it goes likewise to the edge that the thing is nearest to, and
+        # turns to face the table there: from beside a table the hand does not come round the thing.
+        first = self._tables[:, 0]
+        deep = torch.stack([-torch.sin(first[:, 2]), torch.cos(first[:, 2])], 1)
+        inner = ((first[:, :2] - thing) * deep).sum(1)
+        into = deep * torch.where(inner < 0, -1.0, 1.0)[:, None]
+        to_edge = thing - GRASP_M * into - at[:, :2]
+        skewed = torch.atan2((into * left).sum(1), (into * front).sum(1))
+        seeking = ~self._holds & ~waits & self._on(0, self._thing()[0])
+        coming = seeking & (to_edge.norm(dim=1) > 0.35)
+        turning = seeking & ~coming & (skewed.abs() > 0.5)
+        bearing = torch.atan2((to_edge * left).sum(1), (to_edge * front).sum(1))
+        angle = torch.where(coming, bearing, torch.where(turning, skewed, angle))
+        on_the_way = on_the_way | coming | turning
+        go = go | ((coming | turning) & ~self._settled)
         # Not yet where it can stand, it goes there, however near the thing is to its mark.
         long = (far > 0.15) | on_the_way
         go = go & (long | ~blocked)
         # At a table it turns on the spot until the table is no longer ahead.
-        stride = ~blocked * 0.4 * torch.cos(angle).clamp(min=0)
+        stride = ~blocked * ~turning * 0.4 * torch.cos(angle).clamp(min=0)
         # A long way: it turns to it and walks. A short way: one step ahead, back or aside, and
         # not slower than the walk can step; the walk learned these one at a time.
         along = ahead.abs() > aside.abs()
