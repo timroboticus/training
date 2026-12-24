@@ -48,7 +48,7 @@ PRESS_RAD = 0.3
 # the motor pulls by how far the joint is from what it is told.
 ARM_PRESS_RAD = 0.4
 # How far away the robot is told that a place is, at most (m): `WHOLE_TOLD_M` of robots-gym.
-TOLD_M = 1.2
+TOLD_M = 0.8
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
 KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
