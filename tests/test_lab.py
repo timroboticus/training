@@ -1,10 +1,12 @@
 import json
+import os
 import sys
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
-from training.lab import exam
+from training.lab import clips, exam
 from training.lab.exam import Settings
 from training.lab.registry import Lab, record_run, runs
 from training.lab.watch import alarms, watch
@@ -108,3 +110,28 @@ def test_the_watcher_examines_a_new_snapshot_once(lab, tmp_path):
     watch(lab, str(tmp_path), once=True, say=said.append)
     watch(lab, str(tmp_path), once=True, say=said.append)
     assert "placed 7 of 20" in said[0] and len(lab.results()) == 1
+
+
+def test_old_recordings_go_and_the_oldest_until_they_fit(tmp_path):
+    for age, name in enumerate(("newest", "newer", "old", "older")):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "side.png").write_bytes(bytes(400_000))
+        os.utime(folder, (1000 - 3600 * age, 1000 - 3600 * age))
+    gone = clips.prune(tmp_path, hours=2.5, megabytes=0.5, now=1000)
+    assert [f.name for f in gone] == ["older", "old", "newer"]
+    assert [f.name for f in clips.recordings(tmp_path)] == ["newest"]
+    assert clips.clear(tmp_path) == 400_000 and not tmp_path.exists()
+
+
+def test_a_sheet_has_every_picture_and_the_pictures_are_deleted(tmp_path):
+    frames = [{"view": "side", "file": f"side-{i:02}.png", "time": float(i)} for i in range(5)]
+    for frame in frames:
+        Image.new("RGB", (40, 30), "red").save(tmp_path / frame["file"])
+    made = clips.sheets(tmp_path, "side", frames, [[2.0, "grips it"]], "a try")
+    assert list(tmp_path.iterdir()) == made == [tmp_path / "side.png"]
+    assert Image.open(made[0]).width == 4 * 40
+    assert (
+        clips.caption(2.3, [[2.0, "grips it"], [9.0, "lifts it"]])
+        == "2.30 s: 0.30 s after 2.00 grips it"
+    )

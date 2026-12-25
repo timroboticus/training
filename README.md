@@ -228,6 +228,8 @@ go-task lab -- table                                 # every exam, one line each
 go-task lab -- compare OLD NEW --stories             # seeds that only one passed, with what happened
 go-task lab -- story RESULT 1000117                  # one try
 go-task lab -- window runs/x/policy.bin 1000117      # a window on that try, counted as the exam counts
+go-task lab -- clip runs/x/policy.bin 1000117 --around "touches the thing"    # pictures of that try, to look at
+go-task lab -- clips --clear                         # the recordings that are there; delete them all
 go-task lab -- promote runs/x/policy.bin             # examines it on the held-out seeds; the best only if better
 go-task lab -- watch runs/x --log runs/x.log         # examines every new snapshot; rp1:/root/.../runs/x for ssh
 ```
@@ -252,6 +254,18 @@ go-task lab -- watch runs/x --log runs/x.log         # examines every new snapsh
   the project is if this module is not inside it, `$ROBOTS_SSH` has more options for ssh.
 - `lab add EXAM.json --set NAME --network FILE` puts an exam made by hand into the table, if it has just that set's
   seeds.
+- `lab clip NETWORK SEED` is for a reader that cannot watch a window. It runs the try again with the example's
+  `--clip`, which draws on the processor without a window or a graphics card (about a minute), and prints the files
+  of PNG sheets: 12 moments (`--frames`), most of them where the story tells of something and shortly after and
+  before, the rest spread over the time between. Under each is its time and the nearest line of the story.
+  `--view side,hand,top` (the first two if you don't say): `side` and `top` show the whole robot, `hand` the thing to
+  carry and 25 cm around it from the side and from above, 8 points to a centimetre, on sheets of 8. The whole try, or
+  `--around WORDS` (2 s before to 3 s after the first line of the story with them), or `--from S --to S`. `--film`
+  adds `clip.gif`, small, for a person. It also says whether the story is that of the exam on record
+  (`same story`), if the table has one of this network with the seed. Every shape is drawn as the box around it.
+- Recordings are in `clips/` of the lab's folder, each a folder of 0.2 to 0.5 MB (3 MB with a film of a whole try).
+  Each `lab clip` first deletes those older than 24 h and then the oldest until all are under 500 MB (the settings'
+  `[clips]`); the single pictures are deleted once their sheet is made, and the folder if it fails.
 
 With hands (`hands=True`) it gets up with `getup-hands.bin`: 189 of 200 falls in the open, 38 of 50 beside a wall,
 32 in a corner, 40 on steps. Its jaws break in most falls. Kneeling
