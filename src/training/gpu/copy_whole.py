@@ -109,6 +109,7 @@ def main() -> None:
     parser.add_argument("--legs", type=float, default=3.0, help="weight of the legs' error")
     parser.add_argument("--roam", type=float, default=0.0, help="least level of how far `far` is")
     parser.add_argument("--far", type=float, help="share of the tries that begin far away")
+    parser.add_argument("--heard", action="store_true", help="the guide hears the student's legs")
     parser.add_argument("--batches", type=int, default=16, help="steps of learning in a pass")
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
@@ -117,6 +118,7 @@ def main() -> None:
     run.mkdir(parents=True)
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
     env.led, env.absolute, env.roam = 0.0, True, args.roam
+    env.heard = args.heard
     if args.far is not None:
         others = env._shares.sum() - env._shares[FAR]
         env._shares[FAR] = others * args.far / (1 - args.far)

@@ -377,6 +377,9 @@ class Whole:
         # For a network that learned its legs from the guide: where the guide does not move the
         # legs, the action's leg part is angles as the walking network gives them, not steps.
         self.absolute = False
+        self.heard = False
+        """Whether the guide remembers what a network that gives the legs angles told them, as
+        its own last word: what it then wants follows from what that network can sense."""
         # How far away a try from far may begin at the least level, as a level: for a network
         # that is to learn the walk there before the practice's level lets it out.
         self.roam = 0.0
@@ -1107,6 +1110,9 @@ class Whole:
             given = r.start[legs] + WALK_RAD * actions[:, legs].clamp(-WALK_MOST, WALK_MOST)
             given = given.clamp(self._least[legs], self._high[legs])
             self._told[:, legs] = torch.where(self._led[:, None], self._told[:, legs], given)
+            if self.heard:
+                said = (self._told[:, legs] - r.start[legs]) / WALK_RAD
+                self._said[:, legs] = torch.where(self._led[:, None], self._said[:, legs], said)
         # Steps past a joint's end do nothing, so nothing would tell the network to stop them.
         past = (asked - self._told).abs().sum(1)
         r.target.copy_(self._told[:, self._body])
