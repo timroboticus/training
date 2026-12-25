@@ -1,0 +1,24 @@
+# How a whole-body network is examined in the Rust exam, and on which seeds. The only place that says so:
+# `lab examine`, `lab watch` and `lab promote` all read it.
+
+[exam]
+# From the root of the project. $ROBOTS_EXAM replaces it, for example with the built `target/debug/humanoid`.
+command = ["scripts/heavy.sh", "scripts/local.sh", "example", "humanoid"]
+arena = "pickup+dropoff"
+level = 0
+goal = "seen"
+network = "whole:{file}"
+jobs = 6
+
+# A network is chosen on `selection` and reported on `held-out`, which nothing is chosen or tuned on.
+[seeds]
+selection = "1000100..1000150"
+held-out = "1000200..1000250"
+
+[watch]
+seeds = 20                          # the first of `selection`
+snapshots = ["policy.bin", "steady.bin"]
+passed_fell_by = 4                  # tries fewer than the snapshot before
+falls_rose_by = 3
+fault_share = 0.1                   # tries that ended with a broken part
+stale_minutes = 30

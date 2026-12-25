@@ -102,6 +102,7 @@ def apply(
         mass = within(spread.mass, host.nbody)
         scale("body_mass", mass)
         scale("body_inertia", mass)
+        weigh(physics, host)
     if spread.trunk_off_m:
         trunk = int(host.jnt_bodyid[list(host.jnt_type).index(mj.mjtJoint.mjJNT_FREE)])
         off = spread.trunk_off_m * (2 * torch.rand(count, 3, device=device) - 1)
@@ -172,6 +173,7 @@ def _parts(
         factor = uniform(limits) / middle
         physics.own("body_mass")[:, which] = nominal("body_mass", which) * factor
         physics.own("body_inertia")[:, which] = nominal("body_inertia", which) * factor[..., None]
+        weigh(physics, host)
 
     rows = ranges["joints"]
     driven = [(a, host.joint(int(host.actuator_trnid[a, 0])).name) for a in range(host.nu)]
@@ -192,3 +194,12 @@ def _parts(
     if joints and all(n in rows for n in joints):
         most = [rows[n]["zero_offset_rad"] for n in joints]
         drawn.zero_off = uniform([(-m, m) for m in most])
+
+
+def weigh(physics: Physics, host: Any) -> None:
+    """Sums each body's mass with all it carries again, after masses changed. MuJoCo keeps that
+    sum as a constant of the model: with a stale one a turning free body is pushed from nowhere."""
+    total = physics.own("body_mass").clone()
+    for body in range(host.nbody - 1, 0, -1):
+        total[:, host.body_parentid[body]] += total[:, body]
+    physics.own("body_subtreemass").copy_(total)

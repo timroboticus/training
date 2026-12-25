@@ -213,6 +213,46 @@ go-task report -- runs/x runs/y                 # settings and code that differ,
 - `go-task report` reads `config.toml`, `git/training.diff` and the learning curves of each run: the last and best value
   of every reward term and of the level, and terms that never moved, which usually means one that can't fire.
 
+### Runs on record, the Rust exam, the best network
+
+`go-task lab` (`training.lab`) keeps what was trained from what and how each network did in the Rust exam of the
+humanoid example, which it starts only through that example's command line. `configs/lab/whole-body.toml` is the one
+place that says how a network is examined (arena, level, rule for telling where things are, threads) and on which
+seeds. From the folder of this module:
+
+```sh
+go-task lab -- runs                                  # every run with a lab.json: when, from what, code, machine
+go-task lab -- status runs/x                         # newest snapshot, end of the log, latest exams
+go-task lab -- examine runs/x/policy.bin             # the 50 selection seeds; --first 20 for a quick look
+go-task lab -- table                                 # every exam, one line each
+go-task lab -- compare OLD NEW --stories             # seeds that only one passed, with what happened
+go-task lab -- story RESULT 1000117                  # one try
+go-task lab -- window runs/x/policy.bin 1000117      # a window on that try, counted as the exam counts
+go-task lab -- promote runs/x/policy.bin             # examines it on the held-out seeds; the best only if better
+go-task lab -- watch runs/x --log runs/x.log         # examines every new snapshot; rp1:/root/.../runs/x for ssh
+```
+
+- `training.gpu.train` and `copy_whole` write `runs/x/lab.json` when they start: the command, the settings, the commit
+  of the root and of each module (`+` where files differ), package versions, the machine, and the checkpoint it went
+  on from with its sha256 and run. `lab record RUN` does it for a run that is already there.
+- The lab's folder (`runs/lab`, `--lab` or `$ROBOTS_LAB`) has `results.jsonl`, one line per exam: network, run, rule,
+  set and seeds, tries, passed with Wilson's 95 % range, gripped, lifted, let go, fell, tries that ended with a broken
+  part (`faults`), the count of each kind of verdict, the exam's file and the code. `networks/` has a copy of every
+  network examined under its sha256, since a training writes over its snapshots. The exam's file is in
+  `runs/x/exams/rust/`. The exam of a network, seeds and code is the same every time, so it is not run twice.
+- Two sets of seeds: networks are chosen on `selection` and reported on `held-out`. `promote` refuses a network that
+  was not examined on `selection`, and replaces the best only if it passed more on `held-out` (or as many and fell
+  less). `--first N` is a set of its own (`selection.20`) and never counts for `promote`. Every `promote` is a look
+  at the held-out seeds: after many, take new ones.
+- `compare` says how likely a split of won and lost seeds this uneven is by chance (sign test).
+- `watch` prints one line per snapshot (gripped > lifted > let go > placed, falls, faults, the commonest verdict that
+  is not `placed`) and a line that begins with `LOOK:` when passed fell, falls rose, too many tries ended with a
+  broken part, the exam failed, or no snapshot came for a while (limits in the settings' `[watch]`).
+- `$ROBOTS_EXAM` replaces the exam's command (such as the built `target/debug/humanoid`), `$ROBOTS_ROOT` says where
+  the project is if this module is not inside it, `$ROBOTS_SSH` has more options for ssh.
+- `lab add EXAM.json --set NAME --network FILE` puts an exam made by hand into the table, if it has just that set's
+  seeds.
+
 With hands (`hands=True`) it gets up with `getup-hands.bin`: 189 of 200 falls in the open, 38 of 50 beside a wall,
 32 in a corner, 40 on steps. Its jaws break in most falls. Kneeling
 (`configs/humanoid-kneel.toml`) is not done yet: see
@@ -340,6 +380,56 @@ pushes: green for nothing, through yellow, to red for the most the motor may (K 
 with `starts`, `begin(kind)` and `ended`; it tells a link of a task that is not learned from one that the help cannot
 do either.
 
+### Diagnosing a practice and an exam
+
+`training.gpu.diagnose` answers the questions that come back whenever a network does well in practice and badly in the
+Rust exam. A practice is a run's folder (`config.toml`, `robot.json`, `policy.bin`); with `--student FILE` a whole-body
+student moves the robots by its own senses and the folder is its teacher's. Everything runs in plain MuJoCo on the
+processor (`--card` for the graphics card), 32 robots from far away at level 0.9 unless told otherwise.
+
+```sh
+go-task diagnose -- funnel runs/whole-1 --helped --corner --exam exam.json   # how far tries get, beside an exam
+go-task diagnose -- funnel runs/whole-1 --student runs/student-1/policy.bin --set physics_hz=500 --set sees=true
+go-task diagnose -- physics runs/whole-1 --helped --vary physics_hz=250 --vary 'physics_hz=500 aisle=1'
+go-task diagnose -- hand runs/whole-1 --student policy.bin --corner --exam exam.json   # the hand at touch and grip
+go-task diagnose -- exam a.json b.json                   # verdicts, likely pass rate, funnel and hand of exams
+go-task diagnose -- dump dump.json --every 25            # what it believed against the truth, and at letting go
+go-task diagnose -- inputs runs/whole-1 --student policy.bin --dump dump.json --start-s 4 --end-s 8 --when near
+```
+
+- `funnel`: the share of first tries that reached the thing, touched, gripped and lifted it, carried it to within 1 m
+  of the mark, let go there, placed it and had it stay, each with Wilson's 95 % range; a try counts for every stage up
+  to the furthest it got to. The stages are those that the exam's verdicts tell apart, so `--exam` puts an exam in the
+  next column. Then how the tries ended: stayed, a physics fault (a state that is not finite, or a speed over
+  200), a real fall (tilted, or too low), dropped, out of time, and how far the tries of each had got.
+- `physics`: for each `--vary`, the share of tries that a physics fault ended, the fastest thing seen and the joints
+  that were too fast. A practice that carries nothing gets this too.
+- `hand`: where the nearest hand is from the thing's middle at the first touch and the first grip (ahead, left, above,
+  in cm as the exam's story tells it), and how far the trunk stood. Practice counts a touch by a hand's pads, the exam
+  by any part.
+- `exam` reads what `--exam FILE` of the humanoid example writes, `dump` what its `--dump FILE` writes.
+- `inputs`: the inputs of the newest moment that differ most between the exam's dump and practice, by name
+  (`angles arm_left_elbow`), how much each picture shows, and how much the network's answer changes when one part
+  of the inputs is put at practice's mean. `--when near|held|always` picks the moments of practice.
+
+`--set NAME=VALUE` changes the practice, whether it is made with the setting (`physics_hz`, `top_m=0.3,0.42`,
+`in_m`, `sees`) or has it set afterwards (`roam`). `--corner` is the corner of practice that the exam is: an aisle,
+tables 0.3 to 0.42 m high, the thing 5 to 7 cm from the edge.
+
+From Python, `diagnose.rollout` is the one place that opens a run, lets a teacher or a student move its robots and
+yields each decision; `stages`, `look` and the reports above build on it:
+
+```python
+from training.gpu.diagnose.rollout import Pilot, open_run, rollout
+
+env = open_run(run, 32, {"physics_hz": 500, "roam": 1.0})
+pilot = Pilot(env, student, own_senses=True)
+for moment in rollout(
+    env, pilot, "far", measure=lambda env: {"up": env.robots.up[:, 2]}, level=0.9
+):
+    moment.at["up"][moment.first]  # after the step, before robots whose try ended start anew
+```
+
 A practice's config may have these tables. What it leaves out keeps the practice's own value; a name that the practice
 doesn't have is an error.
 
@@ -349,6 +439,25 @@ doesn't have is an error.
   `up` after an episode that went well, `down` after one that didn't (or `target`, the share that should go well),
   `resumed` (a range, for `--resume`) and `redraw_at_top`. For getting up, how its starts are drawn: `target`,
   `forget`, `spread`, `next`, `family` and `resumed`.
+
+### Where the practice and the exam part
+
+`training.gpu.parity` takes a try that the exam recorded and replays it in the practice of the whole body, one robot
+on plain MuJoCo on the processor. The recording is what the humanoid example's `--dump FILE.json --ticks N` writes (any
+program may write the same): the scene, every decision's inputs, actions and joint targets, and the state at every
+step of the engine.
+
+```sh
+python -m training.gpu.parity dump.json --run runs/whole-1 --network runs/student/policy.bin --out report.txt
+```
+
+The run folder gives the practice (`config.toml`, or `--config`) and the robot (`robot.json`). The report begins with
+the largest differences in plain words, then has: the scene against what the practice draws; the network's inputs as
+the practice builds them at each recorded state, input by input, and how old they are; the joint targets that the
+practice makes of the recorded actions; the depth pictures, with and without the exam's solids that the practice
+does not have; how joints, trunk and thing move in one decision and over a second with the recorded targets; and, with
+`--network`, what the same network does in the practice from the same start. `Recording`, `Parity` and `compare` are
+its parts for other programs.
 
 ## The Open Duck Mini
 

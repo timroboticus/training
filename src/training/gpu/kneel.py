@@ -8,6 +8,7 @@ from tensordict import TensorDict
 
 from training.gpu import checks as check
 from training.gpu import preflight
+from training.gpu.batch import remembered
 from training.gpu.getup import (
     ACTION_RAD,
     FRAMES,
@@ -289,9 +290,7 @@ class Kneel:
             log["/knee m/s"] = self.knee_mps[late].mean()
         self._restart(done)
         r.forward()
-        row = self._row()
-        frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
-        self._frames = torch.where(done[:, None, None], row[:, None], frames)
+        self._frames = remembered(self._frames, self._row(), done)
         extras = {"time_outs": late & ~fell, "log": log}
         return self.get_observations(), rewards, done, extras
 

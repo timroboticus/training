@@ -14,16 +14,27 @@ from pathlib import Path
 
 import torch
 
-from training.gpu.contract import HUMANOID
-from training.gpu.copy_stairs import FAR_M, FOV_DEG, HEIGHT, NEAR_M, WIDTH, Student
+from training.gpu.batch import remembered
+from training.gpu.contract import HUMANOID, WHOLE
+from training.gpu.copy_stairs import (
+    AGO,
+    FAR_M,
+    FOV_DEG,
+    HEIGHT,
+    NEAR_M,
+    WIDTH,
+    Student,
+    delayed,
+    newest,
+)
 from training.gpu.layout import Row, picture
 from training.gpu.robots import DECISION_HZ, Network, camera_rays
 from training.gpu.train import make_env, save_network
 from training.gpu.whole import FAR, MOST, STEP_RAD, WALK_RAD, Whole
+from training.lab.registry import record_run
 
-FRAMES = 5
-PICTURES = 2
-AGO = round(HUMANOID["stairs_ago_s"] * DECISION_HZ)
+FRAMES = WHOLE["whole_frames"]
+PICTURES = WHOLE["whole_pictures"]
 FINER = HUMANOID["finer"]
 ROLLOUT = 24
 HIDDEN = [1024, 512, 256]
@@ -60,21 +71,12 @@ class Senses:
 
     def look(self, fresh: torch.Tensor) -> None:
         """After every step. Robots in `fresh` have just started."""
-        new = self.picture()[:, None]
-        comes = fresh | (torch.rand_like(fresh, dtype=torch.float) < self.new)
-        new = torch.where(comes[:, None, None], new, self.pictures[:, -1:])
-        kept = torch.cat([self.pictures[:, 1:], new], 1)
-        self.pictures = torch.where(fresh[:, None, None], new, kept)
-        row = self.env.senses()[:, None]
-        kept = torch.cat([self.frames[:, 1:], row], 1)
-        self.frames = torch.where(fresh[:, None, None], row, kept)
+        new = newest(self.pictures, self.picture(), fresh, self.new)
+        self.pictures = remembered(self.pictures, new, fresh)
+        self.frames = remembered(self.frames, self.env.senses(), fresh)
 
     def all(self) -> torch.Tensor:
-        n, device = self.env.num_envs, self.env.device
-        late = torch.randint(1, 4, (n,), device=device)
-        robots = torch.arange(n, device=device)
-        seen = [self.pictures[robots, -late - i * AGO] for i in range(PICTURES)]
-        return torch.cat([self.frames.flatten(1), *seen], 1)
+        return torch.cat([self.frames.flatten(1), *delayed(self.pictures, PICTURES)], 1)
 
     def mirrored(self, seen: torch.Tensor) -> torch.Tensor:
         taken = ("pictures", PICTURES * 2 * WIDTH * HEIGHT, picture(WIDTH))
@@ -127,6 +129,7 @@ def main() -> None:
     config = tomllib.loads(args.config.read_text())
     run = Path("runs") / args.name
     run.mkdir(parents=True)
+    record_run(run, args.config, args.resume)
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
     env.led, env.absolute, env.roam = 0.0, True, args.roam
     env.heard = args.heard

@@ -20,7 +20,7 @@ from tensordict import TensorDict
 
 from training.gpu import checks as check
 from training.gpu import preflight
-from training.gpu.contract import HUMANOID, walk_row
+from training.gpu.contract import HUMANOID, WHOLE, walk_row, whole_row
 from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
 from training.gpu.layout import Mirror, Observed, Row, flipped, negated, same, signs
@@ -41,15 +41,15 @@ from training.gpu.stairs import MOST as WALK_MOST
 from training.gpu.stairs import WALK_RAD
 from training.gpu.table import grippers, width_m, yaw_quat
 
-STEP_RAD = 0.1
+STEP_RAD = WHOLE["whole_step_rad"]
 """How far an action of 1 moves a joint's target in one decision."""
-MOST = 2.0
-PRESS_RAD = 0.3
+MOST = WHOLE["whole_most"]
+PRESS_RAD = WHOLE["whole_press_rad"]
 # An arm's joint may be told this far past its end, so that its motor can bear a load there:
 # the motor pulls by how far the joint is from what it is told.
-ARM_PRESS_RAD = 0.4
-# How far away the robot is told that a place is, at most (m): `WHOLE_TOLD_M` of robots-gym.
-TOLD_M = 0.8
+ARM_PRESS_RAD = WHOLE["whole_arm_press_rad"]
+# How far away the robot is told that a place is, at most (m).
+TOLD_M = WHOLE["whole_told_m"]
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
 KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
@@ -78,12 +78,18 @@ TABLE_HALF_M = ((0.2, 0.5), (0.2, 0.35))
 THING_HALF_M = ((0.025, 0.03), (0.02, 0.03), (0.037, 0.044))
 IN_M = (0.05, 0.2)
 """From a table's near edge to the thing's middle."""
+SENSED = (
+    ("thing", 3), ("mark", 3), ("gyro", 3), ("down", 3),
+    ("angles", 0), ("speeds", 0), ("told", 0), ("last", 0),
+)  # fmt: skip
+"""The parts of the row of `Whole.senses`, in order: each one's size, 0 for one number a joint."""
 AISLE_M = (0.45, 0.6)
 """From the middle of an aisle to the edge of a table that faces it: 0.5 m in the arenas."""
 APART_M = 0.12
 """From a table to the middle of any part of the robot that is no higher, where a try begins."""
-CLEAR_M = 0.2
-"""From the trunk to a table's edge, at least."""
+# From the trunk to a table's edge, at least. It was 0.2 until the name was given a second time
+# further down, for the thing above its table; the networks kept since practised with that 0.05.
+CLEAR_M = 0.05
 PRESS_M = 0.01
 """A gripper that holds is told to be this much narrower than the thing."""
 STAND_OFF_M = 0.15
@@ -91,7 +97,7 @@ STAND_OFF_M = 0.15
 TUCKED_M = (0.32, 0.15, 0.12)
 """Where it carries a thing: ahead of the trunk, to the side of the hand, and at the most this
 far above the trunk's origin."""
-CLEAR_M = 0.05
+OFF_TABLE_M = 0.05
 """How far above its table a thing is clear of it, and for how many steps before the legs go."""
 CLEAR_STEPS = 8
 # From the middle of a pad to the side of a thing that it presses on.
@@ -261,7 +267,9 @@ class Whole:
         aisle: float = 0.5,
         physics_hz: int = PHYSICS_HZ,
         sees: bool = False,
+        shelves: float = 0.0,
         top_m: tuple[float, float] = TOP_M,
+        in_m: tuple[float, float] = IN_M,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
         reward: dict[str, float] | None = None,
@@ -323,7 +331,8 @@ class Whole:
         stand[r._q], stand[r.head_q], stand[r.hand_q] = r.start, r.head_start, 0.0
         self._stand = stand
         kp = [j["stiffness_nm_per_rad"] * j["gear_efficiency"] for j in r.joints]
-        self.top_m = tuple(top_m)
+        self.top_m, self.in_m = tuple(top_m), tuple(in_m)
+        self.shelves = shelves
         bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp), self.top_m)
         self._bank = {
             k: tensor(v, torch.long if k == "side" else torch.float32) for k, v in bank.items()
@@ -590,7 +599,7 @@ class Whole:
         front = torch.stack([-torch.sin(heading), torch.cos(heading)], 1)
         gap, across = pads.mean(1), pads[:, 1] - pads[:, 0]
         ahead = ((gap[:, :2] - at) * front).sum(1)
-        inward = IN_M[0] + (IN_M[1] - IN_M[0]) * u()
+        inward = self.in_m[0] + (self.in_m[1] - self.in_m[0]) * u()
         top = self.top_m[0] + (self.top_m[1] - self.top_m[0]) * u(2)
 
         # Far from the robot.
@@ -687,12 +696,7 @@ class Whole:
 
         tables = torch.stack([first, second], 1)
         chosen = mask[:, None]
-        self._tables = torch.where(chosen[:, None], tables, self._tables)
-        self._half = torch.where(chosen, half, self._half)
-        middle = torch.cat([tables[..., :2], tables[..., 3:4] / 2], -1)
-        size = torch.stack([tables[..., 4], tables[..., 5], tables[..., 3] / 2], -1)
-        r.furnish(mask, middle, yaw_quat(tables[..., 2]), size)
-        r.shape_things(mask, half[:, None])
+        self._furnish(mask, tables, half)
         mark = torch.cat([mark, (tables[:, 1, 3] + half[:, 2])[:, None]], 1)
         self._mark = torch.where(chosen, mark, self._mark)
 
@@ -716,6 +720,8 @@ class Whole:
         r.qpos[:, q : q + 7] = torch.where(chosen, whole, r.qpos[:, q : q + 7])
         r.qvel[:, v : v + 6] = torch.where(chosen, 0.0, r.qvel[:, v : v + 6])
         self._rest = torch.where(chosen, place, self._rest)
+        if self.shelves:
+            self._shelve(mask)
         # What it was told: where the thing stood, and the mark, each a little wrong.
         stood = torch.where(on_first[:, None], place, rests)
         told = torch.stack([stood, mark], 1) + torch.tensor(TOLD_OFF_M, device=device) * (
@@ -752,6 +758,123 @@ class Whole:
         rough.copy_(torch.where(mask, GRIP[0] + (GRIP[1] - GRIP[0]) * level, rough))
         r.physics.restart(mask)
         self._fresh = mask.clone()
+
+    def _furnish(self, mask: torch.Tensor, tables: torch.Tensor, half: torch.Tensor) -> None:
+        chosen = mask[:, None]
+        self._tables = torch.where(chosen[:, None], tables, self._tables)
+        self._half = torch.where(chosen, half, self._half)
+        middle = torch.cat([tables[..., :2], tables[..., 3:4] / 2], -1)
+        size = torch.stack([tables[..., 4], tables[..., 5], tables[..., 3] / 2], -1)
+        self.robots.furnish(mask, middle, yaw_quat(tables[..., 2]), size)
+        self.robots.shape_things(mask, half[:, None])
+
+    def _shelve(self, mask: torch.Tensor) -> None:
+        """Behind a share of the tables a shelf with boxes on it, which only the camera sees: a
+        workplace has things behind its tables, and a network that never saw any reaches wrong
+        when it does."""
+        r, n, dev = self.robots, self.num_envs, self.device
+
+        def u(low: float, high: float, *shape: int) -> torch.Tensor:
+            return low + (high - low) * torch.rand(n, 2, *shape, device=dev)
+
+        tables = self._tables
+        cos, sin = tables[..., 2].cos(), tables[..., 2].sin()
+        off = torch.stack([self._rest, self._mark], 1)[..., :2] - tables[..., :2]
+        local = torch.stack(
+            [cos * off[..., 0] + sin * off[..., 1], cos * off[..., 1] - sin * off[..., 0]], -1
+        )
+        # The thing or the mark is near the edge that the robot comes to: the shelf is opposite.
+        deep = (local.abs() / tables[..., 4:6]).argmax(-1, keepdim=True)
+        back = -torch.sign(local.gather(-1, deep))
+        back = torch.where(back == 0, torch.ones_like(back), back)
+        depth = 0.15 * u(0.7, 1.3, 1)
+        far = back * (tables[..., 4:6].gather(-1, deep) + u(0.0, 0.3, 1) + depth)
+        levels = torch.tensor([0.5, 0.95, 1.4], device=dev) + u(-0.1, 0.1, 3)
+        zero, wide = torch.zeros(n, 2, 1, device=dev), 0.6 * u(0.8, 1.2, 1)
+        boards = (
+            zero.expand(-1, -1, 3),
+            wide.expand(-1, -1, 3),
+            levels,
+            torch.full_like(levels, 0.02),
+        )
+        ends = (torch.cat([-wide, wide], -1), torch.full((n, 2, 2), 0.015, device=dev))
+        ends = (
+            *ends,
+            torch.full((n, 2, 2), 0.7, device=dev),
+            torch.full((n, 2, 2), 0.7, device=dev),
+        )
+        along = torch.tensor([-0.4, 0.0, 0.4] * 2, device=dev) * wide / 0.6 + u(-0.04, 0.04, 6)
+        tall = u(0.075, 0.15, 6)
+        boxes = (along, u(0.06, 0.15, 6), levels[..., [0, 0, 0, 1, 1, 1]] + tall, tall)
+        side, half_side, high, half_high = (
+            torch.cat(v, -1) for v in zip(boards, ends, boxes, strict=True)
+        )
+        far, depth = far.expand_as(side), depth.expand_as(side)
+        x_deep = (deep == 0).expand_as(side)
+        x, y = torch.where(x_deep, far, side), torch.where(x_deep, side, far)
+        cos, sin = cos[..., None], sin[..., None]
+        at = torch.stack(
+            [tables[..., 0:1] + cos * x - sin * y, tables[..., 1:2] + sin * x + cos * y, high], -1
+        )
+        there = torch.rand(n, 2, 1, device=dev) < self.shelves
+        at[..., 2] = torch.where(there, at[..., 2], torch.full_like(high, -50.0))
+        half = torch.stack(
+            [
+                torch.where(x_deep, depth, half_side),
+                torch.where(x_deep, half_side, depth),
+                half_high,
+            ],
+            -1,
+        )
+        turn = rotation(yaw_quat(tables[..., 2]))[:, :, None].expand(-1, -1, side.shape[-1], -1, -1)
+        new = tuple(v.flatten(1, 2) for v in (at, turn, half))
+        old = r.scenery if r.scenery is not None and r.scenery[0].dim() == 3 else new
+        chosen = mask.reshape(-1, 1, 1)
+        r.scenery = (
+            torch.where(chosen, new[0], old[0]),
+            torch.where(chosen[..., None], new[1], old[1]),
+            torch.where(chosen, new[2], old[2]),
+        )
+
+    # A try that is given, not drawn: one that another simulator recorded (`parity.py`).
+
+    def stage(
+        self, tables: torch.Tensor, half: torch.Tensor, mark: torch.Tensor, told_at: torch.Tensor
+    ) -> None:
+        """Every robot's two tables (of each its middle on the floor plan, yaw, top, half across
+        and deep), half the thing's size, the middle of the thing on its mark, and where it was
+        told that the thing and the mark are, in the world."""
+        self._furnish(preflight.everyone(self), tables, half)
+        self._mark, self._told_at = mark.clone(), told_at.clone()
+        self._rest = told_at[:, 0].clone()
+        self.kind.fill_(FAR)
+
+    def put(
+        self, qpos: torch.Tensor, qvel: torch.Tensor, told: torch.Tensor, last: torch.Tensor
+    ) -> None:
+        """Every robot in this state, with what each joint is told and its last action, as if
+        its try had just begun."""
+        r, everyone = self.robots, preflight.everyone(self)
+        r.place(everyone, qpos, qvel, told[:, self._body])
+        r.head_target.copy_(told[:, self._head])
+        r.hand_target.copy_(told[:, self._jaws])
+        r.physics.restart(everyone)
+        self._told = told.clone()
+        self._act, self._before, self._did = last.clone(), last.clone(), last.clone()
+        self._walked.zero_()
+        self._neared.zero_()
+        self._placed_s.zero_()
+        self._told_step.zero_()
+        self.episode_length_buf.zero_()
+        self._tall = r.qpos[:, 2].clone()
+        self._fresh = everyone
+        r.forward()
+        self._moved = self._style()
+
+    @property
+    def told(self) -> torch.Tensor:
+        """The angle that each joint is told, in the network's order."""
+        return self._told
 
     # What it knows
 
@@ -905,27 +1028,21 @@ class Whole:
             seen = (along > math.cos(SEES_RAD)) & (far < SEES_M)
             true = true + noise * SEEN_OFF_M * torch.randn_like(true)
             places = torch.where(seen[..., None], self._local(true), places)
-        # No farther than it has practised: beyond that it only needs the way.
-        flat = places[..., :2].norm(dim=-1, keepdim=True)
-        places[..., :2] *= (TOLD_M / flat.clamp(min=1e-6)).clamp(max=1)
-        places = places.flatten(1)
         angles = rough(r.qpos[:, self._q], 0.01) - self._start
-        speeds = rough(r.qvel[:, self._v], 0.2) * HUMANOID["speed_scale"]
-        columns = [
-            places, rough(r.gyro, 0.05), -rough(r.up, 0.02), angles, speeds,
-            self._told - self._start, self._act,
-        ]  # fmt: skip
-        return torch.cat(columns, 1).nan_to_num()
+        speeds = rough(r.qvel[:, self._v], 0.2)
+        told = self._told - self._start
+        row = whole_row(
+            places, rough(r.gyro, 0.05), rough(r.up, 0.02), angles, speeds, told, self._act
+        )
+        return row.nan_to_num()
 
     def sensed(self) -> Row:
         """`senses`'s row, for its mirror image."""
         vector, turn = signs(self.device, 1, -1, 1), signs(self.device, -1, 1, -1)
         every, swap = self.num_actions, self.observed.actions
-        return Row(
-            ("thing", 3, vector), ("mark", 3, vector), ("gyro", 3, turn), ("down", 3, vector),
-            ("angles", every, swap), ("speeds", every, swap), ("told", every, swap),
-            ("last", every, swap),
-        )  # fmt: skip
+        mirrors = [vector, vector, turn, vector, swap, swap, swap, swap]
+        parts = zip(SENSED, mirrors, strict=True)
+        return Row(*((name, size or every, mirror) for (name, size), mirror in parts))
 
     def get_observations(self) -> TensorDict:
         known = self._known()
@@ -1182,7 +1299,7 @@ class Whole:
         self._holds = gripped
         # The legs wait until the thing has been clear of its table for a moment: stepping with
         # a hand that still leans on a table throws the robot over.
-        clear_of_it = s["bottom"] - s["ground"] > CLEAR_M
+        clear_of_it = s["bottom"] - s["ground"] > OFF_TABLE_M
         self._clear = torch.where(clear_of_it, self._clear + 1, 0)
         self._resting = gripped & (self._clear < CLEAR_STEPS) & (s["off"] > 0.1)
         # With a way to go it holds the thing close to its body, as a person would.

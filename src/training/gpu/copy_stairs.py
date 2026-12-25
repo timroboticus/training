@@ -14,6 +14,7 @@ from pathlib import Path
 import torch
 from rsl_rl.modules import EmpiricalNormalization
 
+from training.gpu.batch import remembered
 from training.gpu.contract import HUMANOID
 from training.gpu.layout import Row, picture, signs
 from training.gpu.robots import DECISION_HZ, Network, camera_rays
@@ -29,6 +30,22 @@ AGO = round(HUMANOID["stairs_ago_s"] * DECISION_HZ)
 ROW = WIDTH * HEIGHT + 2
 """A picture, and how the head was turned then."""
 ROLLOUT, EPOCHS, BATCHES = 24, 2, 8
+
+
+def newest(
+    pictures: torch.Tensor, new: torch.Tensor, fresh: torch.Tensor, share: float
+) -> torch.Tensor:
+    """The camera's picture now: a new one in `share` of the steps, and else the last one again."""
+    comes = fresh | (torch.rand_like(fresh, dtype=torch.float) < share)
+    return torch.where(comes[:, None], new, pictures[:, -1])
+
+
+def delayed(pictures: torch.Tensor, count: int) -> list[torch.Tensor]:
+    """The pictures that a network gets, the newest first and then `AGO` steps apart: a picture is
+    one to three steps old when the network decides."""
+    robots = torch.arange(len(pictures), device=pictures.device)
+    late = torch.randint(1, 4, robots.shape, device=pictures.device)
+    return [pictures[robots, -late - i * AGO] for i in range(count)]
 
 
 class Student(torch.nn.Module):
@@ -74,23 +91,14 @@ class Senses:
 
     def look(self, fresh: torch.Tensor) -> None:
         """After every step. Robots in `fresh` have just started."""
-        new = self.picture()[:, None]
+        new = self.picture()
         if self.new < 1:
-            # Between two pictures of the camera it has the last one again.
-            comes = fresh | (torch.rand_like(fresh, dtype=torch.float) < self.new)
-            new = torch.where(comes[:, None, None], new, self.pictures[:, -1:])
-        kept = torch.cat([self.pictures[:, 1:], new], 1)
-        self.pictures = torch.where(fresh[:, None, None], new, kept)
-        row = self._row()[:, None]
-        kept = torch.cat([self.frames[:, 1:], row], 1)
-        self.frames = torch.where(fresh[:, None, None], row, kept)
+            new = newest(self.pictures, new, fresh, self.new)
+        self.pictures = remembered(self.pictures, new, fresh)
+        self.frames = remembered(self.frames, self._row(), fresh)
 
     def all(self) -> torch.Tensor:
-        n, device = self.env.num_envs, self.env.device
-        late = torch.randint(1, 4, (n,), device=device)
-        robots = torch.arange(n, device=device)
-        seen = [self.pictures[robots, -late - i * AGO] for i in range(PICTURES)]
-        return torch.cat([self.frames.flatten(1), *seen], 1)
+        return torch.cat([self.frames.flatten(1), *delayed(self.pictures, PICTURES)], 1)
 
     def mirrored(self, seen: torch.Tensor) -> torch.Tensor:
         r = self.env.robots
