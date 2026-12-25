@@ -694,12 +694,7 @@ class Whole:
 
         tables = torch.stack([first, second], 1)
         chosen = mask[:, None]
-        self._tables = torch.where(chosen[:, None], tables, self._tables)
-        self._half = torch.where(chosen, half, self._half)
-        middle = torch.cat([tables[..., :2], tables[..., 3:4] / 2], -1)
-        size = torch.stack([tables[..., 4], tables[..., 5], tables[..., 3] / 2], -1)
-        r.furnish(mask, middle, yaw_quat(tables[..., 2]), size)
-        r.shape_things(mask, half[:, None])
+        self._furnish(mask, tables, half)
         mark = torch.cat([mark, (tables[:, 1, 3] + half[:, 2])[:, None]], 1)
         self._mark = torch.where(chosen, mark, self._mark)
 
@@ -759,6 +754,55 @@ class Whole:
         rough.copy_(torch.where(mask, GRIP[0] + (GRIP[1] - GRIP[0]) * level, rough))
         r.physics.restart(mask)
         self._fresh = mask.clone()
+
+    def _furnish(self, mask: torch.Tensor, tables: torch.Tensor, half: torch.Tensor) -> None:
+        chosen = mask[:, None]
+        self._tables = torch.where(chosen[:, None], tables, self._tables)
+        self._half = torch.where(chosen, half, self._half)
+        middle = torch.cat([tables[..., :2], tables[..., 3:4] / 2], -1)
+        size = torch.stack([tables[..., 4], tables[..., 5], tables[..., 3] / 2], -1)
+        self.robots.furnish(mask, middle, yaw_quat(tables[..., 2]), size)
+        self.robots.shape_things(mask, half[:, None])
+
+    # A try that is given, not drawn: one that another simulator recorded (`parity.py`).
+
+    def stage(
+        self, tables: torch.Tensor, half: torch.Tensor, mark: torch.Tensor, told_at: torch.Tensor
+    ) -> None:
+        """Every robot's two tables (of each its middle on the floor plan, yaw, top, half across
+        and deep), half the thing's size, the middle of the thing on its mark, and where it was
+        told that the thing and the mark are, in the world."""
+        self._furnish(preflight.everyone(self), tables, half)
+        self._mark, self._told_at = mark.clone(), told_at.clone()
+        self._rest = told_at[:, 0].clone()
+        self.kind.fill_(FAR)
+
+    def put(
+        self, qpos: torch.Tensor, qvel: torch.Tensor, told: torch.Tensor, last: torch.Tensor
+    ) -> None:
+        """Every robot in this state, with what each joint is told and its last action, as if
+        its try had just begun."""
+        r, everyone = self.robots, preflight.everyone(self)
+        r.place(everyone, qpos, qvel, told[:, self._body])
+        r.head_target.copy_(told[:, self._head])
+        r.hand_target.copy_(told[:, self._jaws])
+        r.physics.restart(everyone)
+        self._told = told.clone()
+        self._act, self._before, self._did = last.clone(), last.clone(), last.clone()
+        self._walked.zero_()
+        self._neared.zero_()
+        self._placed_s.zero_()
+        self._told_step.zero_()
+        self.episode_length_buf.zero_()
+        self._tall = r.qpos[:, 2].clone()
+        self._fresh = everyone
+        r.forward()
+        self._moved = self._style()
+
+    @property
+    def told(self) -> torch.Tensor:
+        """The angle that each joint is told, in the network's order."""
+        return self._told
 
     # What it knows
 
