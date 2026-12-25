@@ -344,6 +344,7 @@ class Whole:
             return torch.zeros(n, *shape, device=device)
 
         self._act, self._before = per_env(len(every)), per_env(len(every))
+        self._did = per_env(len(every))
         self._told = self._start.repeat(n, 1)
         """What each joint is told: the actions move it."""
         self.kind = torch.zeros(n, dtype=torch.long, device=device)
@@ -728,6 +729,7 @@ class Whole:
         self._low_in_hand = self._low_in_hand & ~mask
 
         self._act = torch.where(chosen, 0.0, self._act)
+        self._did = torch.where(chosen, 0.0, self._did)
         self._before = torch.where(chosen, 0.0, self._before)
         for values in (self._placed_s, self._air):
             values.masked_fill_(mask.reshape(-1, *[1] * (values.dim() - 1)), 0.0)
@@ -830,7 +832,8 @@ class Whole:
         r = self.robots
         angles = r.qpos[:, self._q] - self._start
         speeds = r.qvel[:, self._v] * HUMANOID["speed_scale"]
-        return [r.gyro, r.up, angles, speeds, self._told - self._start, self._act]
+        last = self._did if self.absolute else self._act
+        return [r.gyro, r.up, angles, speeds, self._told - self._start, last]
 
     def _known(self) -> torch.Tensor:
         r = self.robots
@@ -1097,7 +1100,8 @@ class Whole:
         step = STEP_RAD * a
         most = JAW_RAD_S / DECISION_HZ
         step[:, self._jaws] = step[:, self._jaws].clamp(-most, most)
-        asked = self._told + step
+        was = self._told
+        asked = was + step
         self._told = asked.clamp(self._least, self._most)
         if shown is not None and self.direct:
             # Legs that the guide moves get its angles as they are, as the walking network's
@@ -1110,6 +1114,11 @@ class Whole:
             given = r.start[legs] + WALK_RAD * actions[:, legs].clamp(-WALK_MOST, WALK_MOST)
             given = given.clamp(self._least[legs], self._high[legs])
             self._told[:, legs] = torch.where(self._led[:, None], self._told[:, legs], given)
+            # A network that copies another gives its legs angles. The one it copies learned with
+            # its own last steps before it, so it is shown the steps that those angles came to.
+            stepped = ((self._told - was) / STEP_RAD).clamp(-MOST, MOST)[:, legs]
+            self._did = self._act.clone()
+            self._did[:, legs] = torch.where(self._led[:, None], self._did[:, legs], stepped)
             if self.heard:
                 said = (self._told[:, legs] - r.start[legs]) / WALK_RAD
                 self._said[:, legs] = torch.where(self._led[:, None], self._said[:, legs], said)
