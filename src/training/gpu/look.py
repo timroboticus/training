@@ -10,12 +10,10 @@ Needs the `pictures` extra. A practice with several kinds of starts has `begin(k
 """
 
 import argparse
-import json
 import os
 import struct
 import sys
 import time
-import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -197,16 +195,14 @@ def main() -> None:
     parser.add_argument("--level", type=float, help="difficulty, where the practice has levels")
     parser.add_argument("--helped", action="store_true", help="with the practice's help")
     args = parser.parse_args()
-    os.environ["ROBOTS_PHYSICS"], os.environ["ROBOTS_SIM_DEVICE"] = "mujoco", "cpu"
     from PIL import Image
 
-    from training.gpu.train import make_env
+    from training.gpu.diagnose.rollout import on_processor, open_run
 
-    config = tomllib.loads((args.run / "config.toml").read_text())
-    robot = json.loads((args.run / "robot.json").read_text())
     if args.live == bool(args.out):
         parser.error("either --out FOLDER or --live")
-    env = make_env(config, robot, num_envs=2 if args.live else args.robots, spread=False)
+    on_processor()
+    env = open_run(args.run, 2 if args.live else args.robots, spread=False)
     # Help that a practice gives while it trains is off: this shows the network alone.
     if hasattr(env, "led"):
         env.led = 1.0 if args.helped else 0.0
