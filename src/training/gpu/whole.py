@@ -268,6 +268,7 @@ class Whole:
         physics_hz: int = PHYSICS_HZ,
         sees: bool = False,
         shelves: float = 0.0,
+        lying: float = 0.0,
         top_m: tuple[float, float] = TOP_M,
         in_m: tuple[float, float] = IN_M,
         motion_kinds: list[str] | None = None,
@@ -333,6 +334,7 @@ class Whole:
         kp = [j["stiffness_nm_per_rad"] * j["gear_efficiency"] for j in r.joints]
         self.top_m, self.in_m = tuple(top_m), tuple(in_m)
         self.shelves = shelves
+        self.lying = lying
         bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp), self.top_m)
         self._bank = {
             k: tensor(v, torch.long if k == "side" else torch.float32) for k, v in bank.items()
@@ -717,6 +719,15 @@ class Whole:
         yaw = torch.where(in_reach, torch.atan2(across[:, 1], across[:, 0]), yaw)
         q, v = r.thing_q[0], r.thing_v[0]
         whole = torch.cat([place, yaw_quat(yaw)], 1)
+        if self.lying:
+            # A share of the things that stand on a table lie on their side there, as one does
+            # that a hand has knocked over.
+            down = ~holding & (u() < self.lying)
+            turn = yaw_quat(yaw) * math.sqrt(0.5)
+            flat = torch.stack([turn[:, 0], turn[:, 0], turn[:, 3], turn[:, 3]], 1)
+            low = place[:, 2] - half[:, 2] + half[:, 1]
+            lain = torch.cat([place[:, :2], low[:, None], flat], 1)
+            whole = torch.where(down[:, None], lain, whole)
         r.qpos[:, q : q + 7] = torch.where(chosen, whole, r.qpos[:, q : q + 7])
         r.qvel[:, v : v + 6] = torch.where(chosen, 0.0, r.qvel[:, v : v + 6])
         self._rest = torch.where(chosen, place, self._rest)
@@ -1027,7 +1038,20 @@ class Whole:
             along = (to * view[:, None, :, 1]).sum(-1) / far.clamp(min=1e-6)
             seen = (along > math.cos(SEES_RAD)) & (far < SEES_M)
             true = true + noise * SEEN_OFF_M * torch.randn_like(true)
-            places = torch.where(seen[..., None], self._local(true), places)
+            sight = self._local(true)
+            places = torch.where(seen[..., None], sight, places)
+            # What it saw last is what it knows from then on, as in robots-gym: kept so that
+            # its reckoning, drifting on from here, gives this place now.
+            ahead = cos * sight[..., 0] + sin * sight[..., 1]
+            left = cos * sight[..., 1] - sin * sight[..., 0]
+            at, front, side = self._frame()
+            flat = (
+                at[:, None, :2]
+                + ahead[..., None] * front[:, None]
+                + left[..., None] * side[:, None]
+            )
+            kept = torch.cat([flat - off, true[..., 2:]], -1)
+            self._told_at = torch.where(seen[..., None], kept, self._told_at)
         angles = rough(r.qpos[:, self._q], 0.01) - self._start
         speeds = rough(r.qvel[:, self._v], 0.2)
         told = self._told - self._start
@@ -1357,7 +1381,7 @@ class Whole:
         opening = (jaws * ((apart < 0.15) & ~between)).amax(1) * seeking
         closing = ((1 - jaws) * between).amax(1) * seeking
         aloft = ((s["bottom"] - s["ground"]) / 0.08).clamp(0, 1)
-        close = s["off"] < 0.06
+        close = s["off"] < 1.2 * self.checks.placed_m
         # Near the table that it goes to, the thing is also to be higher than that table.
         clear = ((s["bottom"] - self._tables[:, 1, 3] + 0.01) / 0.05).clamp(0, 1)
         aloft = torch.where(gripped & (s["off"] < 0.6), torch.minimum(aloft, clear), aloft)
@@ -1367,7 +1391,7 @@ class Whole:
         away = (near / 0.15).clamp(max=1)
         # On its mark the thing counts as held, so that letting go of it costs nothing.
         # No edge at the mark's 5 cm: what stands near it pays by how near, held or not.
-        on = s["stands"] * torch.exp(-s["off"] / 0.04)
+        on = s["stands"] * torch.exp(-s["off"] / (0.8 * self.checks.placed_m))
         # Put down beside its mark, it counts for as little as it is far from it.
         has = torch.maximum(gripped.float(), on)
         nearest = self._reaches[:, None]
