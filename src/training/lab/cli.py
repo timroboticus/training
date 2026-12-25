@@ -9,6 +9,9 @@
     lab compare OLD NEW [--stories]       the seeds that only one of two results passed
     lab story RESULT SEED                 what happened in one try
     lab window NETWORK SEED               a window on one try, counted as the exam counts
+    lab clip NETWORK SEED [--around WORDS|--from S --to S] [--view side,hand,top] [--frames N]
+             [--film]                     pictures of one try, counted as the exam counts
+    lab clips [--clear]                   the recordings that are there; delete them all
     lab promote NETWORK                   the best, if it is better on the held-out seeds
     lab best
     lab watch FOLDER|ALIAS:FOLDER [--log FILE] [--every 60] [--once]
@@ -21,7 +24,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from training.lab import exam, registry
+from training.lab import clips, exam, registry
 from training.lab.registry import Lab
 from training.lab.watch import watch
 
@@ -86,6 +89,19 @@ def main() -> None:
     p = sub.add_parser("window")
     p.add_argument("network", type=Path)
     p.add_argument("seed", type=int)
+    p = sub.add_parser("clip")
+    p.add_argument("network", type=Path)
+    p.add_argument("seed", type=int)
+    p.add_argument(
+        "--around", help="the first line of the story with these words, 2 s before to 3 s after"
+    )
+    p.add_argument("--from", dest="start", type=float, help="seconds into the try")
+    p.add_argument("--to", dest="end", type=float)
+    p.add_argument("--view", default="side,hand", help="side, hand, top: a sheet of each")
+    p.add_argument("--frames", type=int, default=12, help="moments to show")
+    p.add_argument("--film", action="store_true", help="also a small GIF of that time")
+    p.add_argument("--goal")
+    sub.add_parser("clips").add_argument("--clear", action="store_true")
     sub.add_parser("promote").add_argument("network", type=Path)
     sub.add_parser("best")
     p = sub.add_parser("watch")
@@ -131,6 +147,18 @@ def act(args: argparse.Namespace, lab: Lab) -> None:
         case "window":
             command = lab.settings.window(lab.keep(args.network).resolve(), args.seed)
             subprocess.run(command, cwd=exam.root(), env=exam.environment(), check=True)
+        case "clip":
+            options = clips.options(
+                args.view, args.frames, args.around, args.start, args.end, args.film
+            )
+            made = clips.clip(lab, args.network, args.seed, options, args.goal)
+            print(json.dumps(made, indent=2))
+        case "clips":
+            home = lab.folder / "clips"
+            if args.clear:
+                print(f"deleted {clips.clear(home) / 1e6:.1f} MB in {home}")
+            for folder in clips.recordings(home):
+                print(f"{clips.size(folder) / 1e6:7.2f} MB  {folder}")
         case "promote":
             done, told = lab.promote(args.network)
             print(told)

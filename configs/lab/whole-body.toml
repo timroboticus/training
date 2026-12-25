@@ -22,3 +22,8 @@ passed_fell_by = 4                  # tries fewer than the snapshot before
 falls_rose_by = 3
 fault_share = 0.1                   # tries that ended with a broken part
 stale_minutes = 30
+
+# Recordings of single tries (`lab clip`), in `clips` in the lab's folder.
+[clips]
+hours = 24                          # older recordings are deleted
+megabytes = 500                     # and the oldest, until all of them are under this

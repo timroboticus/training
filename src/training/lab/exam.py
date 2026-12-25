@@ -43,11 +43,12 @@ class Settings:
     exam: dict
     seeds: dict[str, str]
     watch: dict
+    clips: dict
 
     @staticmethod
     def load(path: Path | None = None) -> "Settings":
         found = tomllib.loads((path or SETTINGS).read_text())
-        return Settings(found["exam"], found["seeds"], found["watch"])
+        return Settings(found["exam"], found["seeds"], found["watch"], found["clips"])
 
     def set(self, name: str, first: int | None = None) -> Seeds:
         """A named set, or only its first seeds: `selection.20` is not `selection`."""
@@ -80,6 +81,13 @@ class Settings:
         """A window on one try, counted as the exam counts it."""
         level = ("--level", str(self.exam["level"]), "--exact")
         return [*self.base(), *level, *self.course(network, f"{seed}..{seed + 1}", goal)]
+
+    def clip(
+        self, out: Path, network: Path, seed: int, goal: str | None, options: list[str]
+    ) -> list[str]:
+        """Pictures of one try, counted as the exam counts it, into a folder."""
+        level = ("--clip", str(out), "--level", str(self.exam["level"]))
+        return [*self.base(), *level, *self.course(network, f"{seed}..{seed + 1}", goal), *options]
 
 
 def environment() -> dict[str, str]:
