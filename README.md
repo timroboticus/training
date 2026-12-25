@@ -213,6 +213,46 @@ go-task report -- runs/x runs/y                 # settings and code that differ,
 - `go-task report` reads `config.toml`, `git/training.diff` and the learning curves of each run: the last and best value
   of every reward term and of the level, and terms that never moved, which usually means one that can't fire.
 
+### Runs on record, the Rust exam, the best network
+
+`go-task lab` (`training.lab`) keeps what was trained from what and how each network did in the Rust exam of the
+humanoid example, which it starts only through that example's command line. `configs/lab/whole-body.toml` is the one
+place that says how a network is examined (arena, level, rule for telling where things are, threads) and on which
+seeds. From the folder of this module:
+
+```sh
+go-task lab -- runs                                  # every run with a lab.json: when, from what, code, machine
+go-task lab -- status runs/x                         # newest snapshot, end of the log, latest exams
+go-task lab -- examine runs/x/policy.bin             # the 50 selection seeds; --first 20 for a quick look
+go-task lab -- table                                 # every exam, one line each
+go-task lab -- compare OLD NEW --stories             # seeds that only one passed, with what happened
+go-task lab -- story RESULT 1000117                  # one try
+go-task lab -- window runs/x/policy.bin 1000117      # a window on that try, counted as the exam counts
+go-task lab -- promote runs/x/policy.bin             # examines it on the held-out seeds; the best only if better
+go-task lab -- watch runs/x --log runs/x.log         # examines every new snapshot; rp1:/root/.../runs/x for ssh
+```
+
+- `training.gpu.train` and `copy_whole` write `runs/x/lab.json` when they start: the command, the settings, the commit
+  of the root and of each module (`+` where files differ), package versions, the machine, and the checkpoint it went
+  on from with its sha256 and run. `lab record RUN` does it for a run that is already there.
+- The lab's folder (`runs/lab`, `--lab` or `$ROBOTS_LAB`) has `results.jsonl`, one line per exam: network, run, rule,
+  set and seeds, tries, passed with Wilson's 95 % range, gripped, lifted, let go, fell, tries that ended with a broken
+  part (`faults`), the count of each kind of verdict, the exam's file and the code. `networks/` has a copy of every
+  network examined under its sha256, since a training writes over its snapshots. The exam's file is in
+  `runs/x/exams/rust/`. The exam of a network, seeds and code is the same every time, so it is not run twice.
+- Two sets of seeds: networks are chosen on `selection` and reported on `held-out`. `promote` refuses a network that
+  was not examined on `selection`, and replaces the best only if it passed more on `held-out` (or as many and fell
+  less). `--first N` is a set of its own (`selection.20`) and never counts for `promote`. Every `promote` is a look
+  at the held-out seeds: after many, take new ones.
+- `compare` says how likely a split of won and lost seeds this uneven is by chance (sign test).
+- `watch` prints one line per snapshot (gripped > lifted > let go > placed, falls, faults, the commonest verdict that
+  is not `placed`) and a line that begins with `LOOK:` when passed fell, falls rose, too many tries ended with a
+  broken part, the exam failed, or no snapshot came for a while (limits in the settings' `[watch]`).
+- `$ROBOTS_EXAM` replaces the exam's command (such as the built `target/debug/humanoid`), `$ROBOTS_ROOT` says where
+  the project is if this module is not inside it, `$ROBOTS_SSH` has more options for ssh.
+- `lab add EXAM.json --set NAME --network FILE` puts an exam made by hand into the table, if it has just that set's
+  seeds.
+
 With hands (`hands=True`) it gets up with `getup-hands.bin`: 189 of 200 falls in the open, 38 of 50 beside a wall,
 32 in a corner, 40 on steps. Its jaws break in most falls. Kneeling
 (`configs/humanoid-kneel.toml`) is not done yet: see

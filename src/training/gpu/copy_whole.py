@@ -20,6 +20,7 @@ from training.gpu.layout import Row, picture
 from training.gpu.robots import DECISION_HZ, Network, camera_rays
 from training.gpu.train import make_env, save_network
 from training.gpu.whole import FAR, MOST, STEP_RAD, WALK_RAD, Whole
+from training.lab.registry import record_run
 
 FRAMES = 5
 PICTURES = 2
@@ -127,6 +128,7 @@ def main() -> None:
     config = tomllib.loads(args.config.read_text())
     run = Path("runs") / args.name
     run.mkdir(parents=True)
+    record_run(run, args.config, args.resume)
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
     env.led, env.absolute, env.roam = 0.0, True, args.roam
     env.heard = args.heard

@@ -134,6 +134,11 @@ tasks:
     cmds:
       - "{{.RUN}} exams-all {{.CLI_ARGS}}"
 
+  lab:
+    desc: "Runs on record, exams of a network in the Rust simulator on fixed seeds, the best network, a watcher of a running training (pass -- --help)"
+    cmds:
+      - "{{.RUN}} lab {{.CLI_ARGS}}"
+
   report:
     desc: "Settings, code and reward terms of runs side by side (pass -- runs/a runs/b)"
     cmds:

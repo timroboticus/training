@@ -18,6 +18,7 @@ from rsl_rl.runners import OnPolicyRunner
 
 from training.gpu import curriculum, preflight
 from training.gpu.auto import num_envs
+from training.lab.registry import record_run
 
 RESUMED_RATE = 1e-4
 UNFIRED_ITERATIONS = 200
@@ -131,6 +132,7 @@ def train(
         raise SystemExit("the preflight failed: see above, or pass --no-preflight")
     run.mkdir(parents=True)
     shutil.copy(config_path, run / "config.toml")
+    record_run(run, config_path, resume)
     shutil.copy(robot_path, run / "robot.json")
     config["num_envs"] = num_envs(config, robot, run)
     env = make_env(config, robot)
