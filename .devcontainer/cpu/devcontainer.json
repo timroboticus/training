@@ -1,4 +1,4 @@
 {
   "name": "robots (cpu)",
-  "image": "ghcr.io/timroboticus/robots-dev:0.1.4-cpu"
+  "image": "ghcr.io/timroboticus/robots-dev:0.1.5-cpu"
 }
