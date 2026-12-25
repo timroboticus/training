@@ -33,6 +33,7 @@ humanoid = "training.humanoid:main"
 exams = "training.exams:main"
 exams-all = "training.queue:main"
 report = "training.report:main"
+lab = "training.lab.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pyright>=1.1.400", "ruff>=0.14"]
