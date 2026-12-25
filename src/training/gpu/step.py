@@ -9,6 +9,7 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu import preflight
+from training.gpu.batch import remembered
 from training.gpu.checks import Checks, fallen, weights
 from training.gpu.getup import ACTION_RAD, FRAMES, HEAD_M, MOST, WAYS, observe, standing
 from training.gpu.kneel import observed
@@ -190,9 +191,7 @@ class Step:
         self._new_goal(again)
         self.arms.now_and_then()
         r.forward()
-        row = self._row()
-        frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
-        self._frames = torch.where(done[:, None, None], row[:, None], frames)
+        self._frames = remembered(self._frames, self._row(), done)
         extras = {"time_outs": late & ~fell, "log": log}
         return self.get_observations(), rewards, done, extras
 
