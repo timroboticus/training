@@ -424,8 +424,10 @@ from training.gpu.diagnose.rollout import Pilot, open_run, rollout
 
 env = open_run(run, 32, {"physics_hz": 500, "roam": 1.0})
 pilot = Pilot(env, student, own_senses=True)
-for moment in rollout(env, pilot, "far", measure=lambda env: {"up": env.robots.up[:, 2]}, level=0.9):
-    moment.at["up"][moment.first]   # after the step, before robots whose try ended start anew
+for moment in rollout(
+    env, pilot, "far", measure=lambda env: {"up": env.robots.up[:, 2]}, level=0.9
+):
+    moment.at["up"][moment.first]  # after the step, before robots whose try ended start anew
 ```
 
 A practice's config may have these tables. What it leaves out keeps the practice's own value; a name that the practice
