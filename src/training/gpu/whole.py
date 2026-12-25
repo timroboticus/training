@@ -1027,7 +1027,20 @@ class Whole:
             along = (to * view[:, None, :, 1]).sum(-1) / far.clamp(min=1e-6)
             seen = (along > math.cos(SEES_RAD)) & (far < SEES_M)
             true = true + noise * SEEN_OFF_M * torch.randn_like(true)
-            places = torch.where(seen[..., None], self._local(true), places)
+            sight = self._local(true)
+            places = torch.where(seen[..., None], sight, places)
+            # What it saw last is what it knows from then on, as in robots-gym: kept so that
+            # its reckoning, drifting on from here, gives this place now.
+            ahead = cos * sight[..., 0] + sin * sight[..., 1]
+            left = cos * sight[..., 1] - sin * sight[..., 0]
+            at, front, side = self._frame()
+            flat = (
+                at[:, None, :2]
+                + ahead[..., None] * front[:, None]
+                + left[..., None] * side[:, None]
+            )
+            kept = torch.cat([flat - off, true[..., 2:]], -1)
+            self._told_at = torch.where(seen[..., None], kept, self._told_at)
         angles = rough(r.qpos[:, self._q], 0.01) - self._start
         speeds = rough(r.qvel[:, self._v], 0.2)
         told = self._told - self._start
