@@ -13,6 +13,13 @@ def ahead_left_up(v: torch.Tensor) -> torch.Tensor:
     return torch.stack([v[..., 1], -v[..., 0], v[..., 2]], -1)
 
 
+def remembered(kept: torch.Tensor, new: torch.Tensor, fresh: torch.Tensor) -> torch.Tensor:
+    """The moments in `kept`, oldest first, after `new` has come; a robot in `fresh` has just
+    started and remembers nothing else."""
+    new = new[:, None]
+    return torch.where(fresh[:, None, None], new, torch.cat([kept[:, 1:], new], 1))
+
+
 class Batch:
     """Its subclass sets `physics`, `spread`, `qpos`, `qvel`, `target` (what the drives go for) and
     `_q` and `_v`, where the driven joints are in `qpos` and `qvel`."""

@@ -12,6 +12,7 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu import preflight
+from training.gpu.batch import remembered
 from training.gpu.checks import broken, weights
 from training.gpu.contract import HUMANOID, still_row
 from training.gpu.curriculum import Draws, StartBank
@@ -430,9 +431,7 @@ class GetUp:
             shoved = torch.rand(self.num_envs, 1, device=r.device) < 0.01
             r.qvel[:, :2] += shoved * 0.3 * torch.randn_like(r.qvel[:, :2])
         r.forward()
-        row = self._row()
-        frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
-        self._frames = torch.where(done[:, None, None], row[:, None], frames)
+        self._frames = remembered(self._frames, self._row(), done)
         extras = {"time_outs": late & ~wrong, "log": log}
         return self.get_observations(), rewards, done, extras
 

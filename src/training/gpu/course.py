@@ -9,6 +9,7 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu import preflight
+from training.gpu.batch import remembered
 from training.gpu.checks import fallen
 from training.gpu.contract import HUMANOID, walk_row
 from training.gpu.curriculum import Level, Pace
@@ -425,9 +426,11 @@ class Course(Roam):
         gyro, speeds = rough(r.gyro, 0.05), rough(r.speeds, 0.2)
         asked = torch.stack([ahead, torch.zeros_like(ahead), -right_turn], 1)
         body = torch.cat([gyro, -rough(r.up, 0.02), rough(r.angles, 0.01) - r.start], 1)
-        row = walk_row(torch.cat([asked, body, speeds, self._last_joints], 1), len(r.joints))
-        frames = torch.cat([self._leg_frames[:, 1:], row[:, None]], 1)
-        self._leg_frames = torch.where(self._fresh_legs[:, None, None], row[:, None], frames)
+        self._leg_frames = remembered(
+            self._leg_frames,
+            walk_row(torch.cat([asked, body, speeds, self._last_joints], 1), len(r.joints)),
+            self._fresh_legs,
+        )
         self._fresh_legs[:] = False
         known = asked.clone()
         known[:, 0].clamp_(-KNOWN_MPS, KNOWN_MPS)
@@ -506,9 +509,7 @@ class Course(Roam):
             self._restart(done)
         r.forward()
         self._look(done)
-        row = self._row()
-        frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
-        self._frames = torch.where(done[:, None, None], row[:, None], frames)
+        self._frames = remembered(self._frames, self._row(), done)
         talls = torch.cat([self._talls[:, 1:], self._tall[:, None]], 1)
         self._talls = torch.where(done[:, None, None], self._tall[:, None], talls)
         return (

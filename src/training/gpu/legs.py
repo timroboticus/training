@@ -10,6 +10,7 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu import preflight
+from training.gpu.batch import remembered
 from training.gpu.checks import Checks, fallen, weights
 from training.gpu.contract import HUMANOID, walk_row
 from training.gpu.curriculum import Level, Pace
@@ -225,9 +226,7 @@ class Legs:
         self._drift = torch.where(changed, 0.0, self._drift)
         self.arms.now_and_then()
         r.forward()
-        row = self._row()
-        frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
-        self._frames = torch.where(done[:, None, None], row[:, None], frames)
+        self._frames = remembered(self._frames, self._row(), done)
         return (
             self.get_observations(),
             rewards,

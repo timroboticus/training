@@ -12,7 +12,7 @@ import torch
 from tensordict import TensorDict
 
 from training.gpu import contract, physics, preflight
-from training.gpu.batch import Batch
+from training.gpu.batch import Batch, remembered
 from training.gpu.checks import Checks, fallen, weights
 from training.gpu.curriculum import Level, Pace
 from training.gpu.layout import Observed, Row, flipped, joints, negated, pairs, same, signs
@@ -382,9 +382,7 @@ class Duck:
         self._wish = torch.where(change, self._wishes(), self._wish)
         r.forward()
         self._feet_were.copy_(r.feet()[0][..., :2])
-        row = self._row()
-        frames = torch.cat([self._frames[:, 1:], row[:, None]], 1)
-        self._frames = torch.where(done[:, None, None], row[:, None], frames)
+        self._frames = remembered(self._frames, self._row(), done)
         log = {name: value.detach() for name, value in log.items()}
         return self.get_observations(), rewards, done, {"time_outs": late & ~fell, "log": log}
 
