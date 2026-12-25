@@ -380,6 +380,54 @@ pushes: green for nothing, through yellow, to red for the most the motor may (K 
 with `starts`, `begin(kind)` and `ended`; it tells a link of a task that is not learned from one that the help cannot
 do either.
 
+### Diagnosing a practice and an exam
+
+`training.gpu.diagnose` answers the questions that come back whenever a network does well in practice and badly in the
+Rust exam. A practice is a run's folder (`config.toml`, `robot.json`, `policy.bin`); with `--student FILE` a whole-body
+student moves the robots by its own senses and the folder is its teacher's. Everything runs in plain MuJoCo on the
+processor (`--card` for the graphics card), 32 robots from far away at level 0.9 unless told otherwise.
+
+```sh
+go-task diagnose -- funnel runs/whole-1 --helped --corner --exam exam.json   # how far tries get, beside an exam
+go-task diagnose -- funnel runs/whole-1 --student runs/student-1/policy.bin --set physics_hz=500 --set sees=true
+go-task diagnose -- physics runs/whole-1 --helped --vary physics_hz=250 --vary 'physics_hz=500 aisle=1'
+go-task diagnose -- hand runs/whole-1 --student policy.bin --corner --exam exam.json   # the hand at touch and grip
+go-task diagnose -- exam a.json b.json                   # verdicts, likely pass rate, funnel and hand of exams
+go-task diagnose -- dump dump.json --every 25            # what it believed against the truth, and at letting go
+go-task diagnose -- inputs runs/whole-1 --student policy.bin --dump dump.json --start-s 4 --end-s 8 --when near
+```
+
+- `funnel`: the share of first tries that reached the thing, touched, gripped and lifted it, carried it to within 1 m
+  of the mark, let go there, placed it and had it stay, each with Wilson's 95 % range; a try counts for every stage up
+  to the furthest it got to. The stages are those that the exam's verdicts tell apart, so `--exam` puts an exam in the
+  next column. Then how the tries ended: stayed, a physics fault (a state that is not finite, or a speed over
+  200), a real fall (tilted, or too low), dropped, out of time, and how far the tries of each had got.
+- `physics`: for each `--vary`, the share of tries that a physics fault ended, the fastest thing seen and the joints
+  that were too fast. A practice that carries nothing gets this too.
+- `hand`: where the nearest hand is from the thing's middle at the first touch and the first grip (ahead, left, above,
+  in cm as the exam's story tells it), and how far the trunk stood. Practice counts a touch by a hand's pads, the exam
+  by any part.
+- `exam` reads what `--exam FILE` of the humanoid example writes, `dump` what its `--dump FILE` writes.
+- `inputs`: the inputs of the newest moment that differ most between the exam's dump and practice, by name
+  (`angles arm_left_elbow`), how much each picture shows, and how much the network's answer changes when one part
+  of the inputs is put at practice's mean. `--when near|held|always` picks the moments of practice.
+
+`--set NAME=VALUE` changes the practice, whether it is made with the setting (`physics_hz`, `top_m=0.3,0.42`,
+`in_m`, `sees`) or has it set afterwards (`roam`). `--corner` is the corner of practice that the exam is: an aisle,
+tables 0.3 to 0.42 m high, the thing 5 to 7 cm from the edge.
+
+From Python, `diagnose.rollout` is the one place that opens a run, lets a teacher or a student move its robots and
+yields each decision; `stages`, `look` and the reports above build on it:
+
+```python
+from training.gpu.diagnose.rollout import Pilot, open_run, rollout
+
+env = open_run(run, 32, {"physics_hz": 500, "roam": 1.0})
+pilot = Pilot(env, student, own_senses=True)
+for moment in rollout(env, pilot, "far", measure=lambda env: {"up": env.robots.up[:, 2]}, level=0.9):
+    moment.at["up"][moment.first]   # after the step, before robots whose try ended start anew
+```
+
 A practice's config may have these tables. What it leaves out keeps the practice's own value; a name that the practice
 doesn't have is an error.
 

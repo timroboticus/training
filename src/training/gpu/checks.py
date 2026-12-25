@@ -52,9 +52,19 @@ class Body(Protocol):
     def up(self) -> torch.Tensor: ...
 
 
+FAST = 200.0
+"""A speed, in m/s or rad/s, that nothing here really reaches."""
+
+
+def faults(r: Body) -> dict[str, torch.Tensor]:
+    """How the simulation of each robot went wrong, if it did: one way for each robot."""
+    lost = ~torch.isfinite(r.qpos).all(1)
+    return {"not finite": lost, "too fast": ~lost & ~(r.qvel.abs().amax(1) < FAST)}
+
+
 def broken(r: Body) -> torch.Tensor:
     """The simulation of these robots went wrong."""
-    return ~(torch.isfinite(r.qpos).all(1) & (r.qvel.abs().amax(1) < 200))
+    return torch.stack(list(faults(r).values())).any(0)
 
 
 def fallen(

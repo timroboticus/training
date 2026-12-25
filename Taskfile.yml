@@ -101,6 +101,11 @@ tasks:
     cmds:
       - "{{.WARP}} python -m training.gpu.stages {{.CLI_ARGS}}"
 
+  diagnose:
+    desc: "How far a network's tries get and why they end, physics faults, the hand at the grip, the Rust exam's files (pass -- funnel|physics|hand|inputs RUN ... | exam|dump FILE; --help)"
+    cmds:
+      - "{{.WARP}} python -m training.gpu.diagnose {{.CLI_ARGS}}"
+
   humanoid:search:
     desc: "Search for movements that get it up (pass -- configs/humanoid-getup.toml OUT.json)"
     deps: [robots]

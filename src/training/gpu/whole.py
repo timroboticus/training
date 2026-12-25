@@ -78,6 +78,11 @@ TABLE_HALF_M = ((0.2, 0.5), (0.2, 0.35))
 THING_HALF_M = ((0.025, 0.03), (0.02, 0.03), (0.037, 0.044))
 IN_M = (0.05, 0.2)
 """From a table's near edge to the thing's middle."""
+SENSED = (
+    ("thing", 3), ("mark", 3), ("gyro", 3), ("down", 3),
+    ("angles", 0), ("speeds", 0), ("told", 0), ("last", 0),
+)  # fmt: skip
+"""The parts of the row of `Whole.senses`, in order: each one's size, 0 for one number a joint."""
 AISLE_M = (0.45, 0.6)
 """From the middle of an aisle to the edge of a table that faces it: 0.5 m in the arenas."""
 APART_M = 0.12
@@ -263,6 +268,7 @@ class Whole:
         physics_hz: int = PHYSICS_HZ,
         sees: bool = False,
         top_m: tuple[float, float] = TOP_M,
+        in_m: tuple[float, float] = IN_M,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
         reward: dict[str, float] | None = None,
@@ -324,7 +330,7 @@ class Whole:
         stand[r._q], stand[r.head_q], stand[r.hand_q] = r.start, r.head_start, 0.0
         self._stand = stand
         kp = [j["stiffness_nm_per_rad"] * j["gear_efficiency"] for j in r.joints]
-        self.top_m = tuple(top_m)
+        self.top_m, self.in_m = tuple(top_m), tuple(in_m)
         bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp), self.top_m)
         self._bank = {
             k: tensor(v, torch.long if k == "side" else torch.float32) for k, v in bank.items()
@@ -591,7 +597,7 @@ class Whole:
         front = torch.stack([-torch.sin(heading), torch.cos(heading)], 1)
         gap, across = pads.mean(1), pads[:, 1] - pads[:, 0]
         ahead = ((gap[:, :2] - at) * front).sum(1)
-        inward = IN_M[0] + (IN_M[1] - IN_M[0]) * u()
+        inward = self.in_m[0] + (self.in_m[1] - self.in_m[0]) * u()
         top = self.top_m[0] + (self.top_m[1] - self.top_m[0]) * u(2)
 
         # Far from the robot.
@@ -918,11 +924,9 @@ class Whole:
         """`senses`'s row, for its mirror image."""
         vector, turn = signs(self.device, 1, -1, 1), signs(self.device, -1, 1, -1)
         every, swap = self.num_actions, self.observed.actions
-        return Row(
-            ("thing", 3, vector), ("mark", 3, vector), ("gyro", 3, turn), ("down", 3, vector),
-            ("angles", every, swap), ("speeds", every, swap), ("told", every, swap),
-            ("last", every, swap),
-        )  # fmt: skip
+        mirrors = [vector, vector, turn, vector, swap, swap, swap, swap]
+        parts = zip(SENSED, mirrors, strict=True)
+        return Row(*((name, size or every, mirror) for (name, size), mirror in parts))
 
     def get_observations(self) -> TensorDict:
         known = self._known()
