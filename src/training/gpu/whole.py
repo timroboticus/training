@@ -57,6 +57,8 @@ FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP, SHORT = range(8)
 TOLD_OFF_M = (0.015, 0.015, 0.01)
 # It is told the places again when it first comes this near one, as `Told::Near` of the example.
 TOLD_NEAR_M = 1.0
+# And the mark once more this near it: a metre of steps is reckoned 7 cm wrong in the example.
+TOLD_AT_M = 0.6
 # Of the tries that begin over the mark, the share with the mark this far along the table: a thing
 # put down beside its mark has to be taken again.
 ASIDE, ASIDE_M = 0.3, 0.15
@@ -353,7 +355,7 @@ class Whole:
         self._told_at, self._drift, self._walked = per_env(2, 3), per_env(2), per_env()
         self._turns = per_env()
         self._told_step = per_env().long()
-        self._neared = per_env(2).bool()
+        self._neared = per_env(3).bool()
         self.noise = 1.0 if spread else 0.0
         self.level = Level(n, device, self.PACE.changed(curriculum))
         self._won = torch.zeros(len(KINDS), device=device)
@@ -1174,7 +1176,8 @@ class Whole:
             follow = torch.where(goes, match, usual)
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
         places = torch.stack([thing[:, :2], self._mark[:, :2]], 1)
-        by = (places - at[:, None, :2]).norm(dim=2) < TOLD_NEAR_M
+        off = (places - at[:, None, :2]).norm(dim=2)
+        by = torch.cat([off < TOLD_NEAR_M, off[:, 1:] < TOLD_AT_M], 1)
         again = (by & ~self._neared).any(1)
         self._neared |= by
         self._walked = torch.where(again, 0.0, self._walked)
