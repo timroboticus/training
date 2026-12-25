@@ -268,6 +268,7 @@ class Whole:
         physics_hz: int = PHYSICS_HZ,
         sees: bool = False,
         shelves: float = 0.0,
+        lying: float = 0.0,
         top_m: tuple[float, float] = TOP_M,
         in_m: tuple[float, float] = IN_M,
         motion_kinds: list[str] | None = None,
@@ -333,6 +334,7 @@ class Whole:
         kp = [j["stiffness_nm_per_rad"] * j["gear_efficiency"] for j in r.joints]
         self.top_m, self.in_m = tuple(top_m), tuple(in_m)
         self.shelves = shelves
+        self.lying = lying
         bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp), self.top_m)
         self._bank = {
             k: tensor(v, torch.long if k == "side" else torch.float32) for k, v in bank.items()
@@ -717,6 +719,15 @@ class Whole:
         yaw = torch.where(in_reach, torch.atan2(across[:, 1], across[:, 0]), yaw)
         q, v = r.thing_q[0], r.thing_v[0]
         whole = torch.cat([place, yaw_quat(yaw)], 1)
+        if self.lying:
+            # A share of the things that stand on a table lie on their side there, as one does
+            # that a hand has knocked over.
+            down = ~holding & (u() < self.lying)
+            turn = yaw_quat(yaw) * math.sqrt(0.5)
+            flat = torch.stack([turn[:, 0], turn[:, 0], turn[:, 3], turn[:, 3]], 1)
+            low = place[:, 2] - half[:, 2] + half[:, 1]
+            lain = torch.cat([place[:, :2], low[:, None], flat], 1)
+            whole = torch.where(down[:, None], lain, whole)
         r.qpos[:, q : q + 7] = torch.where(chosen, whole, r.qpos[:, q : q + 7])
         r.qvel[:, v : v + 6] = torch.where(chosen, 0.0, r.qvel[:, v : v + 6])
         self._rest = torch.where(chosen, place, self._rest)
