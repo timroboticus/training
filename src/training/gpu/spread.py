@@ -196,9 +196,9 @@ def _parts(
         drawn.zero_off = uniform([(-m, m) for m in most])
 
 
-def weigh(physics, host) -> None:
-    """Sums each body's mass with all it carries again, after masses changed. MuJoCo keeps that sum as a constant
-    of the model, and with a stale one a turning free body is pushed by a force from nowhere."""
+def weigh(physics: Physics, host: Any) -> None:
+    """Sums each body's mass with all it carries again, after masses changed. MuJoCo keeps that
+    sum as a constant of the model: with a stale one a turning free body is pushed from nowhere."""
     total = physics.own("body_mass").clone()
     for body in range(host.nbody - 1, 0, -1):
         total[:, host.body_parentid[body]] += total[:, body]
