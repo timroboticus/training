@@ -58,6 +58,8 @@ FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP, SHORT = range(8)
 TOLD_OFF_M = (0.015, 0.015, 0.01)
 # It is told the places again when it first comes this near one, as `Told::Near` of the example.
 TOLD_NEAR_M = 1.0
+SEES_RAD, SEES_M, SEEN_OFF_M = math.radians(25), 2.0, 0.01
+"""How far off its camera's axis and how far away it sees the thing and the mark, and how wrong."""
 # And the mark once more this near it: a metre of steps is reckoned 7 cm wrong in the example.
 TOLD_AT_M = 0.6
 # Of the tries that begin over the mark, the share with the mark this far along the table: a thing
@@ -258,6 +260,7 @@ class Whole:
         tiptoe: float = 0.0,
         aisle: float = 0.5,
         physics_hz: int = PHYSICS_HZ,
+        sees: bool = False,
         top_m: tuple[float, float] = TOP_M,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
@@ -400,6 +403,7 @@ class Whole:
         # The share of tries whose tables stand as in the arenas' warehouse: side-on along an
         # aisle, on opposite sides of it, the second one some metres further along.
         self.aisle = aisle
+        self.sees = sees
         # A network that robots-gym ships, by its path in the package.
         shipped = Path(str(resources.files("robots_gym") / steadied)) if steadied else None
         self.steadying = Network(shipped, device) if guided and shipped else None
@@ -890,6 +894,17 @@ class Whole:
         cos, sin = torch.cos(by)[:, None], torch.sin(by)[:, None]
         ahead, left = places[..., 0].clone(), places[..., 1].clone()
         places[..., 0], places[..., 1] = cos * ahead - sin * left, sin * ahead + cos * left
+        if self.sees:
+            # What its camera has in view it sees where it is, as a detector on its picture would
+            # say: a thing that the hand has pushed is no longer where it was told.
+            eye, view = r.camera
+            true = torch.stack([self._thing()[0], self._mark], 1)
+            to = true - eye[:, None]
+            far = to.norm(dim=-1)
+            along = (to * view[:, None, :, 1]).sum(-1) / far.clamp(min=1e-6)
+            seen = (along > math.cos(SEES_RAD)) & (far < SEES_M)
+            true = true + noise * SEEN_OFF_M * torch.randn_like(true)
+            places = torch.where(seen[..., None], self._local(true), places)
         # No farther than it has practised: beyond that it only needs the way.
         flat = places[..., :2].norm(dim=-1, keepdim=True)
         places[..., :2] *= (TOLD_M / flat.clamp(min=1e-6)).clamp(max=1)
