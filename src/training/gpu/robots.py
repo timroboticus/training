@@ -200,6 +200,7 @@ class Robots(Batch):
         boxes: int = 0,
         contacts: int = 40,
         things: int = 0,
+        substeps: int = SUBSTEPS,
     ) -> None:
         self.count = count
         self.roles = roles = Roles.of(robot)
@@ -211,9 +212,10 @@ class Robots(Batch):
         limits = list(torque_limits_nm or [j["torque_limit_nm"] for j in self.joints])
         every_limit = limits + [j["torque_limit_nm"] for j in head + hands]
         self.host = host_model(robot["mjcf"], everything, every_limit, boxes, things)
+        self.host.opt.timestep = 1 / (DECISION_HZ * substeps)
         names = [j["name"] for j in self.joints]
         self.physics = p = physics.make(
-            self.host, count, SUBSTEPS, contacts=contacts, constraints=110 + 4 * contacts
+            self.host, count, substeps, contacts=contacts, constraints=110 + 4 * contacts
         )
         self.device = p.device
 

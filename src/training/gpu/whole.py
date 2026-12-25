@@ -28,6 +28,7 @@ from training.gpu.layout import mirrored as mirrored
 from training.gpu.prior import Prior, clips
 from training.gpu.robots import (
     DECISION_HZ,
+    PHYSICS_HZ,
     Network,
     Robots,
     ahead_left_up,
@@ -256,6 +257,7 @@ class Whole:
         midstep: float = 0.5,
         tiptoe: float = 0.0,
         aisle: float = 0.5,
+        physics_hz: int = PHYSICS_HZ,
         top_m: tuple[float, float] = TOP_M,
         motion_kinds: list[str] | None = None,
         checks: dict[str, Any] | None = None,
@@ -267,7 +269,13 @@ class Whole:
         self.weights = check.weights(self.REWARD, reward)
         limits = [torque_limits_nm[j["motor"]] for j in body_joints(robot)]
         spread_by = replace(ROBOTS, friction=(0.45, 1.0)) if spread else None
-        self.robots = r = Robots(robot, num_envs, limits, spread_by, boxes=2, contacts=80, things=1)
+        # A thing squeezed between the pads is shot away now and then at 250 steps a second, and the
+        # try then counts as broken: a third of the tries along an aisle, where it is carried
+        # longest. At 500 a quarter of those remain.
+        self.robots = r = Robots(
+            robot, num_envs, limits, spread_by, boxes=2, contacts=80, things=1,
+            substeps=physics_hz // DECISION_HZ,
+        )  # fmt: skip
         # Each robot's own, from before the first step: `_restart` sets the thing's.
         r.physics.own("geom_friction")
         n, device, host = num_envs, r.device, r.host

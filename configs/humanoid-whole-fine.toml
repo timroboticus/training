@@ -1,0 +1,98 @@
+# One network moves the whole humanoid, legs, arms, grippers and head, and carries a thing from one table to a mark
+# on another. The teacher: it knows where everything is. As `humanoid-whole-hard.toml`, with finer physics and mostly
+# along an aisle.
+task = "whole"
+minutes = 60
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.3
+
+[env]
+episode_s = 60.0
+# At 250 steps a second a thing in the hand is shot away now and then, mostly on the long way along an aisle.
+physics_hz = 500
+# The exam's tables stand along an aisle.
+aisle = 0.8
+
+# Where tries begin, as shares.
+guided = true
+led = 1.0
+midstep = 0.0
+# The correction of the walk that robots-gym ships, from `python -m robots_gym.get humanoid`.
+steadied = "robots/humanoid/legs.bin"
+# Recordings of people fitted to this body, outside git: the humanoid example's `practice.motions` makes them.
+motions = "../../artifacts/motions"
+
+[env.starts]
+far = 0.15
+at = 0.2
+gripped = 0.15
+carry = 0.15
+over = 0.05
+let = 0.05
+grasp = 0.1
+short = 0.15
+
+# By motor, as for getting up.
+[env.torque_limits_nm]
+mad-m6c12-150kv = 12.0
+mad-5010-110kv = 8.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.003
+num_learning_epochs = 4
+num_mini_batches = 4
+
+# What each term of the reward weighs (ADR 0042).
+[reward]
+alive = 1.0
+reach = 2.0
+moves = -0.005
+approach = 6.0
+style = 3.0
+follow = 8.0
+face = 0.3
+gaze = 2.5
+open = 0.3
+shut = 1.0
+astride = 3.0
+level = 4.0
+pose = 3.0
+grip = 3.0
+lift = 6.0
+carry = 4.0
+tuck = 8.0
+lower = 3.0
+release = 10.0
+placed = 20.0
+strides = 2.0
+upright = -6.0
+torque = -0.02
+jerk = -0.01
+smooth = -0.005
+limits = -1.0
+past = -5.0
+itself = -0.2
+bumps = -0.5
+stoop = -4.0
+slide = -1.0
+pushed = -2.0
+
+# What counts as fallen, held and the like (ADR 0042).
+[checks]
+fallen_up = 0.5
+fallen_m = 0.33
+placed_m = 0.05
+
+# How the level of each robot moves (ADR 0042).
+[curriculum]
+start = [0.0, 1.0]
+resumed = [0.0, 1.0]
+up = 0.05
+down = 0.02
