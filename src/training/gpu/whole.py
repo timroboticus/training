@@ -82,8 +82,9 @@ AISLE_M = (0.45, 0.6)
 """From the middle of an aisle to the edge of a table that faces it: 0.5 m in the arenas."""
 APART_M = 0.12
 """From a table to the middle of any part of the robot that is no higher, where a try begins."""
-CLEAR_M = 0.2
-"""From the trunk to a table's edge, at least."""
+# From the trunk to a table's edge, at least. It was 0.2 until the name was given a second time
+# further down, for the thing above its table; the networks kept since practised with that 0.05.
+CLEAR_M = 0.05
 PRESS_M = 0.01
 """A gripper that holds is told to be this much narrower than the thing."""
 STAND_OFF_M = 0.15
@@ -91,7 +92,7 @@ STAND_OFF_M = 0.15
 TUCKED_M = (0.32, 0.15, 0.12)
 """Where it carries a thing: ahead of the trunk, to the side of the hand, and at the most this
 far above the trunk's origin."""
-CLEAR_M = 0.05
+OFF_TABLE_M = 0.05
 """How far above its table a thing is clear of it, and for how many steps before the legs go."""
 CLEAR_STEPS = 8
 # From the middle of a pad to the side of a thing that it presses on.
@@ -1178,7 +1179,7 @@ class Whole:
         self._holds = gripped
         # The legs wait until the thing has been clear of its table for a moment: stepping with
         # a hand that still leans on a table throws the robot over.
-        clear_of_it = s["bottom"] - s["ground"] > CLEAR_M
+        clear_of_it = s["bottom"] - s["ground"] > OFF_TABLE_M
         self._clear = torch.where(clear_of_it, self._clear + 1, 0)
         self._resting = gripped & (self._clear < CLEAR_STEPS) & (s["off"] > 0.1)
         # With a way to go it holds the thing close to its body, as a person would.
