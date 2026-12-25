@@ -37,6 +37,7 @@ FRAMES = WHOLE["whole_frames"]
 PICTURES = WHOLE["whole_pictures"]
 FINER = HUMANOID["finer"]
 ROLLOUT = 24
+FINE_M = 0.15
 HIDDEN = [1024, 512, 256]
 STEADY = 0.9995
 GAMMA, LAMBDA = 0.99, 0.95
@@ -124,6 +125,12 @@ def main() -> None:
         "--spread", type=float, default=0.1, help="how far it tries off, in actions"
     )
     parser.add_argument("--warm", type=int, default=40, help="rounds before the reward counts")
+    parser.add_argument(
+        "--fine",
+        type=float,
+        default=1.0,
+        help="weight of the moments with a hand at the thing or the thing at its mark, a few of all",
+    )
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
     config = tomllib.loads(args.config.read_text())
@@ -165,7 +172,7 @@ def main() -> None:
             if newest.stat().st_mtime > taught:
                 teacher, taught = Network(newest, env.device), newest.stat().st_mtime
                 print(f"the teacher is now {newest}", flush=True)
-        seen, wanted = [], []
+        seen, wanted, fine = [], [], []
         tried, known, paid, ended, means = [], [], [], [], []
         # At first the teacher moves most of the robots; some it always moves.
         leads = 0.1 if args.resume or not args.led else max(0.1, 1 - share / args.led)
@@ -174,6 +181,10 @@ def main() -> None:
             for _ in range(ROLLOUT):
                 right = teacher(obs["policy"]).clamp(-MOST, MOST)
                 mine = senses.all()
+                thing = env._thing()[0]
+                at_hand = (env._hands() - thing[:, None]).norm(dim=-1).amin(1) < FINE_M
+                at_mark = (thing[:, :2] - env._mark[:, :2]).norm(dim=1) < FINE_M
+                fine.append(1 + (args.fine - 1) * (at_hand | at_mark).float())
                 if share < 0.2:
                     student.obs_normalizer.update(mine)
                 seen.append(mine)
@@ -205,7 +216,8 @@ def main() -> None:
                 senses.look(done)
                 for name, value in extras["log"].items():
                     logs[name] = 0.98 * logs.get(name, float(value)) + 0.02 * float(value)
-        x, y = torch.cat(seen), torch.cat(wanted)
+        x, y, counts = torch.cat(seen), torch.cat(wanted), torch.cat(fine)
+        counts = counts / counts.mean()
         total = torch.zeros((), device=env.device)
         if args.reward:
             with torch.no_grad():
@@ -233,7 +245,7 @@ def main() -> None:
                 a = torch.where(flip[:, None], senses.mirrored(a), a)
                 b = torch.where(flip[:, None], mirror(b), b)
                 miss = torch.nn.functional.smooth_l1_loss(student(a), b, reduction="none")
-                loss = copied = (miss * heed).mean()
+                loss = copied = (miss * heed * counts[pick, None]).mean()
                 if args.reward:
                     told = judge(states[pick])[:, 0]
                     judge_loss = torch.nn.functional.smooth_l1_loss(told, returns[pick])
