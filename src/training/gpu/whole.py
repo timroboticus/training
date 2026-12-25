@@ -20,7 +20,7 @@ from tensordict import TensorDict
 
 from training.gpu import checks as check
 from training.gpu import preflight
-from training.gpu.contract import HUMANOID, walk_row
+from training.gpu.contract import HUMANOID, WHOLE, walk_row, whole_row
 from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
 from training.gpu.layout import Mirror, Observed, Row, flipped, negated, same, signs
@@ -41,15 +41,15 @@ from training.gpu.stairs import MOST as WALK_MOST
 from training.gpu.stairs import WALK_RAD
 from training.gpu.table import grippers, width_m, yaw_quat
 
-STEP_RAD = 0.1
+STEP_RAD = WHOLE["whole_step_rad"]
 """How far an action of 1 moves a joint's target in one decision."""
-MOST = 2.0
-PRESS_RAD = 0.3
+MOST = WHOLE["whole_most"]
+PRESS_RAD = WHOLE["whole_press_rad"]
 # An arm's joint may be told this far past its end, so that its motor can bear a load there:
 # the motor pulls by how far the joint is from what it is told.
-ARM_PRESS_RAD = 0.4
-# How far away the robot is told that a place is, at most (m): `WHOLE_TOLD_M` of robots-gym.
-TOLD_M = 0.8
+ARM_PRESS_RAD = WHOLE["whole_arm_press_rad"]
+# How far away the robot is told that a place is, at most (m).
+TOLD_M = WHOLE["whole_told_m"]
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
 KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
@@ -905,17 +905,13 @@ class Whole:
             seen = (along > math.cos(SEES_RAD)) & (far < SEES_M)
             true = true + noise * SEEN_OFF_M * torch.randn_like(true)
             places = torch.where(seen[..., None], self._local(true), places)
-        # No farther than it has practised: beyond that it only needs the way.
-        flat = places[..., :2].norm(dim=-1, keepdim=True)
-        places[..., :2] *= (TOLD_M / flat.clamp(min=1e-6)).clamp(max=1)
-        places = places.flatten(1)
         angles = rough(r.qpos[:, self._q], 0.01) - self._start
-        speeds = rough(r.qvel[:, self._v], 0.2) * HUMANOID["speed_scale"]
-        columns = [
-            places, rough(r.gyro, 0.05), -rough(r.up, 0.02), angles, speeds,
-            self._told - self._start, self._act,
-        ]  # fmt: skip
-        return torch.cat(columns, 1).nan_to_num()
+        speeds = rough(r.qvel[:, self._v], 0.2)
+        told = self._told - self._start
+        row = whole_row(
+            places, rough(r.gyro, 0.05), rough(r.up, 0.02), angles, speeds, told, self._act
+        )
+        return row.nan_to_num()
 
     def sensed(self) -> Row:
         """`senses`'s row, for its mirror image."""

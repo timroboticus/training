@@ -14,15 +14,15 @@ from pathlib import Path
 
 import torch
 
-from training.gpu.contract import HUMANOID
+from training.gpu.contract import HUMANOID, WHOLE
 from training.gpu.copy_stairs import FAR_M, FOV_DEG, HEIGHT, NEAR_M, WIDTH, Student
 from training.gpu.layout import Row, picture
 from training.gpu.robots import DECISION_HZ, Network, camera_rays
 from training.gpu.train import make_env, save_network
 from training.gpu.whole import FAR, MOST, STEP_RAD, WALK_RAD, Whole
 
-FRAMES = 5
-PICTURES = 2
+FRAMES = WHOLE["whole_frames"]
+PICTURES = WHOLE["whole_pictures"]
 AGO = round(HUMANOID["stairs_ago_s"] * DECISION_HZ)
 FINER = HUMANOID["finer"]
 ROLLOUT = 24
