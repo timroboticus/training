@@ -1381,7 +1381,7 @@ class Whole:
         opening = (jaws * ((apart < 0.15) & ~between)).amax(1) * seeking
         closing = ((1 - jaws) * between).amax(1) * seeking
         aloft = ((s["bottom"] - s["ground"]) / 0.08).clamp(0, 1)
-        close = s["off"] < 0.06
+        close = s["off"] < 1.2 * self.checks.placed_m
         # Near the table that it goes to, the thing is also to be higher than that table.
         clear = ((s["bottom"] - self._tables[:, 1, 3] + 0.01) / 0.05).clamp(0, 1)
         aloft = torch.where(gripped & (s["off"] < 0.6), torch.minimum(aloft, clear), aloft)
@@ -1391,7 +1391,7 @@ class Whole:
         away = (near / 0.15).clamp(max=1)
         # On its mark the thing counts as held, so that letting go of it costs nothing.
         # No edge at the mark's 5 cm: what stands near it pays by how near, held or not.
-        on = s["stands"] * torch.exp(-s["off"] / 0.04)
+        on = s["stands"] * torch.exp(-s["off"] / (0.8 * self.checks.placed_m))
         # Put down beside its mark, it counts for as little as it is far from it.
         has = torch.maximum(gripped.float(), on)
         nearest = self._reaches[:, None]
