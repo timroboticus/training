@@ -281,8 +281,8 @@ class Robots(Batch):
         self.qpos[:, self.hand_q] = self.hand_shut
         self._camera = mount
         self.scenery: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None
-        """Boxes that only the camera sees, the same around every robot: where each is, how it
-        is turned (a matrix) and half its size."""
+        """Boxes that only the camera sees: where each is, how it is turned (a matrix) and half
+        its size; the same around every robot, or with a first axis of robots, each its own."""
         self.spread = spread
         if spread:
             self._differ(spread, robot)
@@ -368,7 +368,8 @@ class Robots(Batch):
         rays = rays @ turn.transpose(1, 2)
         at, turned = self.geom_pos[:, which], self.geom_rotation(which)
         if self.scenery is not None:
-            more = (v.expand(self.count, *v.shape) for v in self.scenery)
+            own = self.scenery[0].dim() == 3
+            more = (v if own else v.expand(self.count, *v.shape) for v in self.scenery)
             at, turned, half = (torch.cat(v, 1) for v in zip((at, turned, half), more, strict=True))
         # All at once would take more memory than the card has.
         every = (v[who].split(512) for v in (eye, rays, at, turned, half))

@@ -267,6 +267,7 @@ class Whole:
         aisle: float = 0.5,
         physics_hz: int = PHYSICS_HZ,
         sees: bool = False,
+        shelves: float = 0.0,
         top_m: tuple[float, float] = TOP_M,
         in_m: tuple[float, float] = IN_M,
         motion_kinds: list[str] | None = None,
@@ -331,6 +332,7 @@ class Whole:
         self._stand = stand
         kp = [j["stiffness_nm_per_rad"] * j["gear_efficiency"] for j in r.joints]
         self.top_m, self.in_m = tuple(top_m), tuple(in_m)
+        self.shelves = shelves
         bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp), self.top_m)
         self._bank = {
             k: tensor(v, torch.long if k == "side" else torch.float32) for k, v in bank.items()
@@ -718,6 +720,8 @@ class Whole:
         r.qpos[:, q : q + 7] = torch.where(chosen, whole, r.qpos[:, q : q + 7])
         r.qvel[:, v : v + 6] = torch.where(chosen, 0.0, r.qvel[:, v : v + 6])
         self._rest = torch.where(chosen, place, self._rest)
+        if self.shelves:
+            self._shelve(mask)
         # What it was told: where the thing stood, and the mark, each a little wrong.
         stood = torch.where(on_first[:, None], place, rests)
         told = torch.stack([stood, mark], 1) + torch.tensor(TOLD_OFF_M, device=device) * (
@@ -763,6 +767,74 @@ class Whole:
         size = torch.stack([tables[..., 4], tables[..., 5], tables[..., 3] / 2], -1)
         self.robots.furnish(mask, middle, yaw_quat(tables[..., 2]), size)
         self.robots.shape_things(mask, half[:, None])
+
+    def _shelve(self, mask: torch.Tensor) -> None:
+        """Behind a share of the tables a shelf with boxes on it, which only the camera sees: a
+        workplace has things behind its tables, and a network that never saw any reaches wrong
+        when it does."""
+        r, n, dev = self.robots, self.num_envs, self.device
+
+        def u(low: float, high: float, *shape: int) -> torch.Tensor:
+            return low + (high - low) * torch.rand(n, 2, *shape, device=dev)
+
+        tables = self._tables
+        cos, sin = tables[..., 2].cos(), tables[..., 2].sin()
+        off = torch.stack([self._rest, self._mark], 1)[..., :2] - tables[..., :2]
+        local = torch.stack(
+            [cos * off[..., 0] + sin * off[..., 1], cos * off[..., 1] - sin * off[..., 0]], -1
+        )
+        # The thing or the mark is near the edge that the robot comes to: the shelf is opposite.
+        deep = (local.abs() / tables[..., 4:6]).argmax(-1, keepdim=True)
+        back = -torch.sign(local.gather(-1, deep))
+        back = torch.where(back == 0, torch.ones_like(back), back)
+        depth = 0.15 * u(0.7, 1.3, 1)
+        far = back * (tables[..., 4:6].gather(-1, deep) + u(0.0, 0.3, 1) + depth)
+        levels = torch.tensor([0.5, 0.95, 1.4], device=dev) + u(-0.1, 0.1, 3)
+        zero, wide = torch.zeros(n, 2, 1, device=dev), 0.6 * u(0.8, 1.2, 1)
+        boards = (
+            zero.expand(-1, -1, 3),
+            wide.expand(-1, -1, 3),
+            levels,
+            torch.full_like(levels, 0.02),
+        )
+        ends = (torch.cat([-wide, wide], -1), torch.full((n, 2, 2), 0.015, device=dev))
+        ends = (
+            *ends,
+            torch.full((n, 2, 2), 0.7, device=dev),
+            torch.full((n, 2, 2), 0.7, device=dev),
+        )
+        along = torch.tensor([-0.4, 0.0, 0.4] * 2, device=dev) * wide / 0.6 + u(-0.04, 0.04, 6)
+        tall = u(0.075, 0.15, 6)
+        boxes = (along, u(0.06, 0.15, 6), levels[..., [0, 0, 0, 1, 1, 1]] + tall, tall)
+        side, half_side, high, half_high = (
+            torch.cat(v, -1) for v in zip(boards, ends, boxes, strict=True)
+        )
+        far, depth = far.expand_as(side), depth.expand_as(side)
+        x_deep = (deep == 0).expand_as(side)
+        x, y = torch.where(x_deep, far, side), torch.where(x_deep, side, far)
+        cos, sin = cos[..., None], sin[..., None]
+        at = torch.stack(
+            [tables[..., 0:1] + cos * x - sin * y, tables[..., 1:2] + sin * x + cos * y, high], -1
+        )
+        there = torch.rand(n, 2, 1, device=dev) < self.shelves
+        at[..., 2] = torch.where(there, at[..., 2], torch.full_like(high, -50.0))
+        half = torch.stack(
+            [
+                torch.where(x_deep, depth, half_side),
+                torch.where(x_deep, half_side, depth),
+                half_high,
+            ],
+            -1,
+        )
+        turn = rotation(yaw_quat(tables[..., 2]))[:, :, None].expand(-1, -1, side.shape[-1], -1, -1)
+        new = tuple(v.flatten(1, 2) for v in (at, turn, half))
+        old = r.scenery if r.scenery is not None and r.scenery[0].dim() == 3 else new
+        chosen = mask.reshape(-1, 1, 1)
+        r.scenery = (
+            torch.where(chosen, new[0], old[0]),
+            torch.where(chosen[..., None], new[1], old[1]),
+            torch.where(chosen, new[2], old[2]),
+        )
 
     # A try that is given, not drawn: one that another simulator recorded (`parity.py`).
 
