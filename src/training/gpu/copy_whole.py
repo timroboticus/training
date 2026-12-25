@@ -28,6 +28,7 @@ FINER = HUMANOID["finer"]
 ROLLOUT = 24
 HIDDEN = [1024, 512, 256]
 STEADY = 0.9995
+GAMMA, LAMBDA = 0.99, 0.95
 
 
 def rays(device: torch.device) -> torch.Tensor:
@@ -111,6 +112,16 @@ def main() -> None:
     parser.add_argument("--far", type=float, help="share of the tries that begin far away")
     parser.add_argument("--heard", action="store_true", help="the guide hears the student's legs")
     parser.add_argument("--batches", type=int, default=16, help="steps of learning in a pass")
+    parser.add_argument(
+        "--reward",
+        type=float,
+        default=0.0,
+        help="besides copying, learn from the practice's reward (PPO), weighted so; 0 copies only",
+    )
+    parser.add_argument(
+        "--spread", type=float, default=0.1, help="how far it tries off, in actions"
+    )
+    parser.add_argument("--warm", type=int, default=40, help="rounds before the reward counts")
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
     config = tomllib.loads(args.config.read_text())
@@ -130,6 +141,11 @@ def main() -> None:
     if args.resume:
         student.load_state_dict(torch.load(args.resume, map_location=env.device))
     adam = torch.optim.Adam(student.mlp.parameters(), 1e-3)
+    # Copying alone stops well short of its teacher: it loses a little at every stage of a try and
+    # runs out of time. So it may also learn from the reward as the teacher did, by trying a little
+    # off what it would do. The judge of how well a moment goes sees the practice's truth.
+    judge = Student(obs["critic"].shape[1], [512, 256, 128], 1).to(env.device)
+    judge_adam = torch.optim.Adam(judge.mlp.parameters(), 1e-3)
     # Its weights averaged over about the last 2000 steps of learning: one moment's weights differ
     # more from the next than the exam can bear.
     steady = copy.deepcopy(student)
@@ -147,6 +163,7 @@ def main() -> None:
                 teacher, taught = Network(newest, env.device), newest.stat().st_mtime
                 print(f"the teacher is now {newest}", flush=True)
         seen, wanted = [], []
+        tried, known, paid, ended, means = [], [], [], [], []
         # At first the teacher moves most of the robots; some it always moves.
         leads = 0.1 if args.resume or not args.led else max(0.1, 1 - share / args.led)
         led = torch.rand(env.num_envs, 1, device=env.device) < leads
@@ -157,12 +174,24 @@ def main() -> None:
                 if share < 0.2:
                     student.obs_normalizer.update(mine)
                 seen.append(mine)
-                chosen = torch.where(led, right, student(mine))
+                mean = student(mine)
+                off = args.spread * torch.randn_like(mean) if args.reward else 0.0
+                chosen = torch.where(led, right, mean + off)
+                if args.reward:
+                    judge.obs_normalizer.update(obs["critic"])
+                    worth = judge(obs["critic"])[:, 0]
+                    known.append(obs["critic"])
+                    means.append(mean)
+                    tried.append(chosen)
                 # The guide moves the legs of the robots that the teacher moves, and no others.
                 env._led.copy_(led[:, 0])
                 legs, start = env._legs, env.robots.start[env._legs]
                 stood = env._told[:, legs] + STEP_RAD * right[:, legs]
-                obs, _, done, extras = env.step(chosen)
+                obs, reward, done, extras = env.step(chosen)
+                if args.reward:
+                    # A try that time ended would have gone on: what it was worth then still counts.
+                    paid.append(reward + GAMMA * worth * extras["time_outs"])
+                    ended.append(done.float())
                 # The legs are learned as angles, the guide's where it goes and else where the
                 # teacher's steps would bring them: the guide's angles do not fit through steps,
                 # and the guide is not there when this one runs.
@@ -175,6 +204,25 @@ def main() -> None:
                     logs[name] = 0.98 * logs.get(name, float(value)) + 0.02 * float(value)
         x, y = torch.cat(seen), torch.cat(wanted)
         total = torch.zeros((), device=env.device)
+        if args.reward:
+            with torch.no_grad():
+                worths = torch.stack([judge(k)[:, 0] for k in known])
+                after, gain = (
+                    judge(obs["critic"])[:, 0],
+                    torch.zeros(env.num_envs, device=env.device),
+                )
+                gains = torch.zeros_like(worths)
+                for t in reversed(range(ROLLOUT)):
+                    goes_on = 1 - ended[t]
+                    step = paid[t] + GAMMA * after * goes_on - worths[t]
+                    gain = step + GAMMA * LAMBDA * goes_on * gain
+                    gains[t], after = gain, worths[t]
+                returns = (gains + worths).flatten()
+                own = ~led[:, 0].repeat(ROLLOUT)
+                gains = gains.flatten()
+                gains = (gains - gains[own].mean()) / gains[own].std().clamp(min=1e-6)
+                states, acts, before = torch.cat(known), torch.cat(tried), torch.cat(means)
+            logs["paid a step"] = float(torch.stack(paid).mean())
         for _ in range(args.epochs):
             for pick in torch.randperm(len(x), device=env.device).chunk(args.batches):
                 a, b = x[pick], y[pick]
@@ -182,7 +230,23 @@ def main() -> None:
                 a = torch.where(flip[:, None], senses.mirrored(a), a)
                 b = torch.where(flip[:, None], mirror(b), b)
                 miss = torch.nn.functional.smooth_l1_loss(student(a), b, reduction="none")
-                loss = (miss * heed).mean()
+                loss = copied = (miss * heed).mean()
+                if args.reward:
+                    told = judge(states[pick])[:, 0]
+                    judge_loss = torch.nn.functional.smooth_l1_loss(told, returns[pick])
+                    judge_adam.zero_grad()
+                    judge_loss.backward()
+                    judge_adam.step()
+                if args.reward and round_ >= args.warm:
+                    # How much likelier what it tried has become, no further than a fifth (PPO).
+                    was = ((acts[pick] - before[pick]) ** 2).sum(1)
+                    now = ((acts[pick] - student(x[pick])) ** 2).sum(1)
+                    ratio = torch.exp(((was - now) / (2 * args.spread**2)).clamp(-3, 3))
+                    gained = torch.minimum(ratio * gains[pick], ratio.clamp(0.8, 1.2) * gains[pick])
+                    mine_too = own[pick].float()
+                    loss = loss - args.reward * (gained * mine_too).sum() / mine_too.sum().clamp(
+                        min=1
+                    )
                 adam.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(student.mlp.parameters(), 1.0)
@@ -191,7 +255,7 @@ def main() -> None:
                     both = zip(steady.mlp.parameters(), student.mlp.parameters(), strict=True)
                     for kept, new in both:
                         kept.lerp_(new, 1 - STEADY)
-                total = loss.detach()
+                total = copied.detach()
         round_ += 1
         if round_ % 25 == 0:
             shown = {k: round(v, 3) for k, v in logs.items() if "reward" not in k}
