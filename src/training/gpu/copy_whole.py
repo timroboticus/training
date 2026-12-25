@@ -129,7 +129,7 @@ def main() -> None:
         "--fine",
         type=float,
         default=1.0,
-        help="weight of the moments with a hand at the thing or the thing at its mark, a few of all",
+        help="weight of the few moments with a hand at the thing or the thing at its mark",
     )
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
