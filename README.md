@@ -350,6 +350,25 @@ doesn't have is an error.
   `resumed` (a range, for `--resume`) and `redraw_at_top`. For getting up, how its starts are drawn: `target`,
   `forget`, `spread`, `next`, `family` and `resumed`.
 
+### Where the practice and the exam part
+
+`training.gpu.parity` takes a try that the exam recorded and replays it in the practice of the whole body, one robot
+on plain MuJoCo on the processor. The recording is what the humanoid example's `--dump FILE.json --ticks N` writes (any
+program may write the same): the scene, every decision's inputs, actions and joint targets, and the state at every
+step of the engine.
+
+```sh
+python -m training.gpu.parity dump.json --run runs/whole-1 --network runs/student/policy.bin --out report.txt
+```
+
+The run folder gives the practice (`config.toml`, or `--config`) and the robot (`robot.json`). The report begins with
+the largest differences in plain words, then has: the scene against what the practice draws; the network's inputs as
+the practice builds them at each recorded state, input by input, and how old they are; the joint targets that the
+practice makes of the recorded actions; the depth pictures, with and without the exam's solids that the practice
+does not have; how joints, trunk and thing move in one decision and over a second with the recorded targets; and, with
+`--network`, what the same network does in the practice from the same start. `Recording`, `Parity` and `compare` are
+its parts for other programs.
+
 ## The Open Duck Mini
 
 A printed robot of 2 kg learns to walk from nothing: no policy of others, and no recorded movements. A rhythm says which foot should
