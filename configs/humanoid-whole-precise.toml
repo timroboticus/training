@@ -30,10 +30,6 @@ steadied = "robots/humanoid/legs.bin"
 # Recordings of people fitted to this body, outside git: the humanoid example's `practice.motions` makes them.
 motions = "../../artifacts/motions"
 
-# Within 3 cm of the mark, not the exam's 5: a network that aims at the edge of what passes misses half the time.
-[env.checks]
-placed_m = 0.03
-
 [env.starts]
 far = 0.15
 at = 0.2
@@ -98,7 +94,8 @@ pushed = -2.0
 [checks]
 fallen_up = 0.5
 fallen_m = 0.33
-placed_m = 0.05
+# Within 3 cm of the mark, not the exam's 5: a network that aims at the edge of what passes misses half the time.
+placed_m = 0.03
 
 # How the level of each robot moves (ADR 0042).
 [curriculum]
