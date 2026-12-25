@@ -6,6 +6,7 @@ network moves the robot itself, and the teacher says what it would have done (DA
 """
 
 import argparse
+import copy
 import json
 import time
 import tomllib
@@ -26,6 +27,7 @@ AGO = round(HUMANOID["stairs_ago_s"] * DECISION_HZ)
 FINER = HUMANOID["finer"]
 ROLLOUT = 24
 HIDDEN = [1024, 512, 256]
+STEADY = 0.9995
 
 
 def rays(device: torch.device) -> torch.Tensor:
@@ -78,6 +80,13 @@ class Senses:
         return Row(self.env.sensed().times(FRAMES), taken).mirrored(seen)
 
 
+def keep(student: Student, steady: Student, run: Path) -> None:
+    steady.obs_normalizer.load_state_dict(student.obs_normalizer.state_dict())
+    save_network(student, run / "policy.bin")
+    save_network(steady, run / "steady.bin")
+    torch.save(student.state_dict(), run / "model.pt")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -119,6 +128,9 @@ def main() -> None:
     if args.resume:
         student.load_state_dict(torch.load(args.resume, map_location=env.device))
     adam = torch.optim.Adam(student.mlp.parameters(), 1e-3)
+    # Its weights averaged over about the last 2000 steps of learning: one moment's weights differ
+    # more from the next than the exam can bear.
+    steady = copy.deepcopy(student)
     # The walk forgives the least: a leg's angle a little off, and it falls.
     heed = torch.ones(env.num_actions, device=env.device)
     heed[env._legs] = args.legs
@@ -173,6 +185,10 @@ def main() -> None:
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(student.mlp.parameters(), 1.0)
                 adam.step()
+                with torch.no_grad():
+                    both = zip(steady.mlp.parameters(), student.mlp.parameters(), strict=True)
+                    for kept, new in both:
+                        kept.lerp_(new, 1 - STEADY)
                 total = loss.detach()
         round_ += 1
         if round_ % 25 == 0:
@@ -181,9 +197,8 @@ def main() -> None:
                 f"{100 * share:3.0f}%: error {float(total):.4f}, led {leads:.2f}, {shown}",
                 flush=True,
             )
-            save_network(student, run / "policy.bin")
-            torch.save(student.state_dict(), run / "model.pt")
-    save_network(student, run / "policy.bin")
+            keep(student, steady, run)
+    keep(student, steady, run)
 
 
 if __name__ == "__main__":
