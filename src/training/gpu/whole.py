@@ -54,7 +54,12 @@ JAW_RAD_S = 3.0
 KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
 """Where a try begins."""
 FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP, SHORT = range(8)
-TOLD_OFF_M = (0.06, 0.06, 0.02)
+TOLD_OFF_M = (0.015, 0.015, 0.01)
+# It is told the places again when it first comes this near one, as `Told::Near` of the example.
+TOLD_NEAR_M = 1.0
+# Of the tries that begin over the mark, the share with the mark this far along the table: a thing
+# put down beside its mark has to be taken again.
+ASIDE, ASIDE_M = 0.3, 0.15
 """How wrong the places that it is told may be, each way."""
 DRIFT = 0.08
 """And how much further off its own reckoning takes them, for each metre that it walks."""
@@ -347,6 +352,8 @@ class Whole:
         self._feet_at = per_env(2, 3)
         self._told_at, self._drift, self._walked = per_env(2, 3), per_env(2), per_env()
         self._turns = per_env()
+        self._told_step = per_env().long()
+        self._neared = per_env(2).bool()
         self.noise = 1.0 if spread else 0.0
         self.level = Level(n, device, self.PACE.changed(curriculum))
         self._won = torch.zeros(len(KINDS), device=device)
@@ -651,7 +658,9 @@ class Whole:
             torch.where(carrying, carried, second),
             torch.where(carrying, carried_mark, mark),
         )
-        over_mark = gap[:, :2] + 0.03 * (2 * u(2) - 1)
+        beside_m = torch.where(u() < ASIDE, ASIDE_M * (2 * u() - 1), 0.0)[:, None]
+        across = torch.stack([-into[:, 1], into[:, 0]], 1)
+        over_mark = gap[:, :2] + 0.03 * (2 * u(2) - 1) + beside_m * across
         edge = torch.cat([over_mark - into * held_in[:, None], into], 1)
         drop = torch.where(kind == LET, 0.001, 0.01 + 0.03 * u())
         below, _ = self._table(edge, held_in, bottom - drop)
@@ -698,6 +707,8 @@ class Whole:
         self._drift = torch.where(chosen, DRIFT * (2 * u(2) - 1), self._drift)
         self._turns = torch.where(mask, TURN_DRIFT_RAD_S * (2 * u() - 1), self._turns)
         self._walked = torch.where(mask, 0.0, self._walked)
+        self._told_step = torch.where(mask, 0, self._told_step)
+        self._neared = self._neared & ~mask[:, None]
         self._said = torch.where(chosen, 0.0, self._said)
         self._led = torch.where(mask, u() < self.led, self._led)
         self._anew = self._anew | mask
@@ -859,7 +870,7 @@ class Whole:
         told[..., :2] += off
         places = self._local(told)
         # Its reckoning of where it faces drifts with time, and the places turn about it.
-        by = self._turns * noise * self.episode_length_buf / DECISION_HZ
+        by = self._turns * noise * (self.episode_length_buf - self._told_step) / DECISION_HZ
         cos, sin = torch.cos(by)[:, None], torch.sin(by)[:, None]
         ahead, left = places[..., 0].clone(), places[..., 1].clone()
         places[..., 0], places[..., 1] = cos * ahead - sin * left, sin * ahead + cos * left
@@ -1162,6 +1173,12 @@ class Whole:
             usual = (match * goes).sum() / goes.sum().clamp(min=1)
             follow = torch.where(goes, match, usual)
         self._walked += r.qvel[:, :2].norm(dim=1) / DECISION_HZ
+        places = torch.stack([thing[:, :2], self._mark[:, :2]], 1)
+        by = (places - at[:, None, :2]).norm(dim=2) < TOLD_NEAR_M
+        again = (by & ~self._neared).any(1)
+        self._neared |= by
+        self._walked = torch.where(again, 0.0, self._walked)
+        self._told_step = torch.where(again, self.episode_length_buf, self._told_step)
         walks = far > REACH_M
         way = to_goal / far.clamp(min=1e-3)[:, None]
         eye, view = r.camera
