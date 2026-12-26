@@ -100,6 +100,9 @@ APART_M = 0.12
 # further down, for the thing above its table; the networks kept since practised with that 0.05.
 CLEAR_M = 0.05
 PRESS_M = 0.01
+SETTLE_STEPS = 3
+"""For so many decisions a try that begins with the thing in the hand has the thing's weight borne:
+a jaw is slow, and where it begins touching, the contact first pushes it open."""
 CLASP_M = (0.04, 0.115, 6)
 """The widths of thing, from the least to the greatest and how many, that `holds` works out a jaw's
 angle for."""
@@ -602,6 +605,9 @@ class Whole:
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
         self._resting = per_env().bool()
+        self._settling = per_env().long()
+        self._borne = r.physics.state("xfrc_applied")
+        self._thing_body = int(r.host.geom_bodyid[int(r.things[0])])
         self._nudges, self._lingers, self._stood = (per_env().bool() for _ in range(3))
         self._floor, self._was_low = per_env().bool(), per_env().bool()
         """Whose thing lies on the floor with no pose of an arm known for it, and whose thing was
@@ -1115,7 +1121,12 @@ class Whole:
             mark[:, :2] = torch.where((kind == PLACED)[:, None], spot, mark[:, :2])
             self._mark = torch.where(chosen, mark, self._mark)
         r.qpos[:, q : q + 7] = torch.where(chosen, whole, r.qpos[:, q : q + 7])
-        r.qvel[:, qv : qv + 6] = torch.where(chosen, 0.0, r.qvel[:, qv : qv + 6])
+        # A thing in the hand of a robot that walks goes along with it.
+        in_grip = (kind == GRIPPED) | (kind == CARRY) | (kind == OVER)
+        along_too = torch.zeros(n, 6, device=device)
+        along_too[:, :2] = r.qvel[:, :2] * in_grip[:, None]
+        r.qvel[:, qv : qv + 6] = torch.where(chosen, along_too, r.qvel[:, qv : qv + 6])
+        self._settling = torch.where(mask, SETTLE_STEPS * in_grip, self._settling)
         self._rest = torch.where(chosen, place, self._rest)
         if self.shelves:
             self._shelve(mask)
@@ -1701,6 +1712,9 @@ class Whole:
         r.target.copy_(self._told[:, self._body])
         r.head_target.copy_(self._told[:, self._head])
         r.hand_target.copy_(self._told[:, self._jaws])
+        weight = -float(r.host.opt.gravity[2]) * r.physics.own("body_mass")[:, self._thing_body]
+        self._borne[:, self._thing_body, 2] = weight * (self._settling > 0)
+        self._settling = (self._settling - 1).clamp(min=0)
         r.step()
         r.forward()
         self.episode_length_buf += 1
