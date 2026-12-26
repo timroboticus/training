@@ -3,7 +3,8 @@ moves every joint itself, legs, arms, grippers and head. Nothing tells it when t
 or let go. This is the teacher: it knows where everything is.
 
 Tries begin at every stage of the job (far away, at the table, gripped, carrying, over the mark), so
-that the late stages are learned before the early ones lead to them.
+that the late stages are learned before the early ones lead to them. Some begin where a try has gone
+wrong (`missed`, `lying`, `nudged`), and some go on after the thing is placed (`linger`).
 """
 
 import copy
@@ -52,9 +53,16 @@ ARM_PRESS_RAD = WHOLE["whole_arm_press_rad"]
 TOLD_M = WHOLE["whole_told_m"]
 JAW_RAD_S = 3.0
 """How fast the grippers' servos are told to turn, as the program of robots-gym does."""
-KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short")
+KINDS = ("far", "at", "gripped", "carry", "over", "let", "grasp", "short", "missed", "placed")
 """Where a try begins."""
-FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP, SHORT = range(8)
+FAR, AT, GRIPPED, CARRY, OVER, LET, GRASP, SHORT, MISSED, PLACED = range(10)
+MISSED_M, MISSED_FAR_M = (0.05, 0.13), 0.1
+"""How far from the pads of a hand that has just missed it the thing is, and how much further for a
+quarter of them: out of the arm's easy reach from where the robot stands."""
+NUDGE_AT_M, NUDGE_M = 0.08, (0.03, 0.08)
+"""How near a hand comes to a thing before the thing is nudged, and how far that moves it."""
+LINGER_S = 5.0
+"""How long a try that lingers goes on after the thing has stood on its mark for a second."""
 TOLD_OFF_M = (0.015, 0.015, 0.01)
 # It is told the places again when it first comes this near one, as `Told::Near` of the example.
 TOLD_NEAR_M = 1.0
@@ -138,6 +146,24 @@ def turned(way: torch.Tensor, by: torch.Tensor) -> torch.Tensor:
     """Directions on the floor plan, turned left."""
     cos, sin = torch.cos(by), torch.sin(by)
     return torch.stack([way[:, 0] * cos - way[:, 1] * sin, way[:, 0] * sin + way[:, 1] * cos], 1)
+
+
+def on_its_side(place: torch.Tensor, yaw: torch.Tensor, half: torch.Tensor) -> torch.Tensor:
+    """Where and how a thing lies on its side that would stand at `place`, turned by `yaw`."""
+    turn = yaw_quat(yaw) * math.sqrt(0.5)
+    flat = torch.stack([turn[:, 0], turn[:, 0], turn[:, 3], turn[:, 3]], 1)
+    low = place[:, 2] - half[:, 2] + half[:, 1]
+    return torch.cat([place[:, :2], low[:, None], flat], 1)
+
+
+def over_table(table: torch.Tensor, point: torch.Tensor, inside_m: float = 0.0) -> torch.Tensor:
+    """Whether a point is over a table (its middle, yaw, top, half across and deep), at least
+    `inside_m` from its edges."""
+    off = point[:, :2] - table[:, :2]
+    cos, sin = torch.cos(table[:, 2]), torch.sin(table[:, 2])
+    across = off[:, 0] * cos + off[:, 1] * sin
+    deep = -off[:, 0] * sin + off[:, 1] * cos
+    return (across.abs() < table[:, 4] - inside_m) & (deep.abs() < table[:, 5] - inside_m)
 
 
 def holds(
@@ -247,7 +273,10 @@ class Whole:
     }
     PACE = Pace(start=(0.0, 0.0), up=0.05, down=0.02)
     """Tables further away and further apart."""
-    STARTS = {"far": 0.2, "at": 0.15, "gripped": 0.25, "carry": 0.2, "over": 0.2}
+    STARTS = {
+        "far": 0.2, "at": 0.15, "gripped": 0.25, "carry": 0.2, "over": 0.2, "missed": 0.0,
+        "placed": 0.0,
+    }  # fmt: skip
 
     def __init__(
         self,
@@ -269,6 +298,8 @@ class Whole:
         sees: bool = False,
         shelves: float = 0.0,
         lying: float = 0.0,
+        nudged: float = 0.0,
+        linger: float = 0.0,
         top_m: tuple[float, float] = TOP_M,
         in_m: tuple[float, float] = IN_M,
         motion_kinds: list[str] | None = None,
@@ -320,6 +351,10 @@ class Whole:
         self._least[self._arm] -= ARM_PRESS_RAD
         self._most[self._arm] += ARM_PRESS_RAD
         self._pads = check.pads(r)
+        solid = host.geom_bodyid != 0
+        solid[r.things.cpu().numpy()] = False
+        self._solid = tensor(np.flatnonzero(solid), torch.long)
+        self._bound = tensor(host.geom_rbound[solid])
         self._grippers = grippers(r.roles.hands, device)
         shares = self.STARTS | (starts or {})
         if set(shares) != set(KINDS):
@@ -335,6 +370,15 @@ class Whole:
         self.top_m, self.in_m = tuple(top_m), tuple(in_m)
         self.shelves = shelves
         self.lying = lying
+        # The share of tries in which the thing is moved a few centimetres, and half of those laid
+        # on its side, as a hand first comes near it: what a hand that misses does to a thing.
+        self.nudged = nudged
+        # The share of tries that go on for `LINGER_S` after the thing has stood on its mark for a
+        # second, and are lost if it leaves the mark then: the hand has to go and stay away.
+        self.linger = linger
+        # What these and the kinds of start that came later draw from, so that a practice without
+        # them is the same try for try as before there were any.
+        self._dice = torch.Generator(device=device).manual_seed(seed)
         bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp), self.top_m)
         self._bank = {
             k: tensor(v, torch.long if k == "side" else torch.float32) for k, v in bank.items()
@@ -390,6 +434,7 @@ class Whole:
         self._seeks, self._said = per_env(2), per_env(len(r.joints))
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
         self._resting = per_env().bool()
+        self._nudges, self._lingers, self._stood = (per_env().bool() for _ in range(3))
         self._clear = per_env().long()
         self._reached, self._reaches = per_env(len(self._arm) // 2), per_env().long()
         self._tall = per_env()
@@ -522,20 +567,60 @@ class Whole:
             place = place + move
         return table, place
 
+    def _roll(self, *shape: int) -> torch.Tensor:
+        return torch.rand(self.num_envs, *shape, device=self.device, generator=self._dice)
+
+    def _room(self, at: torch.Tensor, reach: torch.Tensor) -> torch.Tensor:
+        """How far a thing whose middle is `at` and whose corners are `reach` from it would be
+        from the nearest part of the robot, each part taken as a ball."""
+        parts = self.robots.geom_pos[:, self._solid]
+        return ((parts - at[:, None]).norm(dim=-1) - self._bound).amin(1) - reach
+
+    def _nudge(self) -> None:
+        """As a hand first comes near a thing that stands on the first table, the thing is moved
+        away from it a little, and half of the time laid on its side."""
+        r, roll = self.robots, self._roll
+        thing, quat = self._thing()
+        off = thing[:, None] - self._hands()
+        apart = off.norm(dim=-1)
+        away = off[torch.arange(len(off), device=self.device), apart.argmin(1)][:, :2]
+        away = torch.nn.functional.normalize(away, dim=1)
+        upright = rotation(quat)[:, 2, 2] > 0.95
+        free = ~self._holds & ~self._between(thing).any(1) & self._on(0, thing)
+        to = thing.clone()
+        by = NUDGE_M[0] + (NUDGE_M[1] - NUDGE_M[0]) * roll()
+        to[:, :2] += turned(away, 1.2 * (2 * roll() - 1)) * by[:, None]
+        now = self._nudges & free & upright & (apart.amin(1) < NUDGE_AT_M)
+        reach = torch.hypot(self._half[:, 0], self._half[:, 1:].amax(1))
+        now = now & over_table(self._tables[:, 0], to, 0.04) & (self._room(to, reach) > 0.005)
+        yaw = 2 * math.pi * roll()
+        stands = torch.cat([to, yaw_quat(yaw)], 1)
+        whole = torch.where((roll() < 0.5)[:, None], on_its_side(to, yaw, self._half), stands)
+        q, v = r.thing_q[0], r.thing_v[0]
+        r.qpos[:, q : q + 7] = torch.where(now[:, None], whole, r.qpos[:, q : q + 7])
+        r.qvel[:, v : v + 6] = torch.where(now[:, None], 0.0, r.qvel[:, v : v + 6])
+        self._nudges = self._nudges & ~now
+        r.forward()
+
     def _restart(self, mask: torch.Tensor) -> None:
         r, n, device = self.robots, self.num_envs, self.device
         u = lambda *shape: torch.rand(n, *shape, device=device)  # noqa: E731
         kind = torch.multinomial(self._shares, n, replacement=True)
         self.kind = torch.where(mask, kind, self.kind)
         kind, level = self.kind, self.level.values
+        roll = self._roll
         holding = kind >= GRIPPED
+        # `missed`: the hand is at the table as one that held the thing, shut or half shut on
+        # nothing, and the thing stands or lies a few centimetres from it.
+        # `placed`: as `let`, with the mark where the thing stands.
+        missed, set_down = kind == MISSED, (kind == LET) | (kind == PLACED)
         # `grasp`: as `gripped`, on the first table, but the hand around the thing is still open.
         # `short`: as `grasp`, but the open hand is still a few centimetres short of the thing.
         short = kind == SHORT
         # `at`: the thing stands where a hand could hold it, and the arms still hang.
         near = kind == AT
-        on_first = (kind == GRIPPED) | (kind == GRASP) | short | near
-        away_from_it = (kind == CARRY) | (kind == OVER) | (kind == LET)
+        on_first = (kind == GRIPPED) | (kind == GRASP) | short | near | missed
+        away_from_it = (kind == CARRY) | (kind == OVER) | set_down
         pick = torch.randint(0, len(self._bank["side"]), (n,), device=device)
         pose, told, side = (self._bank[k][pick] for k in ("pose", "target", "side"))
         # What the arm that reaches was told where a hand held the thing just there.
@@ -577,12 +662,17 @@ class Whole:
         which = torch.arange(n, device=device)
         jaws = torch.zeros(n, 2, device=device)
         # `let`: the thing stands on its mark and the hand around it has opened.
-        wider = 0.03 * ((kind == LET) | (kind == GRASP)) + 0.04 * short
+        wider = 0.03 * (set_down | (kind == GRASP)) + 0.04 * short
         jaws[which, side] = self._hold_angle(side, 2 * half[:, 0] - 0.001 + wider)
         jaws = jaws * holding[:, None]
         jaws_told = torch.zeros(n, 2, device=device)
         jaws_told[which, side] = self._hold_angle(side, 2 * half[:, 0] - PRESS_M + 1.5 * wider)
         jaws_told = jaws_told * holding[:, None]
+        if missed.any():
+            shut = self._hold_angle(side, 2 * half[:, 0] * roll())
+            shut = shut.clamp(min=self._low[self._jaws][side])
+            jaws[which, side] = torch.where(missed, shut, jaws[which, side])
+            jaws_told[which, side] = torch.where(missed, shut, jaws_told[which, side])
         qpos[:, r.hand_q] = jaws
         # Where the pads of a hand that held the thing would be, for those whose arms hang.
         held = qpos.clone()
@@ -691,10 +781,10 @@ class Whole:
         across = torch.stack([-into[:, 1], into[:, 0]], 1)
         over_mark = gap[:, :2] + 0.03 * (2 * u(2) - 1) + beside_m * across
         edge = torch.cat([over_mark - into * held_in[:, None], into], 1)
-        drop = torch.where(kind == LET, 0.001, 0.01 + 0.03 * u())
+        drop = torch.where(set_down, 0.001, 0.01 + 0.03 * u())
         below, _ = self._table(edge, held_in, bottom - drop)
-        over = ((kind == OVER) | (kind == LET))[:, None]
-        second, mark = torch.where(over, below, second), torch.where(over, over_mark, mark)
+        there = ((kind == OVER) | set_down)[:, None]
+        second, mark = torch.where(there, below, second), torch.where(there, over_mark, mark)
 
         tables = torch.stack([first, second], 1)
         chosen = mask[:, None]
@@ -715,26 +805,51 @@ class Whole:
         to_fixed = -torch.nn.functional.normalize(across[:, :2], dim=1)
         in_hand[:, :2] += (kind == GRASP)[:, None] * to_fixed * (wider / 2 - 0.006)[:, None]
         in_reach = holding | near
+        at_hand = in_hand.clone()
+        if missed.any():
+            # Half of them knocked over. Ahead of the hand's mouth or beside it, not behind, where
+            # the palm is; and on the table: else on the other side, else straight ahead.
+            # As near as the shut hand leaves room: places are drawn until one is clear of every
+            # part of the robot, each taken as a ball.
+            lies = roll() < 0.5
+            reach = torch.hypot(half[:, 0], torch.where(lies, half[:, 2], half[:, 1]))
+            left = missed
+            in_hand[:, :2] += missed[:, None] * mouth * (MISSED_M[1] + MISSED_FAR_M)
+            for _ in range(16):
+                by, far = 1.7 * (2 * roll() - 1), MISSED_M[0] + (MISSED_M[1] - MISSED_M[0]) * roll()
+                far = far + MISSED_FAR_M * roll() * (roll() < 0.25)
+                moved = torch.cat(
+                    [at_hand[:, :2] + turned(mouth, by) * far[:, None], at_hand[:, 2:]], 1
+                )
+                fits = left & (self._room(moved, reach) > 0.005) & over_table(first, moved, 0.04)
+                in_hand = torch.where(fits[:, None], moved, in_hand)
+                left = left & ~fits
         place = torch.where(in_reach[:, None], in_hand, rests)
         yaw = torch.where(in_reach, torch.atan2(across[:, 1], across[:, 0]), yaw)
-        q, v = r.thing_q[0], r.thing_v[0]
+        q, qv = r.thing_q[0], r.thing_v[0]
         whole = torch.cat([place, yaw_quat(yaw)], 1)
         if self.lying:
             # A share of the things that stand on a table lie on their side there, as one does
             # that a hand has knocked over.
             down = ~holding & (u() < self.lying)
-            turn = yaw_quat(yaw) * math.sqrt(0.5)
-            flat = torch.stack([turn[:, 0], turn[:, 0], turn[:, 3], turn[:, 3]], 1)
-            low = place[:, 2] - half[:, 2] + half[:, 1]
-            lain = torch.cat([place[:, :2], low[:, None], flat], 1)
-            whole = torch.where(down[:, None], lain, whole)
+            whole = torch.where(down[:, None], on_its_side(place, yaw, half), whole)
+        if missed.any():
+            turn = yaw + math.pi * roll()
+            stands = torch.cat([place, yaw_quat(turn)], 1)
+            knocked = torch.where(lies[:, None], on_its_side(place, turn, half), stands)
+            whole = torch.where(missed[:, None], knocked, whole)
+        if (kind == PLACED).any():
+            spot = place[:, :2] + 0.01 * (2 * roll(2) - 1)
+            mark[:, :2] = torch.where((kind == PLACED)[:, None], spot, mark[:, :2])
+            self._mark = torch.where(chosen, mark, self._mark)
         r.qpos[:, q : q + 7] = torch.where(chosen, whole, r.qpos[:, q : q + 7])
-        r.qvel[:, v : v + 6] = torch.where(chosen, 0.0, r.qvel[:, v : v + 6])
+        r.qvel[:, qv : qv + 6] = torch.where(chosen, 0.0, r.qvel[:, qv : qv + 6])
         self._rest = torch.where(chosen, place, self._rest)
         if self.shelves:
             self._shelve(mask)
         # What it was told: where the thing stood, and the mark, each a little wrong.
-        stood = torch.where(on_first[:, None], place, rests)
+        # A hand that missed shut where it was told that the thing stood.
+        stood = torch.where(on_first[:, None], torch.where(missed[:, None], at_hand, place), rests)
         told = torch.stack([stood, mark], 1) + torch.tensor(TOLD_OFF_M, device=device) * (
             2 * u(2, 3) - 1
         )
@@ -754,8 +869,11 @@ class Whole:
         on_table = (self.kind == GRIPPED) & ~raised
         self._resting = torch.where(mask, on_table, self._resting)
         self._clear = torch.where(mask, CLEAR_STEPS * ~on_table, self._clear)
-        self._settled = torch.where(mask, self.kind == LET, self._settled)
+        self._settled = torch.where(mask, set_down, self._settled)
         self._low_in_hand = self._low_in_hand & ~mask
+        self._stood = self._stood & ~mask
+        self._nudges = torch.where(mask, roll() < self.nudged, self._nudges)
+        self._lingers = torch.where(mask, roll() < self.linger, self._lingers)
 
         self._act = torch.where(chosen, 0.0, self._act)
         self._did = torch.where(chosen, 0.0, self._did)
@@ -967,12 +1085,7 @@ class Whole:
 
     def _on(self, table: int, thing: torch.Tensor) -> torch.Tensor:
         """Whether the thing's middle is over that table."""
-        t = self._tables[:, table]
-        off = thing[:, :2] - t[:, :2]
-        cos, sin = torch.cos(t[:, 2]), torch.sin(t[:, 2])
-        across = off[:, 0] * cos + off[:, 1] * sin
-        deep = -off[:, 0] * sin + off[:, 1] * cos
-        return (across.abs() < t[:, 4]) & (deep.abs() < t[:, 5])
+        return over_table(self._tables[:, table], thing)
 
     def _own(self) -> list[torch.Tensor]:
         r = self.robots
@@ -1078,8 +1191,9 @@ class Whole:
     # What it does
 
     def success(self) -> torch.Tensor:
-        """The thing has stood on its mark for a second, let go of."""
-        return self._placed_s > 1.0
+        """The thing has stood on its mark for a second, let go of; where the try lingers, for
+        `LINGER_S` more."""
+        return self._placed_s > 1.0 + LINGER_S * self._lingers
 
     def _shown(self) -> tuple[torch.Tensor, torch.Tensor] | None:
         """The steps that the walking network would take with the legs towards where the robot is
@@ -1245,6 +1359,8 @@ class Whole:
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         r = self.robots
+        if self.nudged:
+            self._nudge()
         a = actions.clamp(-MOST, MOST)
         change = (a - self._act).square().sum(1)
         bend = (a - 2 * self._act + self._before).square().sum(1)
@@ -1392,6 +1508,10 @@ class Whole:
         # On its mark the thing counts as held, so that letting go of it costs nothing.
         # No edge at the mark's 5 cm: what stands near it pays by how near, held or not.
         on = s["stands"] * torch.exp(-s["off"] / (0.8 * self.checks.placed_m))
+        # A try that lingers has done its work once the thing has stood for a second: from then
+        # on it is paid in full wherever on the mark the thing stands, and taking the thing up
+        # again to put it nearer the middle pays nothing.
+        on = torch.where(self._lingers & self._stood, s["there"].float(), on)
         # Put down beside its mark, it counts for as little as it is far from it.
         has = torch.maximum(gripped.float(), on)
         nearest = self._reaches[:, None]
@@ -1466,15 +1586,22 @@ class Whole:
         self.parts = parts
         fell = check.fallen(r, self.checks)
         dropped = s["dropped"] & ~fell
-        reward = torch.where(fell, -10.0, torch.where(dropped, -5.0, 0.1 * total)).nan_to_num()
+        # A try that lingers is lost when the thing leaves the mark that it stood on.
+        left_mark = self._lingers & self._stood & ~s["there"] & ~fell & ~dropped
+        lost = dropped | left_mark
+        reward = torch.where(fell, -10.0, torch.where(lost, -5.0, 0.1 * total)).nan_to_num()
         log = {f"/reward {k}": v.float().nan_to_num().mean() for k, v in parts.items()}
 
         self._placed_s = torch.where(s["placed"], self._placed_s + 1 / DECISION_HZ, 0.0)
+        self._stood = self._stood | (self._placed_s > 1.0)
         won = self.success()
         late = self.episode_length_buf >= self.max_episode_length
-        done = fell | dropped | late | won
-        self.ended = {"fell": fell, "dropped": dropped, "late": late, "won": won}
+        done = fell | lost | late | won
+        self.ended = {
+            "fell": fell, "dropped": dropped, "moved": left_mark, "late": late, "won": won,
+        }  # fmt: skip
         counts = (self.kind <= AT) | (self.kind == GRIPPED) | (self.kind >= GRASP)
+        counts = counts & (self.kind != PLACED)
         self.level.update(done, won, counts)
         ended = torch.bincount(self.kind[done], minlength=len(KINDS))
         wins = torch.bincount(self.kind[done & won], minlength=len(KINDS))
@@ -1482,6 +1609,8 @@ class Whole:
         self._won = keep * self._won + (1 - keep) * wins / ended.clamp(min=1)
         log["/falls per minute"] = fell.float().mean() * 60 * DECISION_HZ
         log["/drops per minute"] = dropped.float().mean() * 60 * DECISION_HZ
+        if self.linger:
+            log["/moved off the mark per minute"] = left_mark.float().mean() * 60 * DECISION_HZ
         log["/gripped"] = gripped.float().mean()
         log["/there"] = s["there"].float().mean()
         for name, share in zip(KINDS, self._won, strict=True):
@@ -1523,13 +1652,20 @@ class Whole:
     def probes(self) -> dict[str, preflight.Probe]:
         r = self.robots
 
+        def settle() -> None:
+            # Where a try begins with the thing in the hand, the pads are some millimetres
+            # inside it and spring apart at the first step; the hand has it again a step or two
+            # later. At 500 physics steps a second no robot of a few holds it after one step.
+            for _ in range(2):
+                self.step(torch.zeros_like(self._act))
+
         def held() -> None:
             self._begin(GRIPPED)
-            return None
+            settle()
 
         def lifted() -> None:
             self._begin(CARRY)
-            return None
+            settle()
 
         def lowered() -> None:
             self._begin(OVER)
@@ -1548,7 +1684,7 @@ class Whole:
 
         def won() -> None:
             stands()
-            self._placed_s.fill_(1.5)
+            self._placed_s.fill_(1.5 + LINGER_S)
 
         def walking() -> None:
             self._begin(FAR)
@@ -1639,4 +1775,71 @@ class Whole:
             "slide": sliding,
             "pushed": shoved,
             preflight.SUCCESS: won,
+        }
+
+    def proofs(self) -> dict[str, preflight.Proof]:
+        """The kinds of start and the settings that make a try go wrong or go on: each does what
+        it is for."""
+        still = torch.zeros_like(self._act)
+
+        def thing_to(at: torch.Tensor, towards: torch.Tensor, m: float) -> None:
+            """The thing stands `m` from `at` towards the middle of a table."""
+            way = torch.nn.functional.normalize(towards[:, :2] - at[:, :2], dim=1)
+            top = (towards[:, 3] + self._half[:, 2] + 0.001)[:, None]
+            self._put(torch.cat([at[:, :2] + m * way, top], 1))
+
+        def missed() -> bool:
+            self._begin(MISSED)
+            s = self._state()
+            near = (self._hands() - s["thing"][:, None]).norm(dim=-1).amin(1)
+            beside = ~self._between(s["thing"]).any(1) & self._on(0, s["thing"])
+            free = ~s["touching"].flatten(1).any(1)
+            opening = still.clone()
+            opening[:, self._jaws] = MOST
+            for _ in range(5):
+                self.step(opening)
+            pays = float(self.parts["open"].mean()) > 0
+            return pays and bool((beside & free & (near > 0.03) & (near < 0.3)).all())
+
+        def placed() -> bool:
+            self._begin(PLACED)
+            s = self._state()
+            return bool((s["there"] & ~s["gripped"]).all())
+
+        def nudged() -> bool:
+            self._begin(GRASP)
+            hand = self._hands()[torch.arange(self.num_envs, device=self.device), self._reaches]
+            thing_to(hand, self._tables[:, 0], 0.06)
+            self._nudges.fill_(True)
+            was = self._thing()[0].clone()
+            self.step(still)
+            return float(((self._thing()[0] - was).norm(dim=1) > 0.02).float().mean()) > 0.5
+
+        def stood() -> None:
+            self._begin(FAR)
+            self._put(self._mark + torch.tensor([0, 0, 0.001], device=self.device))
+            self._lingers.fill_(True)
+
+        def lingers() -> bool:
+            stood()
+            self._placed_s.fill_(1.5)
+            self.step(still)
+            goes_on = not self.ended["won"].any() and bool(self._stood.all())
+            self._placed_s.fill_(1.0 + LINGER_S)
+            self.step(still)
+            return goes_on and bool(self.ended["won"].all())
+
+        def moved() -> bool:
+            stood()
+            self._stood.fill_(True)
+            thing_to(self._mark, self._tables[:, 1], 0.1)
+            self.step(still)
+            return bool(self.ended["moved"].all())
+
+        return {
+            "start missed": missed,
+            "start placed": placed,
+            "nudged": nudged,
+            "linger": lingers,
+            "moved off its mark": moved,
         }
