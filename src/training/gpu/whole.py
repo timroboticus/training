@@ -466,6 +466,7 @@ class Whole:
         lying: float = 0.0,
         nudged: float = 0.0,
         linger: float = 0.0,
+        gazes: bool = False,
         floor: float = 0.0,
         top_m: tuple[float, float] = TOP_M,
         in_m: tuple[float, float] = IN_M,
@@ -543,6 +544,7 @@ class Whole:
         # The share of tries that go on for `LINGER_S` after the thing has stood on its mark for a
         # second, and are lost if it leaves the mark then: the hand has to go and stay away.
         self.linger = linger
+        self.gazes = gazes
         # What these and the kinds of start that came later draw from, so that a practice without
         # them is the same try for try as before there were any.
         self._dice = torch.Generator(device=device).manual_seed(seed)
@@ -1687,6 +1689,11 @@ class Whole:
         if self.nudged:
             self._nudge()
         a = actions.clamp(-MOST, MOST)
+        if self.gazes:
+            # The head looks where `looks` says, as the legs go where the guide says: the rest of
+            # the body learns with the head that a network copying this one is given.
+            a = a.clone()
+            a[:, self._head] = self.looks()
         change = (a - self._act).square().sum(1)
         bend = (a - 2 * self._act + self._before).square().sum(1)
         self._before, self._act = self._act, a

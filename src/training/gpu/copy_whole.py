@@ -141,6 +141,8 @@ def main() -> None:
     run.mkdir(parents=True)
     record_run(run, args.config, args.resume)
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
+    # The one that copies moves its own head, also where the one it copies had it moved for it.
+    env.gazes = False
     env.led, env.absolute, env.roam = 0.0, True, args.roam
     env.heard = args.heard
     if args.far is not None:
