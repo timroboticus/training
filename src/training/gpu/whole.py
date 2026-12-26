@@ -1712,7 +1712,7 @@ class Whole:
         r.target.copy_(self._told[:, self._body])
         r.head_target.copy_(self._told[:, self._head])
         r.hand_target.copy_(self._told[:, self._jaws])
-        weight = -float(r.host.opt.gravity[2]) * r.physics.own("body_mass")[:, self._thing_body]
+        weight = -float(r.host.opt.gravity[2] * r.host.body_mass[self._thing_body])
         self._borne[:, self._thing_body, 2] = weight * (self._settling > 0)
         self._settling = (self._settling - 1).clamp(min=0)
         r.step()
