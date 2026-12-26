@@ -1312,6 +1312,26 @@ class Whole:
              (off[..., :2] * left.reshape(*shape, 2)).sum(-1), off[..., 2]], -1,
         )  # fmt: skip
 
+    def looks(self) -> torch.Tensor:
+        """The head's steps that turn its camera to the thing, or to the mark with the thing in a
+        hand: for a network that copies another one, which knew where they are without looking."""
+        r = self.robots
+        eye, view = r.camera
+        to = torch.where(self._holds[:, None], self._mark, self._thing()[0]) - eye
+
+        def turned(way: torch.Tensor) -> torch.Tensor:
+            way = self._local(way, offset=False)
+            return torch.stack(
+                [torch.atan2(way[:, 1], way[:, 0]), torch.atan2(way[:, 2], way[:, :2].norm(dim=1))],
+                1,
+            )
+
+        off = turned(to) - turned(view[:, :, 1])
+        off[:, 0] = (off[:, 0] + math.pi) % (2 * math.pi) - math.pi
+        head = self._head
+        asked = (r.qpos[:, r.head_q] + off).clamp(self._least[head], self._most[head])
+        return ((asked - self._told[:, head]) / STEP_RAD).clamp(-MOST, MOST)
+
     def _hands(self) -> torch.Tensor:
         return self.robots.geom_pos[:, self._pads].mean(2)
 
