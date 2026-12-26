@@ -1315,11 +1315,13 @@ class Whole:
         )  # fmt: skip
 
     def looks(self) -> torch.Tensor:
-        """The head's steps that turn its camera to the thing, or to the mark with the thing in a
-        hand: for a network that copies another one, which knew where they are without looking."""
+        """The head's steps that turn its camera to the thing, or to the mark once the thing is in a
+        hand and clear of its table: for a network that copies another one, which knew where they
+        are without looking. Looking away at the moment of the grip made such a network let go."""
         r = self.robots
         eye, view = r.camera
-        to = torch.where(self._holds[:, None], self._mark, self._thing()[0]) - eye
+        carries = (self._holds & ~self._resting)[:, None]
+        to = torch.where(carries, self._mark, self._thing()[0]) - eye
 
         def turned(way: torch.Tensor) -> torch.Tensor:
             way = self._local(way, offset=False)
