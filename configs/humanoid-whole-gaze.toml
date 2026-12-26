@@ -22,7 +22,7 @@ shelves = 0.7
 lying = 0.3
 # Half of the tries go on for 5 s after the thing has stood on its mark, and are lost if it leaves the mark then.
 linger = 0.5
-# The head looks at the thing, and at the mark once the thing is in a hand, whatever the network says: a network
+# With the thing in a hand and clear of its table the head looks at the mark, whatever the network says: a network
 # that copies this one learns its head from the same rule (`copy_whole --gaze`) and moves it itself.
 gazes = true
 

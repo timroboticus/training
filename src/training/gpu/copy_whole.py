@@ -114,9 +114,7 @@ def main() -> None:
     parser.add_argument("--roam", type=float, default=0.0, help="least level of how far `far` is")
     parser.add_argument("--far", type=float, help="share of the tries that begin far away")
     parser.add_argument("--heard", action="store_true", help="the guide hears the student's legs")
-    parser.add_argument(
-        "--gaze", action="store_true", help="the head looks at the thing, then at the mark"
-    )
+    parser.add_argument("--gaze", action="store_true", help="carrying, the head looks at the mark")
     parser.add_argument("--batches", type=int, default=16, help="steps of learning in a pass")
     parser.add_argument(
         "--reward",
@@ -186,7 +184,7 @@ def main() -> None:
             for _ in range(ROLLOUT):
                 right = teacher(obs["policy"]).clamp(-MOST, MOST)
                 if args.gaze:
-                    right[:, env._head] = env.looks()
+                    right[:, env._head] = env.looks(right[:, env._head])
                 mine = senses.all()
                 thing = env._thing()[0]
                 at_hand = (env._hands() - thing[:, None]).norm(dim=-1).amin(1) < FINE_M

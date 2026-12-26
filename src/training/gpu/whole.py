@@ -1314,14 +1314,15 @@ class Whole:
              (off[..., :2] * left.reshape(*shape, 2)).sum(-1), off[..., 2]], -1,
         )  # fmt: skip
 
-    def looks(self) -> torch.Tensor:
-        """The head's steps that turn its camera to the thing, or to the mark once the thing is in a
-        hand and clear of its table: for a network that copies another one, which knew where they
-        are without looking. Looking away at the moment of the grip made such a network let go."""
+    def looks(self, own: torch.Tensor) -> torch.Tensor:
+        """The head's steps: those that turn its camera to the mark once the thing is in a hand and
+        clear of its table, and `own` otherwise. For a network that copies another one, which knew
+        where the mark is without looking; a head that was told where to look before the grip too
+        made such a network reach worse."""
         r = self.robots
         eye, view = r.camera
         carries = (self._holds & ~self._resting)[:, None]
-        to = torch.where(carries, self._mark, self._thing()[0]) - eye
+        to = self._mark - eye
 
         def turned(way: torch.Tensor) -> torch.Tensor:
             way = self._local(way, offset=False)
@@ -1334,7 +1335,8 @@ class Whole:
         off[:, 0] = (off[:, 0] + math.pi) % (2 * math.pi) - math.pi
         head = self._head
         asked = (r.qpos[:, r.head_q] + off).clamp(self._least[head], self._most[head])
-        return ((asked - self._told[:, head]) / STEP_RAD).clamp(-MOST, MOST)
+        steps = ((asked - self._told[:, head]) / STEP_RAD).clamp(-MOST, MOST)
+        return torch.where(carries, steps, own)
 
     def _hands(self) -> torch.Tensor:
         return self.robots.geom_pos[:, self._pads].mean(2)
@@ -1695,7 +1697,7 @@ class Whole:
             # The head looks where `looks` says, as the legs go where the guide says: the rest of
             # the body learns with the head that a network copying this one is given.
             a = a.clone()
-            a[:, self._head] = self.looks()
+            a[:, self._head] = self.looks(a[:, self._head])
         change = (a - self._act).square().sum(1)
         bend = (a - 2 * self._act + self._before).square().sum(1)
         self._before, self._act = self._act, a
