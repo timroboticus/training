@@ -24,6 +24,7 @@ from training.gpu import preflight
 from training.gpu.contract import HUMANOID, WHOLE, walk_row, whole_row
 from training.gpu.curriculum import Level, Pace
 from training.gpu.getup import standing
+from training.gpu.kneel import quat_mul
 from training.gpu.layout import Mirror, Observed, Row, flipped, negated, same, signs
 from training.gpu.layout import mirrored as mirrored
 from training.gpu.prior import Prior, clips
@@ -129,6 +130,15 @@ REACH_M = 0.4
 """Nearer than this, the trunk need not come."""
 DOWN_M = 0.045
 """A foot whose middle is lower than this stands."""
+LOW_M = 0.15
+"""A thing whose middle is lower than this lies on the floor: out of reach over straight legs."""
+FLOOR_AHEAD_M, FLOOR_ASIDE_M = (-0.05, 0.2), (0.17, 0.3)
+"""Where a hand reaches a thing on the floor with the legs bent: ahead of the trunk, and to that
+hand's side. Nearer the middle the knees are in the way."""
+FLOOR_LANE_M = (0.25, 0.45)
+"""How far from the middle of an aisle a thing lies on its floor, as in the arenas."""
+HAND_OVER_FLOOR_M = 0.08
+"""How far above the floor the pads of a hand that hangs are, when the trunk is low enough."""
 
 
 def sides(device: Any) -> Mirror:
@@ -233,6 +243,106 @@ def holds(
     return {name: np.array(values) for name, values in found.items()}
 
 
+def squats(
+    r: Robots, stand: np.ndarray, kp: np.ndarray, limits: np.ndarray, least_m: float,
+    wanted: int = 128,
+) -> dict[str, np.ndarray]:  # fmt: skip
+    """Poses in which the robot stands on both soles with its legs bent alike and the pads of a
+    hand around a thing on the floor: found by trying, as `holds`. Kept are those that it can
+    stay in: its weight over its soles, no joint past `limits` (N·m), the trunk above `least_m`
+    and nothing but the soles on the floor. With each, what to tell every joint so that it stays
+    there, and how high and how turned the trunk is."""
+    host, rng = copy.deepcopy(r.host), np.random.default_rng(0)
+    data = mj.MjData(host)
+    host.geom_pos[r.boxes.cpu().numpy()] = [0, 0, -9]
+    names = [j["name"] for j in r.joints]
+    low, high = r.low.cpu().numpy(), r.high.cpu().numpy()
+    q, v = r._q.cpu().numpy(), r._v.cpu().numpy()
+    arms = [np.array([names.index(j) for j in a["joints"]]) for a in r.roles.arms]
+    bends = np.array([[names.index(j) for j in leg["bends"]] for leg in r.roles.legs])
+    sign = r.mirror_sign.cpu().numpy()[bends[1]]
+    pads = [p.cpu().numpy() for p in r.pads]
+    feet = r.feet.cpu().numpy()
+    soles = host.geom_bodyid[feet]
+    ours = host.geom_bodyid != 0
+    ours[r.things.cpu().numpy()] = False
+    standing = ours.copy()
+    standing[feet] = False
+    floor = host.geom_bodyid == 0
+    data.qpos[:] = stand
+    mj.mj_kinematics(host, data)
+    flat = data.geom_xmat[feet[0]].reshape(3, 3).copy()
+    tall = stand[2]
+
+    def inside() -> float:
+        """How far inside its soles its weight is, ahead and behind, at the least."""
+        reach = np.abs(data.geom_xmat[feet].reshape(-1, 3, 3)[:, 1]) @ host.geom_size[feet].T
+        along, ahead = data.geom_xpos[feet, 1], data.subtree_com[1, 1]
+        return min(
+            (along + reach.diagonal()).min() - ahead, ahead - (along - reach.diagonal()).max()
+        )
+
+    # The legs first: how the trunk then stands over flat soles does not depend on the arms.
+    legs = []
+    for _ in range(4000):
+        angles = r.start.cpu().numpy().copy()
+        angles[bends[0]] = rng.uniform(low[bends[0]], high[bends[0]])
+        angles[bends[1]] = sign * angles[bends[0]]
+        data.qpos[:] = stand
+        data.qpos[q] = angles
+        mj.mj_kinematics(host, data)
+        turn, quat = flat @ data.geom_xmat[feet[0]].reshape(3, 3).T, np.zeros(4)
+        mj.mju_mat2Quat(quat, turn.ravel())
+        data.qpos[3:7] = quat
+        mj.mj_kinematics(host, data)
+        reach = np.abs(data.geom_xmat[feet].reshape(-1, 3, 3)[:, 2]) @ host.geom_size[feet].T
+        data.qpos[2] -= (data.geom_xpos[feet, 2] - reach.diagonal()).min() - 0.002
+        mj.mj_forward(host, data)
+        if inside() > 0.05 and turn[2, 2] > 0.8 and least_m < data.qpos[2] < tall - 0.06:
+            legs.append((angles, data.qpos[2:7].copy()))
+    found: dict[str, list[Any]] = {"pose": [], "target": [], "side": [], "trunk": []}
+    for _ in range(4000 * wanted if legs else 0):
+        if len(found["side"]) >= wanted:
+            break
+        side = int(rng.integers(2))
+        if found["side"].count(side) >= wanted // 2:
+            continue
+        angles, trunk = legs[rng.integers(len(legs))]
+        angles = angles.copy()
+        angles[arms[side]] = rng.uniform(low[arms[side]], high[arms[side]])
+        data.qpos[:] = stand
+        data.qpos[q], data.qpos[2:7] = angles, trunk
+        mj.mj_kinematics(host, data)
+        fixed, moving = data.geom_xpos[pads[side]]
+        across = moving - fixed
+        if (fixed[2] + moving[2]) / 2 > 0.06 or abs(across[2]) > 0.2 * np.linalg.norm(across):
+            continue
+        mj.mj_forward(host, data)
+        if inside() < 0.04:
+            continue
+        pairs = data.contact.geom[: data.ncon]
+        deep = data.contact.dist[: data.ncon] < -0.001
+        if (deep & (ours[pairs].all(1) | (standing[pairs].any(1) & floor[pairs].any(1)))).any():
+            continue
+        # The floor's push on each sole, the least that holds the trunk; then the joints' share.
+        push = []
+        for sole, geom in zip(soles, feet, strict=True):
+            along, around = np.zeros((3, host.nv)), np.zeros((3, host.nv))
+            mj.mj_jac(host, data, along, around, data.geom_xpos[geom], sole)
+            push.append(np.vstack([along, around]).T)
+        push = np.hstack(push)
+        weight = data.qfrc_bias.copy()
+        force = np.linalg.lstsq(push[:6], weight[:6], rcond=None)[0]
+        torque = (weight - push @ force)[v]
+        if (np.abs(torque) > 0.8 * limits).any() or min(force[2], force[8]) <= 0:
+            continue
+        found["pose"].append(angles)
+        found["target"].append(angles + torque / kp)
+        found["side"].append(side)
+        found["trunk"].append(trunk)
+    return {name: np.array(values) for name, values in found.items()}
+
+
 class Whole:
     """An environment for rsl-rl. `starts` is how many tries begin at each of `KINDS`, as shares."""
 
@@ -267,6 +377,7 @@ class Whole:
         "itself": -0.2,
         "bumps": -0.1,
         "stoop": -4.0,
+        "squat": 0.0,
         "slide": -1.0,
         "pushed": -2.0,
         "moves": -0.005,
@@ -300,6 +411,7 @@ class Whole:
         lying: float = 0.0,
         nudged: float = 0.0,
         linger: float = 0.0,
+        floor: float = 0.0,
         top_m: tuple[float, float] = TOP_M,
         in_m: tuple[float, float] = IN_M,
         motion_kinds: list[str] | None = None,
@@ -379,6 +491,10 @@ class Whole:
         # What these and the kinds of start that came later draw from, so that a practice without
         # them is the same try for try as before there were any.
         self._dice = torch.Generator(device=device).manual_seed(seed)
+        # The share of the tries from far, from standing at the thing and with a hand at it in
+        # which the thing is on the floor, not on a table. With any, a thing that falls to the
+        # floor does not end a try: it is picked up again.
+        self.floor = floor
         bank = holds(r, stand.cpu().numpy().astype(np.float64), np.array(kp), self.top_m)
         self._bank = {
             k: tensor(v, torch.long if k == "side" else torch.float32) for k, v in bank.items()
@@ -435,6 +551,24 @@ class Whole:
         self._low_in_hand, self._holds, self._settled = (per_env().bool() for _ in range(3))
         self._resting = per_env().bool()
         self._nudges, self._lingers, self._stood = (per_env().bool() for _ in range(3))
+        self._floor, self._was_low = per_env().bool(), per_env().bool()
+        """Whose thing lies on the floor with no pose of an arm known for it, and whose thing was
+        down at the floor a step ago."""
+        self._parked = per_env().bool()
+        self._low_m = self.stand_m - max(self._hang() - HAND_OVER_FLOOR_M, 0.0)
+        """How high the trunk is when a hand that hangs is at a thing on the floor."""
+        self._squats = None
+        if floor:
+            bank = squats(
+                r, stand.cpu().numpy().astype(np.float64), np.array(kp), np.array(limits),
+                self.checks.fallen_m + 0.02,
+            )  # fmt: skip
+            if len(bank["side"]):
+                self._squats = {
+                    k: tensor(v, torch.long if k == "side" else torch.float32)
+                    for k, v in bank.items()
+                }
+                self._low_m = float(self._squats["trunk"][:, 0].median())
         self._clear = per_env().long()
         self._reached, self._reaches = per_env(len(self._arm) // 2), per_env().long()
         self._tall = per_env()
@@ -476,6 +610,13 @@ class Whole:
         self._restart(preflight.everyone(self))
         r.forward()
         self._moved = self._style()
+
+    def _hang(self) -> float:
+        """How high the pads of the hands are while the robot stands with its arms hanging."""
+        data = mj.MjData(self.robots.host)
+        data.qpos[:] = self._stand.cpu().numpy()
+        mj.mj_kinematics(self.robots.host, data)
+        return float(data.geom_xpos[self._pads.flatten().cpu().numpy(), 2].mean())
 
     def _style(self) -> torch.Tensor:
         """What the motion prior sees of a moment: the body without its grippers."""
@@ -623,6 +764,14 @@ class Whole:
         away_from_it = (kind == CARRY) | (kind == OVER) | set_down
         pick = torch.randint(0, len(self._bank["side"]), (n,), device=device)
         pose, told, side = (self._bank[k][pick] for k in ("pose", "target", "side"))
+        crouched = torch.zeros_like(mask)
+        if self._squats is not None:
+            # The tries that begin with a hand at the thing or around it: bent down to the floor.
+            crouched = (u() < self.floor) & ((kind == GRIPPED) | (kind == GRASP) | short)
+            low = torch.randint(0, len(self._squats["side"]), (n,), device=device)
+            bent, bent_told, trunk = (self._squats[k][low] for k in ("pose", "target", "trunk"))
+            side = torch.where(crouched, self._squats["side"][low], side)
+            told = torch.where(crouched[:, None], bent_told[:, self._arm], told)
         # What the arm that reaches was told where a hand held the thing just there.
         reached = told.reshape(n, 2, -1)[torch.arange(n, device=device), side]
         self._reached = torch.where(mask[:, None], reached, self._reached)
@@ -659,6 +808,12 @@ class Whole:
         arm_q = r._q[self._arm]
         qpos[:, arm_q] = torch.where(holding[:, None], pose, qpos[:, arm_q])
         target[:, self._arm] = torch.where(holding[:, None], told, target[:, self._arm])
+        if self._squats is not None:
+            low = crouched[:, None]
+            qpos[:, r._q] = torch.where(low, bent, qpos[:, r._q])
+            target = torch.where(low, bent_told.clamp(r.low, r.high), target)
+            qpos[:, 2:3] = torch.where(low, trunk[:, :1], qpos[:, 2:3])
+            qpos[:, 3:7] = torch.where(low, quat_mul(qpos[:, 3:7], trunk[:, 1:]), qpos[:, 3:7])
         which = torch.arange(n, device=device)
         jaws = torch.zeros(n, 2, device=device)
         # `let`: the thing stands on its mark and the hand around it has opened.
@@ -713,7 +868,22 @@ class Whole:
         along = (0.6 + 1.2 * out + 1.2 * u())[:, None]
         beside = torch.cat([at + lane * along + aside * aisle_m, aside], 1)
         edge = torch.where(aisle[:, None], beside, edge)
-        first, thing = self._apart(*self._table(edge, inward, top[:, 0]))
+        lain = torch.zeros_like(mask)
+        if self.floor:
+            # The first table is the floor itself: a table with its top at 0, wherever the
+            # robot may stand. In an aisle the thing lies nearer the middle than a table stands.
+            lain = (u() < self.floor) & ((kind == FAR) | near)
+            lane_m = (FLOOR_LANE_M[0] + (FLOOR_LANE_M[1] - FLOOR_LANE_M[0]) * u() - 0.05)[:, None]
+            nearer = torch.cat([at + lane * along + aside * lane_m, aside], 1)
+            beside = torch.where(lain[:, None], nearer, beside)
+            edge = torch.where((lain & aisle)[:, None], beside, edge)
+            inward = torch.where(lain, 0.05, inward)
+            top[:, 0] = torch.where(lain, 0.0, top[:, 0])
+        first, thing = self._table(edge, inward, top[:, 0])
+        first, thing = (
+            torch.where(lain[:, None], flat, clear)
+            for flat, clear in zip((first, thing), self._apart(first, thing), strict=True)
+        )
         # In its hand: the table is where the thing is.
         held_in = torch.minimum(inward, ahead - CLEAR_M)
         into = turned(front, 0.35 * (2 * u() - 1))
@@ -722,6 +892,9 @@ class Whole:
         # the table's edge arrives: its pads up to 6 cm over the thing's top, and beside it.
         above = short & (u() < 0.5)
         bottom = bottom - above * (0.045 + 0.035 * u())
+        # Bent down, the thing stands on the floor, or is in the hand no lower than that.
+        on_floor = torch.where(kind == GRIPPED, bottom.clamp(min=0.002), 0.002)
+        bottom = torch.where(crouched, on_floor, bottom)
         edge = torch.cat([gap[:, :2] - into * held_in[:, None], into], 1)
         # Half of those that begin with the thing gripped have it lifted off the table already,
         # the step between gripping and carrying.
@@ -730,6 +903,11 @@ class Whole:
         sunk = torch.where(raised, SAG_M + 0.06 + 0.08 * u(), 0.002)
         under, _ = self._table(edge, held_in, bottom - sunk)
         first = torch.where(on_first[:, None], under, first)
+        if self._squats is not None:
+            flat, _ = self._table(
+                torch.cat([gap[:, :2] - 0.2 * front, front], 1), inward, 0 * top[:, 0]
+            )
+            first = torch.where(crouched[:, None], flat, first)
         faced = torch.where(on_first[:, None], edge, beside)
         behind = torch.cat([at - front * 1.2, -front], 1)
         # In an aisle it carries from a table on the other side, anywhere back along it.
@@ -751,13 +929,16 @@ class Whole:
         inwards = faced[:, 2:]
         further = (0.9 + 2.1 * level + 1.4 * u())[:, None]
         width = 2 * (AISLE_M[0] + (AISLE_M[1] - AISLE_M[0]) * u())[:, None]
+        if self.floor:
+            # The thing lies in the aisle, and the table across it stands where tables do.
+            width = torch.where(lain[:, None], width / 2 + lane_m + 0.05, width)
         along = side * torch.stack([inwards[:, 1], -inwards[:, 0]], 1)
         opposite = faced[:, :2] - inwards * width + along * further
         edge = torch.where(aisle[:, None], torch.cat([opposite, -inwards], 1), edge)
         # At first the second table is mostly no higher than where the thing starts.
         from_m = torch.where(on_first, bottom - raised * SAG_M, top[:, 0])
         easy_top = (from_m - 0.1 * u()).clamp(min=0.25)
-        second_top = torch.where(u() < 0.8 - 0.5 * level, easy_top, top[:, 1])
+        second_top = torch.where((u() < 0.8 - 0.5 * level) & ~lain & ~crouched, easy_top, top[:, 1])
         second, mark = self._apart(*self._table(edge, inward, second_top))
         # Half of them a step ahead, the others a turn and a few steps away: what lies between
         # putting down and leaving the first table.
@@ -825,7 +1006,23 @@ class Whole:
                 in_hand = torch.where(fits[:, None], moved, in_hand)
                 left = left & ~fits
         place = torch.where(in_reach[:, None], in_hand, rests)
-        yaw = torch.where(in_reach, torch.atan2(across[:, 1], across[:, 0]), yaw)
+        yaw = torch.where(in_reach & ~lain, torch.atan2(across[:, 1], across[:, 0]), yaw)
+        if self.floor:
+            # Standing at a thing on the floor: it lies where a hand reaches it once the legs
+            # bend, on the side of the hand that is to take it.
+            here = lain & near
+            ahead_m = FLOOR_AHEAD_M[0] + (FLOOR_AHEAD_M[1] - FLOOR_AHEAD_M[0]) * u()
+            aside_m = FLOOR_ASIDE_M[0] + (FLOOR_ASIDE_M[1] - FLOOR_ASIDE_M[0]) * u()
+            aside_m = aside_m * torch.where(self._reaches == 0, 1.0, -1.0)
+            left = torch.stack([-front[:, 1], front[:, 0]], 1)
+            lies = at + front * ahead_m[:, None] + left * aside_m[:, None]
+            around, _ = self._table(torch.cat([lies - 0.2 * front, front], 1), inward, 0 * inward)
+            tables[:, 0] = torch.where(here[:, None], around, tables[:, 0])
+            on_floor = torch.cat([lies, rests[:, 2:]], 1)
+            place = torch.where(here[:, None], on_floor, place)
+            self._furnish(mask, tables, half)
+        self._floor = torch.where(mask, lain, self._floor)
+        self._was_low, self._parked = self._was_low | mask, self._parked & ~mask
         q, qv = r.thing_q[0], r.thing_v[0]
         whole = torch.cat([place, yaw_quat(yaw)], 1)
         if self.lying:
@@ -863,6 +1060,7 @@ class Whole:
         self._led = torch.where(mask, u() < self.led, self._led)
         self._anew = self._anew | mask
         self._tall = torch.where(mask, r.qpos[:, 2], self._tall)
+        self._tall = torch.where(mask & crouched, self._stand[2], self._tall)
         # What the guide goes by, before the first step says it.
         grips = (self.kind >= GRIPPED) & (self.kind <= OVER)
         self._holds = torch.where(mask, grips, self._holds)
@@ -894,6 +1092,11 @@ class Whole:
         self._half = torch.where(chosen, half, self._half)
         middle = torch.cat([tables[..., :2], tables[..., 3:4] / 2], -1)
         size = torch.stack([tables[..., 4], tables[..., 5], tables[..., 3] / 2], -1)
+        if self.floor:
+            # A table that is the floor has no box: it waits under the floor.
+            none = tables[..., 3] < 1e-3
+            middle[..., 2] = torch.where(none, -1.0, middle[..., 2])
+            size[..., 2] = torch.where(none, 0.01, size[..., 2])
         self.robots.furnish(mask, middle, yaw_quat(tables[..., 2]), size)
         self.robots.shape_things(mask, half[:, None])
 
@@ -1070,7 +1273,7 @@ class Whole:
         arms = self._arm.reshape(2, -1)[self._reaches]
         miss = (self._told.gather(1, arms) - self._reached).abs().mean(1)
         still = (s["thing"] - self._rest).norm(dim=1) < 0.03
-        known = (self.kind == AT) | (self.kind == GRASP) | (self.kind == SHORT)
+        known = ((self.kind == AT) | (self.kind == GRASP) | (self.kind == SHORT)) & ~self._floor
         # It goes on while it holds the thing: else gripping would cost what the pose paid.
         return torch.where(s["gripped"], 1.0, known * still * torch.exp(-miss / 0.15))
 
@@ -1206,15 +1409,20 @@ class Whole:
         # With the thing in its hand, the thing is to come over the mark; before that, the thing
         # is to come within reach, ahead of the trunk.
         reach = at[:, :2] + GRASP_M * front
+        # A thing on the floor is to come beside the feet, where a hand gets down to it.
+        low = ~self._holds & (self._thing()[0][:, 2] < LOW_M) & (self.floor > 0)
+        reach = torch.where(low[:, None], at[:, :2], reach)
         gap = torch.where(self._holds[:, None], self._seeks - thing, thing - reach)
         ahead, aside = (gap * front).sum(1), (gap * left).sum(1)
         # A hand is beside the trunk, so the thing is to come ahead of a shoulder, not the chest.
         side = torch.where(aside < 0, -1.0, 1.0)
         beside = side * (aside.abs() - aside.abs().clamp(*HAND_ASIDE_M))
+        beside = torch.where(low, side * (aside.abs() - aside.abs().clamp(*FLOOR_ASIDE_M)), beside)
         aside = torch.where(self._holds, aside, beside)
         # Nor need it come to the middle of the arm's reach: a step or a turn for that moves
         # the thing from where the arm was going.
         short = ahead - ahead.clamp(ARM_REACH_M[0] - GRASP_M, ARM_REACH_M[1] - GRASP_M)
+        short = torch.where(low, ahead - ahead.clamp(*FLOOR_AHEAD_M), short)
         ahead = torch.where(self._holds, ahead, short)
         far = torch.hypot(ahead, aside)
         # With the thing lower than the table ahead it waits a step away until it is raised.
@@ -1224,6 +1432,14 @@ class Whole:
         # With a hand at the thing the legs stand, and the arm does the rest.
         to_hand = (self._hands() - self._thing()[0][:, None]).norm(dim=-1).amin(1)
         waits = waits | (~self._holds & (to_hand < HAND_AT_M))
+        if self.floor:
+            # Nor does the walk take over legs that are bent low: they stand up first.
+            waits = waits | (at[:, 2] < self._tall - 0.1)
+            # Once it stands where a hand gets down to the thing it stays, until the thing is a
+            # step away: no hand is at a thing on the floor to hold the legs still, and legs
+            # that bend move the trunk, so that walk and bending legs would take turns.
+            self._parked = low & ((far <= 0.06) | (self._parked & (far < 0.15)))
+            waits = waits | self._parked
         # Nor does it walk its knees into a table: the arm does the rest from a step away.
         tables = self._tables
         off = at[:, None, :2] - tables[..., :2]
@@ -1240,7 +1456,7 @@ class Whole:
             [cos * to[..., 0] - sin * to[..., 1], sin * to[..., 0] + cos * to[..., 1]], -1
         )
         before = (torch.nn.functional.normalize(to, dim=-1) * front[:, None]).sum(-1) > 0.6
-        blocking = (edge < STAND_OFF_M) & before
+        blocking = (edge < STAND_OFF_M) & before & (tables[..., 3] > 1e-3)
         blocked = blocking.any(1)
         # On which side the table in its way is: it steps aside along it, away from that side.
         beside = (
@@ -1268,7 +1484,7 @@ class Whole:
         into = deep * torch.where(inner < 0, -1.0, 1.0)[:, None]
         to_edge = thing - GRASP_M * into - at[:, :2]
         skewed = torch.atan2((into * left).sum(1), (into * front).sum(1))
-        seeking = ~self._holds & ~waits & self._on(0, self._thing()[0])
+        seeking = ~self._holds & ~waits & self._on(0, self._thing()[0]) & ~low
         coming = seeking & (to_edge.norm(dim=1) > 0.35)
         turning = seeking & ~coming & (skewed.abs() > 0.5)
         bearing = torch.atan2((to_edge * left).sum(1), (to_edge * front).sum(1))
@@ -1350,11 +1566,14 @@ class Whole:
         v = r.thing_v[0]
         calm = r.qvel[:, v : v + 3].norm(dim=1) < 0.05
         there = stands & (off < self.checks.placed_m)
+        dropped = (bottom < ground - 0.05) | (~over.any(1) & ~gripped & (bottom < 0.25))
         return {
             "thing": thing, "touching": touching, "gripped": gripped, "bottom": bottom,
             "ground": ground, "off": off, "there": there, "stands": stands,
             "placed": there & ~touching.flatten(1).any(1) & calm,
-            "dropped": (bottom < ground - 0.05) | (~over.any(1) & ~gripped & (bottom < 0.25)),
+            # Where things are picked up from the floor, one that lies there is not lost.
+            "dropped": dropped & (self.floor == 0),
+            "floored": ~gripped & (thing[:, 2] < LOW_M),
         }  # fmt: skip
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
@@ -1458,6 +1677,10 @@ class Whole:
         on_the_way = gripped & (s["off"] > 0.3) & ~self._resting
         tucked = on_the_way * (torch.exp(-miss / 0.1) + (1 - miss / 0.5).clamp(min=0)) / 2
         self._settled = s["there"]
+        # With a thing on the floor at its feet the trunk is to come down, not to stay up.
+        bends = s["floored"] & (far < 0.6) & (self.floor > 0)
+        spilt = s["floored"] & ~self._was_low & (self.floor > 0)
+        self._was_low = thing[:, 2] < LOW_M
         follow = 0 * far
         if shown is not None:
             # By how near its own steps bring the legs to where the guide wants them, in radians:
@@ -1577,7 +1800,8 @@ class Whole:
             "itself": w["itself"] * r.touches(boxes=False).clamp(max=5),
             "bumps": w["bumps"] * r.touches(boxes=True).clamp(max=5),
             # Else it sinks down and props itself against the table, and never leaves.
-            "stoop": w["stoop"] * ((self._tall - 0.03 - r.qpos[:, 2]) / 0.1).clamp(0, 1),
+            "stoop": w["stoop"] * ~bends * ((self._tall - 0.03 - r.qpos[:, 2]) / 0.1).clamp(0, 1),
+            "squat": w["squat"] * bends * (1 - (r.qpos[:, 2] - self._low_m).abs() / 0.1).clamp(0),
             "slide": w["slide"] * (slid * down).sum(1).clamp(max=2),
             "pushed": w["pushed"] * moved.clamp(max=0.3),
         }
@@ -1588,7 +1812,7 @@ class Whole:
         dropped = s["dropped"] & ~fell
         # A try that lingers is lost when the thing leaves the mark that it stood on.
         left_mark = self._lingers & self._stood & ~s["there"] & ~fell & ~dropped
-        lost = dropped | left_mark
+        lost = dropped | left_mark | spilt
         reward = torch.where(fell, -10.0, torch.where(lost, -5.0, 0.1 * total)).nan_to_num()
         log = {f"/reward {k}": v.float().nan_to_num().mean() for k, v in parts.items()}
 
@@ -1634,13 +1858,16 @@ class Whole:
 
     def begin(self, kind: str) -> None:
         """Every robot starts anew at one of `KINDS`."""
-        self._begin(KINDS.index(kind))
+        self._begin(KINDS.index(kind), None)
 
-    def _begin(self, kind: int) -> None:
-        shares = self._shares
+    def _begin(self, kind: int, floor: float | None = 0.0) -> None:
+        """`floor`: the share of them whose thing is on the floor, in a practice that has such
+        tries, or None for its own share."""
+        shares, usual = self._shares, self.floor
         self._shares = torch.nn.functional.one_hot(torch.tensor(kind), len(KINDS)).to(shares)
+        self.floor = usual if floor is None or not usual else floor
         self._restart(preflight.everyone(self))
-        self._shares = shares
+        self._shares, self.floor = shares, usual
         self.robots.forward()
 
     def _put(self, at: torch.Tensor) -> None:
@@ -1675,8 +1902,16 @@ class Whole:
             return None
 
         def stands() -> None:
-            self._begin(FAR)
+            # In a practice with things on the floor, a try that began with one there.
+            self._begin(FAR, 1.0)
             self._put(self._mark + torch.tensor([0, 0, 0.001], device=self.device))
+
+        def bent() -> None:
+            """Down at a thing on the floor: in a pose that holds, if the robot has one."""
+            self._begin(AT if self._squats is None else GRASP, 1.0)
+            if self._squats is None:
+                r.qpos[:, 2] = self._low_m
+                r.forward()
 
         def stooped() -> None:
             self._begin(AT)
@@ -1772,6 +2007,7 @@ class Whole:
             "itself": shut,
             "bumps": lambda: preflight.boxed(r, r.feet[0]),
             "stoop": stooped,
+            "squat": bent,
             "slide": sliding,
             "pushed": shoved,
             preflight.SUCCESS: won,
