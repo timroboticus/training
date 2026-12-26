@@ -1014,11 +1014,11 @@ class Whole:
             ahead_m = FLOOR_AHEAD_M[0] + (FLOOR_AHEAD_M[1] - FLOOR_AHEAD_M[0]) * u()
             aside_m = FLOOR_ASIDE_M[0] + (FLOOR_ASIDE_M[1] - FLOOR_ASIDE_M[0]) * u()
             aside_m = aside_m * torch.where(self._reaches == 0, 1.0, -1.0)
-            left = torch.stack([-front[:, 1], front[:, 0]], 1)
-            lies = at + front * ahead_m[:, None] + left * aside_m[:, None]
-            around, _ = self._table(torch.cat([lies - 0.2 * front, front], 1), inward, 0 * inward)
+            sideways = torch.stack([-front[:, 1], front[:, 0]], 1)
+            spot = at + front * ahead_m[:, None] + sideways * aside_m[:, None]
+            around, _ = self._table(torch.cat([spot - 0.2 * front, front], 1), inward, 0 * inward)
             tables[:, 0] = torch.where(here[:, None], around, tables[:, 0])
-            on_floor = torch.cat([lies, rests[:, 2:]], 1)
+            on_floor = torch.cat([spot, rests[:, 2:]], 1)
             place = torch.where(here[:, None], on_floor, place)
             self._furnish(mask, tables, half)
         self._floor = torch.where(mask, lain, self._floor)
