@@ -18,7 +18,7 @@ from training.gpu.train import make_env, practice
 
 Measure = Callable[[Any], dict[str, torch.Tensor]]
 """What to keep of a practice's state, a value for each robot."""
-ENDS = ("won", "fell", "dropped", "late")
+ENDS = ("won", "fell", "dropped", "moved", "late")
 """The ways a try ends, in the order they are counted: a try that won also ran out of time."""
 
 

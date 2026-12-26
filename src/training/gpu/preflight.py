@@ -1,7 +1,8 @@
 """Before practice (ADR 0042): every reward term and the success test of a practice must fire in a
 state made for it. A few robots without spread are put in each state that a practice's `probes()`
-makes, and step once. `--audit` instead reports how big each term is and how often it fires,
-under random actions and scripted ones.
+makes, and step once. What is no term, such as a kind of start, a practice proves in `proofs()`.
+`--audit` instead reports how big each term is and how often it fires, under random actions and
+scripted ones.
 
 python -m training.gpu.preflight configs/x.toml --robot ROBOT.json [--audit]
 """
@@ -20,6 +21,9 @@ import torch
 Probe = Callable[[], torch.Tensor | None]
 """Puts the robots in a state where a term must fire. Returns the actions for the step, if not
 zeros."""
+Proof = Callable[[], bool]
+"""Puts the robots in a state, steps them if it must, and says whether what it is named for
+happened: for what is no term of the reward, such as a kind of start or a way that a try ends."""
 SUCCESS = "success"
 COUNT = 8
 
@@ -64,6 +68,11 @@ def check(env: Any) -> tuple[list[str], list[str]]:
         # The log has NaN as 0 and infinity as the largest float.
         if value == 0 or not math.isfinite(value) or abs(value) > 1e30:
             problems.append(f"{name} doesn't fire where it must: {value}")
+    proofs: dict[str, Proof] = env.proofs() if hasattr(env, "proofs") else {}
+    for name, proof in proofs.items():
+        fresh(env)
+        if not proof():
+            problems.append(f"{name} doesn't happen where it must")
     missing = [t for t, w in weights.items() if w and t not in probes]
     if SUCCESS not in probes:
         missing.append(SUCCESS)
@@ -82,7 +91,10 @@ def run(config: dict[str, Any], robot: dict[str, Any], count: int = COUNT) -> li
     if missing:
         print(f"preflight: no probe for {', '.join(missing)}")
     if not problems:
-        print(f"preflight: {len(env.probes())} probes fire")
+        proofs = len(env.proofs()) if hasattr(env, "proofs") else 0
+        print(
+            f"preflight: {len(env.probes())} probes fire" + f", {proofs} proofs hold" * bool(proofs)
+        )
     return problems
 
 

@@ -22,7 +22,9 @@ STAGES = (
 NEAR_M = 1.0
 """Let go further from the mark than this, the exam calls it lost on the way."""
 FAULTS = ("physics fault: not finite", "physics fault: too fast")
-CAUSES = ("stayed", *FAULTS, "fell: tilted", "fell: low", "dropped", "out of time")
+CAUSES = (
+    "stayed", *FAULTS, "fell: tilted", "fell: low", "dropped", "moved off its mark", "out of time",
+)  # fmt: skip
 SHARES = torch.tensor([0.1, 0.5, 0.9])
 
 
@@ -103,6 +105,7 @@ class Funnel:
             "fell: tilted": fell & at["tilted"],
             "fell: low": fell,
             "dropped": ends.get("dropped", torch.zeros_like(fell)),
+            "moved off its mark": ends.get("moved", torch.zeros_like(fell)),
             "out of time": ends["late"],
         }
         left = m.done & m.first

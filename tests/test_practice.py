@@ -1,5 +1,6 @@
 """What makes practice harder or easier, and the tables of the configs. No simulator."""
 
+import math
 import tomllib
 from pathlib import Path
 
@@ -134,3 +135,17 @@ def test_a_task_of_ones_own() -> None:
     assert (module.__name__, task.__name__) == ("training.gpu.agility", "Agility")
     with pytest.raises(ValueError, match="no task fly"):
         practice("fly")
+
+
+def test_a_table_has_an_edge_and_a_thing_on_its_side_lies_lower() -> None:
+    pytest.importorskip("rsl_rl")
+    from training.gpu.whole import on_its_side, over_table
+
+    table = torch.tensor([[1.0, 2.0, math.pi / 2, 0.4, 0.3, 0.2]])
+    points = torch.tensor([[1.15, 2.0], [1.0, 2.1], [1.25, 2.0]])
+    assert over_table(table, points).tolist() == [True, True, False]
+    assert over_table(table, points, 0.1).tolist() == [False, True, False]
+    half = torch.tensor([[0.03, 0.02, 0.04]])
+    lain = on_its_side(torch.tensor([[0.0, 0.0, 0.44]]), torch.zeros(1), half)
+    assert lain[0, 2] == pytest.approx(0.42)
+    assert lain[0, 3:].norm() == pytest.approx(1.0)
