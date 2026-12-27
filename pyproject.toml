@@ -1,6 +1,6 @@
 [project]
 name = "training"
-version = "0.14.0"
+version = "0.15.0"
 description = "Reinforcement learning for robots built from real parts"
 readme = "README.md"
 requires-python = ">=3.12"
