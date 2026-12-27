@@ -100,6 +100,15 @@ APART_M = 0.12
 # further down, for the thing above its table; the networks kept since practised with that 0.05.
 CLEAR_M = 0.05
 PRESS_M = 0.01
+OWN_GRIP = {
+    "turn_rad": 0.35,
+    "out_m": (0.005, 0.028),
+    "pads_up_m": (-0.005, 0.015),
+    "shut_rad": 0.5,
+}
+"""How a thing sits in a hand that took it by itself, measured over the exam's grips: turned between
+the pads by up to so much, its middle so far out towards the jaw's mouth, the pads so far above its
+middle, and the jaw told so much further shut than where it touches."""
 SETTLE_STEPS = 3
 """For so many decisions a try that begins with the thing in the hand has the thing's weight borne:
 a jaw is slow, and where it begins touching, the contact first pushes it open."""
@@ -467,6 +476,7 @@ class Whole:
         nudged: float = 0.0,
         linger: float = 0.0,
         gazes: bool = False,
+        own_grip: bool = False,
         floor: float = 0.0,
         top_m: tuple[float, float] = TOP_M,
         in_m: tuple[float, float] = IN_M,
@@ -544,6 +554,9 @@ class Whole:
         # The share of tries that go on for `LINGER_S` after the thing has stood on its mark for a
         # second, and are lost if it leaves the mark then: the hand has to go and stay away.
         self.linger = linger
+        # A try that begins with the thing in the hand has it as the robot's own grips leave it,
+        # not square in the middle of the pads: see `OWN_GRIP`.
+        self.own_grip = own_grip
         self.gazes = gazes
         # What these and the kinds of start that came later draw from, so that a practice without
         # them is the same try for try as before there were any.
@@ -892,6 +905,14 @@ class Whole:
         # `let`: the thing stands on its mark and the hand around it has opened.
         wider = 0.03 * (set_down | (kind == GRASP)) + 0.04 * short
         width = 2 * half[:, 0] + wider
+        own = self.own_grip & ((kind == GRIPPED) | (kind == CARRY) | (kind == OVER)) & ~crouched
+        askew = OWN_GRIP["turn_rad"] * (2 * u() - 1) * own
+        # Turned between the pads, a thing is as wide as its corners reach.
+        width = torch.where(
+            own,
+            2 * (half[:, 0] * torch.cos(askew) + 0.5 * half[:, 1] * torch.sin(askew).abs()),
+            width,
+        )
         angle, off_middle = self._clasp(pick, width - 0.001)
         # The bank's poses stand; of a hand at the floor only the width between its pads is known.
         angle = torch.where(crouched, self._hold_angle(side, width - 0.001), angle)
@@ -903,6 +924,10 @@ class Whole:
         jaws_told[which, side] = torch.where(
             crouched, self._hold_angle(side, tight), self._clasp(pick, tight)[0]
         )
+        harder = (jaws_told[which, side] - OWN_GRIP["shut_rad"]).clamp(
+            min=self._low[self._jaws][side]
+        )
+        jaws_told[which, side] = torch.where(own, harder, jaws_told[which, side])
         jaws_told = jaws_told * holding[:, None]
         if missed.any():
             shut = self._hold_angle(side, 2 * half[:, 0] * roll())
@@ -971,6 +996,8 @@ class Whole:
         held_in = torch.minimum(inward, ahead - CLEAR_M)
         into = turned(front, 0.35 * (2 * u() - 1))
         bottom = gap[:, 2] - half[:, 2] + 0.01 * u() + near * self.tiptoe * u()
+        low, high = OWN_GRIP["pads_up_m"]
+        bottom = torch.where(own, gap[:, 2] - half[:, 2] - low - (high - low) * u(), bottom)
         # Half of the short ones have the hand above the thing, where a hand that comes up past
         # the table's edge arrives: its pads up to 6 cm over the thing's top, and beside it.
         above = short & (u() < 0.5)
@@ -1061,6 +1088,8 @@ class Whole:
         in_hand = torch.cat([clasped, (bottom + half[:, 2])[:, None]], 1)
         mouth = torch.nn.functional.normalize(torch.stack([-across[:, 1], across[:, 0]], 1), dim=1)
         mouth = mouth * torch.where((mouth * front).sum(1) < 0, -1.0, 1.0)[:, None]
+        low, high = OWN_GRIP["out_m"]
+        in_hand[:, :2] -= own[:, None] * mouth * (low + (high - low) * u())[:, None]
         ahead_m = torch.where(above, 0.03 * u(), 0.02 + 0.1 * u())
         aside_m = torch.where(above, 0.06 * (2 * u() - 1), 0.04 * (2 * u() - 1) * (ahead_m > 0.08))
         sideways = torch.stack([-mouth[:, 1], mouth[:, 0]], 1)
@@ -1089,7 +1118,7 @@ class Whole:
                 in_hand = torch.where(fits[:, None], moved, in_hand)
                 left = left & ~fits
         place = torch.where(in_reach[:, None], in_hand, rests)
-        yaw = torch.where(in_reach & ~lain, torch.atan2(across[:, 1], across[:, 0]), yaw)
+        yaw = torch.where(in_reach & ~lain, torch.atan2(across[:, 1], across[:, 0]) + askew, yaw)
         if self.floor:
             # Standing at a thing on the floor: it lies where a hand reaches it once the legs
             # bend, on the side of the hand that is to take it.
