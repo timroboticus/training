@@ -361,6 +361,25 @@ practice with a method `matters()` weighs each robot's moments in the copying, a
 
 No outside force ever helps it. The times are for an RTX 4070 Ti.
 
+### Teachers to start from
+
+The best teacher of each skill is published, so that you can copy it into a student of your own or train it further
+without the hours, for `whole` days, that it took:
+
+```sh
+go-task teachers                       # which there are, and how often they succeed
+go-task teachers -- whole-26           # into runs/teacher-whole-26; 26 is the number of joints that it moves
+python -m training.gpu.copy_whole configs/humanoid-whole-shelves.toml --robot runs/robot-hands.json \
+    --teacher runs/teacher-whole-26/policy.bin --name my-student
+go-task gpu:train HANDS=1 -- configs/humanoid-whole-shelves.toml --resume runs/teacher-whole-26/model.pt --name mine
+```
+
+A release chooses them itself. `go-task teachers:pick` gives every run of a skill the same exam
+([`configs/teachers.toml`](configs/teachers.toml)), and those that may be the best a longer one. What was examined once is
+remembered in `runs/`. A teacher replaces the published one only when it is better by more than chance, and one that
+fails half of its tries is not published. Between equal ones, one with a `model.pt`, which can be trained further, comes
+first. [`teachers.json`](teachers.json) says what is published, from which run and in which release.
+
 ### Checked before practice
 
 Each practice says what counts as fallen, gripped, lifted, placed or knelt through `training.gpu.checks`, which finds

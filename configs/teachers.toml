@@ -1,0 +1,38 @@
+# The skills whose best teachers are published with each release (`training.teachers`). Every run of a skill's task takes
+# the exam `config`, at `level`, so that runs count alike whatever they practised.
+#   least: a worse teacher is not published
+#   start: only tries that begin so, for a practice with kinds of start
+#   score: a number that the practice logs, for one whose tries don't succeed or fail
+
+[skills.legs]
+says = "walks and turns as told, on a flat floor"
+config = "configs/humanoid-legs.toml"
+level = 0.8
+
+[skills.getup]
+says = "gets up from any fall"
+config = "configs/humanoid-getup.toml"
+
+[skills.stairs]
+says = "climbs and descends stairs"
+config = "configs/humanoid-stairs.toml"
+level = 0.6
+
+[skills.agility]
+says = "crosses the ninja course: hurdles, gaps, ramps, a beam"
+config = "configs/humanoid-agility.toml"
+level = 0.6
+
+[skills.course]
+says = "finds its way through slaloms and rooms by its camera"
+config = "configs/humanoid-course.toml"
+level = 0.8
+
+[skills.table]
+says = "picks a thing up from a table"
+config = "configs/humanoid-table-pick.toml"
+
+[skills.whole]
+says = "carries a thing from one table to another with its whole body"
+config = "configs/humanoid-whole-shelves.toml"
+start = "far"

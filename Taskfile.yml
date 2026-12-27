@@ -106,6 +106,23 @@ tasks:
     cmds:
       - "{{.WARP}} python -m training.gpu.diagnose {{.CLI_ARGS}}"
 
+  teachers:
+    desc: "The published teachers, or fetch some into runs/ (pass -- [whole-26 ...])"
+    cmds:
+      - "{{.RUN}} python -m training.teachers get {{.CLI_ARGS}}"
+
+  teachers:pick:
+    desc: "Examine every run and choose the best teacher of each skill, as a release does (pass -- --release v0.15.0 [whole])"
+    cmds:
+      - "{{.WARP}} python -m robots_gym.practice runs/robot.json"
+      - "{{.WARP}} python -m robots_gym.practice runs/robot-hands.json --hands"
+      - "{{.WARP}} python -m training.teachers pick {{.CLI_ARGS}}"
+
+  teachers:pack:
+    internal: true
+    cmds:
+      - "{{.RUN}} python -m training.teachers pack {{.CLI_ARGS}}"
+
   humanoid:search:
     desc: "Search for movements that get it up (pass -- configs/humanoid-getup.toml OUT.json)"
     deps: [robots]

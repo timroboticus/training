@@ -1,0 +1,82 @@
+{
+  "legs-26": {
+    "says": "walks and turns as told, on a flat floor",
+    "joints": 26,
+    "went well": 0.645,
+    "trains further": true,
+    "run": "legs-precise",
+    "release": "v0.15.0",
+    "policy": "0cbc756006da4473dd2bf73a1097bdeed4766a20f87568827d68486fc8022319",
+    "file": "9e5f900e0e0546f04dde06a7df72b260afd9bfe4394d7b16b3904275e5c1a8dd"
+  },
+  "legs-24": {
+    "says": "walks and turns as told, on a flat floor",
+    "joints": 24,
+    "went well": 0.607,
+    "trains further": true,
+    "run": "legs-hard",
+    "release": "v0.15.0",
+    "policy": "fb7caedcd392151f0535ebe318559eaf6694d73b6f744038541594a1fbe39728",
+    "file": "4ce40c84a88764f4a66f378ce0da1f2d34b9e943b919fda8b0a0ee16aed6ca62"
+  },
+  "getup-24": {
+    "says": "gets up from any fall",
+    "joints": 24,
+    "went well": 0.775,
+    "trains further": true,
+    "run": "getup-8",
+    "release": "v0.15.0",
+    "policy": "6df33764e728ebaa2f865ec8e28b55bae5105cf97f8fed263e0e0ac702d3101d",
+    "file": "25b0e457b395aeb6fc3747fea757ea2ace0e486bf2e41233c55a4894bc8656b1"
+  },
+  "stairs-24": {
+    "says": "climbs and descends stairs",
+    "joints": 24,
+    "went well": 0.911,
+    "trains further": true,
+    "run": "stairs-3",
+    "release": "v0.15.0",
+    "policy": "763a95e24d68d5cd1e4094e171a87264f1b47537fa9f8b92b2f0cd8d27c8e91e",
+    "file": "7f4e06ec56aae2c59d848f109710dce63bd3ceec0ab0d177602e53c39e16a401"
+  },
+  "agility-26": {
+    "says": "crosses the ninja course: hurdles, gaps, ramps, a beam",
+    "joints": 26,
+    "went well": 0.97,
+    "trains further": true,
+    "run": "agility-hands-1",
+    "release": "v0.15.0",
+    "policy": "574f49bcd5a2baa7a965f1456f3d81fcdd8e7a24b8aa66e73f5ed85130d306bb",
+    "file": "b80f09ba15fb7eda967866962d7f18be500858b20ad9788c436c6976e9c6f71c"
+  },
+  "agility-24": {
+    "says": "crosses the ninja course: hurdles, gaps, ramps, a beam",
+    "joints": 24,
+    "went well": 0.95,
+    "trains further": true,
+    "run": "agility-2",
+    "release": "v0.15.0",
+    "policy": "d3309bb7d97775af5f1ff74594962669d43732ede160bc1c29208f6715b0db5b",
+    "file": "70f54d7c8fc4a180ea68f72ffb55f84932b7a5268d25aa52335cefbd7705ab81"
+  },
+  "course-24": {
+    "says": "finds its way through slaloms and rooms by its camera",
+    "joints": 24,
+    "went well": 0.83,
+    "trains further": true,
+    "run": "course-8",
+    "release": "v0.15.0",
+    "policy": "d468c731da9495f9917918c04226e4dcfe4b965d6ae2992ab25725bbe44824e6",
+    "file": "52428acfb832ffe81231f3909dc580734a87ec08128561124599aa6094e80d1f"
+  },
+  "whole-26": {
+    "says": "carries a thing from one table to another with its whole body",
+    "joints": 26,
+    "went well": 0.85,
+    "trains further": true,
+    "run": "whole-69",
+    "release": "v0.15.0",
+    "policy": "f0dc2bffb7ad11fb50f1ad468f243248499a5252a948b98af54c26d13efc61e8",
+    "file": "69b6ceb14b8ff52c319f0e58496cef6913b970619b5dc86316312144d00ba9e4"
+  }
+}

@@ -51,7 +51,8 @@ class Pilot:
     help that the practice gives while it trains."""
 
     def __init__(self, env: Any, file: Path, own_senses: bool = False, helped: bool = False):
-        self.env, self.network = env, Network(file, env.device)
+        self.env = env
+        self.network: Callable[[torch.Tensor], torch.Tensor] = Network(file, env.device)
         self.senses, self.obs = None, None
         if hasattr(env, "led"):
             env.led = 1.0 if helped else 0.0
