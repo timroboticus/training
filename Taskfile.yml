@@ -118,11 +118,6 @@ tasks:
       - "{{.WARP}} python -m robots_gym.practice runs/robot-hands.json --hands"
       - "{{.WARP}} python -m training.teachers pick {{.CLI_ARGS}}"
 
-  teachers:pack:
-    internal: true
-    cmds:
-      - "{{.RUN}} python -m training.teachers pack {{.CLI_ARGS}}"
-
   humanoid:search:
     desc: "Search for movements that get it up (pass -- configs/humanoid-getup.toml OUT.json)"
     deps: [robots]
