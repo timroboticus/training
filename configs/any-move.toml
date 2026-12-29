@@ -6,6 +6,7 @@ steps_per_env = 24
 net_arch = [128, 128, 64]
 init_std = 0.5
 quiet_start = true
+network_every = 20
 
 [env]
 episode_s = 12.0

@@ -36,9 +36,11 @@ FOLLOWS = 3
 SUBSTEPS = 2
 DECISION_HZ = FOLLOWS_HZ // FOLLOWS
 FRAMES = 3
-CHANGES_RAD, CHANGES_SPEED, MOST = 0.25, 0.2, 4.0
+CHANGES_RAD, CHANGES_SPEED, MOST = 0.4, 0.2, 4.0
 """What an answer of 1 changes: an angle, or the share of a wheel's most speed. And the most."""
-LEAST_MPS, HURRIES = 0.15, 1.6
+LEAST_MPS = 0.15
+CHANGES_BEAT, BEATS = 0.25, (0.4, 1.8)
+"""The last answer of a robot that steps makes its beat quicker or slower."""
 KEEN, OTHERS_KEEN = 50.0, 25.0
 """How much of what is left a joint wants to go in a second."""
 
@@ -185,14 +187,14 @@ class Simple:
         angle = 2 * math.pi * self.beat
         return much * torch.stack([torch.sin(angle), torch.cos(angle)], 1)
 
-    def step(self, wish: torch.Tensor) -> torch.Tensor:
+    def step(self, wish: torch.Tensor, quicker: torch.Tensor | float) -> torch.Tensor:
         """What every joint should do now, after one decision more."""
         goes, turns = wish[:, 0] / self.goes, wish[:, 2] / self.turns
-        dt = torch.maximum(goes.abs(), turns.abs()).clamp(1, HURRIES) / DECISION_HZ
+        dt = 1 / DECISION_HZ
         for name, to in (("ahead", goes), ("turn", turns)):
             now = getattr(self, name)
             setattr(self, name, now + (to.clamp(-1, 1) - now).clamp(-3 * dt, 3 * dt))
-        self.beat = (self.beat + self.beats_per_s * dt) % 1.0
+        self.beat = (self.beat + self.beats_per_s * quicker * dt) % 1.0
         out = self.r.at_rest.expand(self.r.count, -1).clone()
         if len(self.at):
             much = torch.maximum(self.ahead.abs(), self.turn.abs())[:, None]
@@ -251,8 +253,8 @@ class Move:
 
     CHECKS = Checks(fallen_up=0.5, fallen_share=0.35)
     REWARD = {
-        "alive": 0.5, "speed": 1.5, "turning": 1.0, "upright": -3.0, "wobble": -0.05, "bounces": -0.5,
-        "still": -0.5, "jerk": -0.02, "smooth": -0.01, "change": -0.01,
+        "alive": 0.5, "speed": 1.5, "turning": 1.0, "upright": -3.0, "wobble": -0.05,
+        "bounces": -0.5, "still": -0.5, "jerk": -0.02, "smooth": -0.01, "change": -0.01,
         "effort": -0.1, "limits": -1.0,
     }  # fmt: skip
     PACE = Pace(start=(0.2, 0.6), up=0.1, down=0.05, resumed=(0.3, 1.0))
@@ -277,10 +279,12 @@ class Move:
         self.simple = Simple(robot, r)
         self.device = d = r.device
         every, own = len(r.joints), len(r.moved)
-        self.num_envs, self.num_actions, self.cfg = num_envs, own, {}
+        self._steps = len(self.simple.at) > 0
+        answers = own + self._steps
+        self.num_envs, self.num_actions, self.cfg = num_envs, answers, {}
         mirror = self._mirrors()
         self.symmetric = mirror is not None
-        each, moved, rhythm = mirror or (same, same, same)
+        each, moved, answered, rhythm = mirror or (same, same, same, same)
         row = Row(
             ("wish", 3, signs(d, 1, -1, -1)),
             ("gyro", 3, signs(d, -1, 1, -1)),
@@ -289,7 +293,7 @@ class Move:
             ("angles", every, each),
             ("speeds", every, each),
             ("simply", own, moved),
-            ("last", own, moved),
+            ("last", answers, answered),
         )
         critic = row + Row(
             ("speed", 3, signs(d, 1, -1, -1)),
@@ -297,7 +301,7 @@ class Move:
             ("torques", every, each),
             ("height and friction", 2, same),
         )
-        self.observed = Observed(Row(row.times(FRAMES)), critic, moved)
+        self.observed = Observed(Row(row.times(FRAMES)), critic, answered)
         self.max_episode_length = int(episode_s * DECISION_HZ)
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long, device=d)
         self.noise = 1.0 if spread else 0.0
@@ -311,15 +315,15 @@ class Move:
         def per_env(*shape: int) -> torch.Tensor:
             return torch.zeros(num_envs, *shape, device=d)
 
-        self._last, self._before = per_env(own), per_env(own)
+        self._last, self._before = per_env(answers), per_env(answers)
         self._wish, self._going, self._off = per_env(3), per_env(3), per_env()
         self.level = Level(num_envs, d, self.PACE.changed(curriculum))
         self._restart(torch.ones(num_envs, dtype=torch.bool, device=d))
         r.forward()
         self._frames = self._row()[:, None].repeat(1, FRAMES, 1)
 
-    def _mirrors(self) -> tuple[Mirror, Mirror, Mirror] | None:
-        """How all joints, those that move here and the rhythm look in a mirror."""
+    def _mirrors(self) -> tuple[Mirror, Mirror, Mirror, Mirror] | None:
+        """How all joints, those that move here, the answers and the rhythm look in a mirror."""
         r, s = self.robots, self.simple
         found = twins(r.host, [j["name"] for j in r.joints])
         if not found:
@@ -346,7 +350,10 @@ class Move:
         # Of the wheels only the speeds are seen, which have the same signs as angles.
         each = swapped(other, sign)
         own = swapped([moved.index(other[i]) for i in moved], [sign[i] for i in moved])
-        return each, own, negated if turns == {1} else same
+        beat = [len(moved)] if self._steps else []
+        places = [moved.index(other[i]) for i in moved] + beat
+        answers = swapped(places, [sign[i] for i in moved] + [1.0] * len(beat))
+        return each, own, answers, negated if turns == {1} else same
 
     def _restart(self, mask: torch.Tensor) -> None:
         r, n = self.robots, self.num_envs
@@ -388,7 +395,10 @@ class Move:
     def _row(self) -> torch.Tensor:
         """What it remembers of each moment. Its simple way goes on by one decision."""
         r = self.robots
-        self._simply = self.simple.step(self._wish)[:, r.moved]
+        quicker = 1 + CHANGES_BEAT * self._last[:, -1] if self._steps else 1.0
+        if isinstance(quicker, torch.Tensor):
+            quicker = quicker.clamp(*BEATS)
+        self._simply = self.simple.step(self._wish, quicker)[:, r.moved]
         fastest, start, by_speed = self._turns
         simply = torch.where(by_speed, self._simply / fastest, self._simply - start)
 
@@ -448,7 +458,7 @@ class Move:
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         r = self.robots
         whole = actions.clamp(-MOST, MOST)
-        target = self._simply + self._changes * whole
+        target = self._simply + self._changes * whole[:, : len(r.moved)]
         r.wanted[:, r.moved] = torch.minimum(torch.maximum(target, self._low), self._high)
         self._others()
         r.step()

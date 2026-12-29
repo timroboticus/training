@@ -187,7 +187,7 @@ def train(
         if hasattr(env, "after_round"):
             for name, value in env.after_round().items():
                 runner.logger.writer.add_scalar(name.lstrip("/"), value, iteration)
-        if iteration % 50 == 0:
+        if iteration % config.get("network_every", 50) == 0:
             save_network(runner.alg.get_policy(), run / "policy.bin")
         if unfired := watch(runner.logger.ep_extras):
             print(f"{run}: stops, as {', '.join(unfired)} never paid in {watch.iterations} rounds")

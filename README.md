@@ -468,7 +468,7 @@ doesn't have is an error.
 
 - `[reward]`: the weight of each term, by the name that the logs show after `/reward`.
 - `[checks]`: thresholds of `training.gpu.checks.Checks`, such as `fallen_up` or `lifted_m`.
-- `[curriculum]`: for agility, course, duck, legs, table and stairs, how each robot's level moves: `start` (a range),
+- `[curriculum]`: for agility, course, duck, legs, move, table and stairs, how each robot's level moves: `start` (a range),
   `up` after an episode that went well, `down` after one that didn't (or `target`, the share that should go well),
   `resumed` (a range, for `--resume`) and `redraw_at_top`. For getting up, how its starts are drawn: `target`,
   `forget`, `spread`, `next`, `family` and `resumed`.
@@ -504,6 +504,31 @@ go-task duck:eval                                           # each wish 50 times
 ```
 
 Not practised yet, so there are no results.
+
+## Any robot that moves
+
+`gpu/move.py` teaches a robot that nobody here knows, on however many legs or wheels, to go where it is told: ahead,
+aside and turning. It is for robots that people snap together, so it has no teacher and no recorded movements. Its
+file says how it goes the simple way, a walk to a beat or wheels that roll as the order says. The network begins
+with exactly that and learns what to change about it, and how quick the beat should be. Orders change all the time,
+shoves come, robots and floors differ, and joints that it doesn't move, such as those of arms, go anywhere.
+
+```sh
+python -m training.gpu.train configs/any-move.toml --robot tests/data/four-legs.json --name four-legs --minutes 5
+```
+
+Such a file is a dictionary with
+
+- `mjcf`: the robot alone on a floor, its joints where they start, in MuJoCo's XML format.
+- `joints`, in the order of the robot's command: `name`, `stiffness_nm_per_rad`, `damping_nm_s_per_rad`,
+  `torque_limit_nm`, `gear_efficiency`, `start_rad`, `limits_rad` (or null), `by_speed` for a wheel, `fastest_rad_s` (the
+  program's limit), `hurry_rad_s2` (how fast a wheel gets faster), `free_rad_s` (the motor's speed without a load) and
+  `moves`: whether the network moves it.
+- `walk`: `beats_per_s`, `goes_mps` and `turns_rad_s` (what whole steps bring), `strides` (`joint`, `middle`, `strides`, `lifts`,
+  `ahead`, `side`) and `wheels` (`joint`, `at` and `rolls_m`, to the right and ahead).
+- `fastest`: the largest orders, ahead and to the left in m/s and turning left in rad/s.
+
+A robot whose left and right are alike is found out from its shape, and learns both sides at once.
 
 ## The robot arm
 
