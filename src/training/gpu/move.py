@@ -69,8 +69,8 @@ class Movers(Batch):
         self.host.opt.timestep = 1 / (FOLLOWS_HZ * SUBSTEPS)
         for i, joint in enumerate(joints):
             if joint["by_speed"]:
-                # The integral part of the real drive's control makes up for what a load costs.
-                gain = joint["damping_nm_s_per_rad"] + 0.05 * joint["stiffness_nm_per_rad"]
+                # What its stiffness adds is worked out in `step`.
+                gain = joint["damping_nm_s_per_rad"]
                 self.host.actuator_gainprm[i, 0] = gain
                 self.host.actuator_biasprm[i, 1:3] = 0, -gain
         lost = [j["torque_limit_nm"] / j["free_rad_s"] for j in joints]
@@ -109,6 +109,11 @@ class Movers(Batch):
         self.wanted = self.target.clone()
         """What was decided. The drives' targets follow."""
         self._told, self._told_speed = self.target.clone(), torch.zeros_like(self.target)
+        self._lag = torch.zeros_like(self.target)
+        """How far a wheel is behind where it would be without a load."""
+        stiffness = numbers([j["stiffness_nm_per_rad"] for j in joints])
+        damping = numbers([j["damping_nm_s_per_rad"] for j in joints]).clamp(min=1e-6)
+        self._most_lag, self._makes_up = self.limits / stiffness, stiffness / damping
         self._gravity = p.own("opt.gravity")
         self.zero_off = torch.zeros(count, len(joints), device=d)
         self.tilt_off = torch.zeros(count, 3, device=d)
@@ -120,6 +125,10 @@ class Movers(Batch):
             low, high = FRICTION
             self.friction = low + (high - low) * torch.rand(count, 1, device=d)
             p.own("geom_friction")[..., 0] *= self.friction
+            # A stronger wheel doesn't turn faster.
+            rolls = [i for i, j in enumerate(joints) if j["by_speed"]]
+            if rolls:
+                p.own("actuator_biasprm")[:, rolls, 2] = -p.own("actuator_gainprm")[:, rolls, 0]
 
     def step(self) -> None:
         step_s = 1 / FOLLOWS_HZ
@@ -132,7 +141,10 @@ class Movers(Batch):
             speed = self._told_speed + (wanted - self._told_speed).clamp(-more, more)
             self._told_speed = torch.where(self.by_speed, 0.0, speed)
             self._told = torch.where(self.by_speed, rolls, self._told + speed * step_s)
-            self.target.copy_(self._told + torch.where(self.by_speed, 0.0, self.zero_off))
+            lag = self._lag + (self._told - self.speeds) * step_s
+            self._lag = lag.clamp(-self._most_lag, self._most_lag)
+            off = torch.where(self.by_speed, self._makes_up * self._lag, self.zero_off)
+            self.target.copy_(self._told + off)
             super().step()
 
     def restart(self, mask: torch.Tensor, qpos: torch.Tensor, qvel: torch.Tensor) -> None:
@@ -140,6 +152,7 @@ class Movers(Batch):
         rows = mask[:, None]
         self._told = torch.where(rows, rest, self._told)
         self._told_speed = torch.where(rows, 0.0, self._told_speed)
+        self._lag = torch.where(rows, 0.0, self._lag)
         self.wanted = torch.where(rows, rest, self.wanted)
         self.place(mask, qpos, qvel, rest)
 
