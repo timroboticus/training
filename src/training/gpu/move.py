@@ -9,8 +9,7 @@ The robot's file has what `Duck` and `Legs` get from `practice()`, `mjcf` and `j
 - `walk`: the simple way. `strides` swing a joint with the beat, `wheels` roll.
 - `fastest`: orders go up to this.
 
-The program that runs the network on the robot is `pilot.rs` in the game Clankers, and does the
-same in its own simulator."""
+The program that runs the network on the robot has to do the same as `Movers` with its answers."""
 
 import math
 from typing import Any
