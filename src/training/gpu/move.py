@@ -320,6 +320,7 @@ class Move:
         self.noise = 1.0 if spread else 0.0
         self.fastest = torch.tensor(robot["fastest"], device=d)
         self._scale = self.fastest.clamp(min=0.1)
+        self._thrift = torch.where(r.by_speed, 0.2, 1.0)
         self._changes = torch.where(r.by_speed, CHANGES_SPEED * r.fastest, CHANGES_RAD)[r.moved]
         self._low = torch.where(r.by_speed, -r.fastest, r.low)[r.moved]
         self._high = torch.where(r.by_speed, r.fastest, r.high)[r.moved]
@@ -565,7 +566,8 @@ class Move:
             "jerk": w["jerk"] * (whole - self._last).square().sum(1),
             "smooth": w["smooth"] * (whole - 2 * self._last + self._before).square().sum(1),
             "change": w["change"] * whole.square().sum(1),
-            "effort": w["effort"] * (r.torques / r.limits).square().sum(1),
+            # Wheels that scrape sideways as a robot turns need all of their torque.
+            "effort": w["effort"] * ((r.torques / r.limits).square() * self._thrift).sum(1),
             "limits": w["limits"] * (beyond * turning).sum(1),
         }
         total = sum(parts.values())

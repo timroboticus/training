@@ -526,7 +526,8 @@ Such a file is a dictionary with
   `moves`: whether the network moves it.
 - `walk`: `beats_per_s`, `goes_mps` and `turns_rad_s` (what whole steps bring), `strides` (`joint`, `middle`, `strides`, `lifts`,
   `ahead`, `side`) and `wheels` (`joint`, `at` and `rolls_m`, to the right and ahead).
-- `fastest`: the largest orders, ahead and to the left in m/s and turning left in rad/s.
+- `fastest`: the largest orders, ahead and to the left in m/s and turning left in rad/s. Not far more than it can
+  do: a rover that was told to turn twice as fast as it could gave up on turning.
 
 A robot whose left and right are alike is found out from its shape, and learns both sides at once.
 
