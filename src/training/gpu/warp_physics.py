@@ -32,8 +32,8 @@ def _drive(
     delay: wp.array[int],
     before: wp.array2d[float],
     after: wp.array2d[float],
-    nm_per_volt: float,
-    nm_per_rad_s: float,
+    nm_per_volt: wp.array[float],
+    nm_per_rad_s: wp.array[float],
     volts: wp.array[float],
     most: wp.array[float],
     speed_at: wp.array[int],
@@ -44,8 +44,8 @@ def _drive(
     """The target after a delay, and what the servo can pull at its speed and voltage."""
     world, i = wp.tid()
     ctrl[world, i] = after[world, i] if substep >= delay[world] else before[world, i]
-    stalled = nm_per_volt * volts[world]
-    lost = nm_per_rad_s * qvel[world, speed_at[i]]
+    stalled = nm_per_volt[i] * volts[world]
+    lost = nm_per_rad_s[i] * qvel[world, speed_at[i]]
     limit = most[i]
     force[world, i] = wp.vec2(
         wp.clamp(-stalled - lost, -limit, limit), wp.clamp(stalled - lost, -limit, limit)
@@ -77,7 +77,10 @@ class WarpPhysics(Physics):
             self._volts = wp.full(count, 7.4, dtype=float)
             if servo:
                 speed_at = host.jnt_dofadr[host.actuator_trnid[:, 0]]
-                self._most = wp.array(np.array(servo.most_nm, np.float32), dtype=float)
+                self._most, self._per_volt, self._per_rad_s = (
+                    wp.array(np.array(servo.each(values), np.float32), dtype=float)
+                    for values in (servo.most_nm, servo.nm_per_volt, servo.nm_per_rad_s)
+                )
                 self._speed_at = wp.array(speed_at.astype(np.int32), dtype=int)
         self.target = wp.to_torch(self._new)
         self.delay = wp.to_torch(self._delay)
@@ -118,8 +121,7 @@ class WarpPhysics(Physics):
         for substep in range(self.substeps):
             timing = [substep, self._delay, self._old, self._new]
             if self.servo:
-                s = self.servo
-                inputs = [*timing, s.nm_per_volt, s.nm_per_rad_s, self._volts, self._most]
+                inputs = [*timing, self._per_volt, self._per_rad_s, self._volts, self._most]
                 inputs += [self._speed_at, self.data.qvel]
                 outputs = [self.data.ctrl, self.model.actuator_forcerange]
                 wp.launch(_drive, self._new.shape, inputs, outputs, device=self._where)

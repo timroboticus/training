@@ -31,6 +31,7 @@ TASKS = {
     "getup": "training.gpu.getup:GetUp",
     "kneel": "training.gpu.kneel:Kneel",
     "legs": "training.gpu.legs:Legs",
+    "move": "training.gpu.move:Move",
     "pick": "training.gpu.pick:Pick",
     "roam": "training.gpu.roam:Roam",
     "stairs": "training.gpu.stairs:Stairs",
@@ -136,7 +137,10 @@ def train(
     shutil.copy(robot_path, run / "robot.json")
     config["num_envs"] = num_envs(config, robot, run)
     env = make_env(config, robot)
-    runner = OnPolicyRunner(env, runner_config(config), str(run), device=str(env.device))
+    settings = runner_config(config)
+    if not getattr(env, "symmetric", True):
+        settings["algorithm"]["symmetry_cfg"] = None
+    runner = OnPolicyRunner(env, settings, str(run), device=str(env.device))
     critic_s = 30 if resume else 0
     if config.get("quiet_start") and not resume:
         last = [p for n, p in runner.alg.get_policy().named_parameters() if n.startswith("mlp")]

@@ -221,8 +221,8 @@ class MujocoPhysics(Physics):
         if self.servo:
             s = self.servo
             qvel = self._state[:, self._at["qvel"]][:, self._speed_at]
-            stalled = s.nm_per_volt * self.volts.numpy()[:, None]
-            lost = s.nm_per_rad_s * qvel
+            stalled = np.array(s.each(s.nm_per_volt)) * self.volts.numpy()[:, None]
+            lost = np.array(s.each(s.nm_per_rad_s)) * qvel
             force = np.clip(
                 np.stack([-stalled - lost, stalled - lost], -1), -self._most, self._most
             )

@@ -16,11 +16,14 @@ import torch
 @dataclass(frozen=True)
 class Servo:
     """Drives that pull at most their voltage times `nm_per_volt`, less their speed times
-    `nm_per_rad_s`, and never more than `most_nm`, one for each actuator."""
+    `nm_per_rad_s`, and never more than `most_nm`: one number for each actuator, or one for all."""
 
-    nm_per_volt: float
-    nm_per_rad_s: float
+    nm_per_volt: float | list[float]
+    nm_per_rad_s: float | list[float]
     most_nm: list[float]
+
+    def each(self, values: float | list[float]) -> list[float]:
+        return values if isinstance(values, list) else [values] * len(self.most_nm)
 
 
 @dataclass(frozen=True)
