@@ -153,6 +153,9 @@ def differ(base: dict, run: dict) -> dict[str, dict]:
         return (told["settings"] or {}) | code | {"command": command}
 
     old, new = table(base), table(run)
+    if base["settings"] is None:
+        # A baseline that was never trained has no settings to differ in: it is the lesson itself.
+        old, new = ({"command": told["command"]} for told in (old, new))
     return {
         key: {"baseline": old.get(key), "run": new.get(key)}
         for key in sorted(old.keys() | new.keys())

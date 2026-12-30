@@ -166,6 +166,9 @@ def run(folder: Path, lab: Lab | None = None) -> dict:
         "never_moved": still,
     }
     asked = ("started", "ended", "settings", "code", "machine", "network", "curves", "study")
+    if not found["settings"] and not found["network"]:
+        # Something that was only measured, such as a robot before any lesson.
+        asked = ("started", "code", "machine")
     found["missing"] = [k for k in asked if found[k] is None]
     if not found["exams"]:
         found["missing"].append("exams")

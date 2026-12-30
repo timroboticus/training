@@ -156,7 +156,7 @@ def results(name: str, study: dict) -> list[str]:
                 f"of {over['baselines']} baselines are better on average.",
                 "",
             ]
-        ends = {r["name"]: r["exams"][exam].get("verdicts") for r in study["runs"].values()}
+        ends = {r["name"]: r["exams"].get(exam, {}).get("verdicts") for r in study["runs"].values()}
         for run, verdicts in ends.items():
             if verdicts:
                 told = ", ".join(f"{count} {verdict}" for verdict, count in verdicts.items())
