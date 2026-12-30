@@ -70,7 +70,7 @@ def look_for(report: dict) -> list[str]:
 
 def brief(report: dict, theories: dict, read: dict, refused: list[str] | None = None) -> str:
     def block(title: str, found: object) -> str:
-        return f"## {title}\n\n```json\n{json.dumps(found, indent=1)}\n```\n"
+        return f"## {title}\n\n```json\n{json.dumps(found, separators=(',', ':'))}\n```\n"
 
     parts = [
         RULES,

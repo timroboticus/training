@@ -25,7 +25,8 @@ def numbers(found: Any) -> set[float]:
     if isinstance(found, bool) or found is None:
         return set()
     if isinstance(found, int | float):
-        return {float(found)}
+        # Without its sign: "8.25 fewer" says -8.25.
+        return {abs(float(found))}
     if isinstance(found, str):
         return {float(n) for n in re.findall(r"\d+(?:\.\d+)?", found)}
     values = found.values() if isinstance(found, dict) else found

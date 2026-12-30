@@ -63,11 +63,21 @@ def method(name: str, study: dict) -> list[str]:
     lines = [f"### {name}", "", f"Question: {study['question'] or 'not written down'}", ""]
     if study["expects"]:
         lines += [f"Expected: {study['expects']}", ""]
+    if study["known"]:
+        lines += [f"Known beforehand: {study['known']}", ""]
+    hows = {
+        (exam, told["how"])
+        for run in study["runs"].values()
+        for exam, told in run["exams"].items()
+        if told.get("how")
+    }
+    lines += [f"- `{exam}`: {how}" for exam, how in sorted(hows)] + ([""] if hows else [])
     for number, theory in study["tests"].items():
         lines += [f"Tries {number} ({theory['state']}): {theory['says']}", ""]
     rows = []
     for run in study["runs"].values():
-        ended, machine = run["ended"] or {}, run["machine"] or {}
+        ended = run["ended"] or {}
+        machine = study["same_in_every_run"].get("machine", {}) | (run["machine"] or {})
         rows.append(
             [
                 run["name"],
@@ -218,7 +228,9 @@ def markdown(report: dict, reasoning: dict | None = None, refused: list[str] | N
             lines += results(name, study)
         lines += ["## To be careful about", ""]
         for name, study in report["studies"].items():
-            lines += [f"- {name}, {c['about']}: {c['says']}" for c in study["cautions"]]
+            for c in study["cautions"]:
+                about = ", ".join(c["about"][:6]) + (" and others" if len(c["about"]) > 6 else "")
+                lines.append(f"- {c['says']} ({name}: {len(c['about'])}: {about})")
         lines.append("")
     if reasoning:
         lines += reasoned(reasoning)

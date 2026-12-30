@@ -229,10 +229,12 @@ go-task theories                                # what is thought so far, and wh
 
 - A **study** is a question with its runs, so that runs that published nothing are reported too.
   `studies/NAME.toml` has what nobody can work out afterwards: `question`, `expects` (what you think will come
-  out), `baseline` (the run the others are held against), `exam` (the one that decides), `tests` (theories it
+  out), `known` (what is known beforehand and can't be measured), `baseline` (the run the others are held against), `exam` (the one that decides), `tests` (theories it
   tries) and `runs` (names or patterns, besides the runs started with `--study NAME`). `--study` of a name
   without a file refuses. A study of several robots has a `[groups.NAME]` for each, with a `baseline` and `runs`
   of its own. Runs that differ from their baseline in the same way but for a `seed` are tries of the same thing.
+- An exam's file may say `how` it was taken, in a sentence, where that isn't plain from its name; the report
+  repeats it.
 - An exam whose records have no `outcome` is measured: their `value` counts, in the file's `unit`, and the report
   gives the mean and where it likely is (two standard errors). So anything that makes
   `runs/x/exams/NAME.json` can be reported, also what another project measures, such as a game.
@@ -245,8 +247,10 @@ go-task theories                                # what is thought so far, and wh
   was not recorded, which is never guessed), `baselines` (the baseline of each run), `differ` (what is not the
   same in a run and its baseline: settings, commits, the command), `arms` (the runs that are tries of the same
   thing), `compare` (each run against its baseline in each exam both took: the difference, how far chance
-  reaches, and on the same tries those that got better or worse, with the sign test), `across` (each exam over
-  all runs: how many came out better, worse or within chance, and for how many baselines) and `cautions`. A
+  reaches, and on the same tries those that got better or worse, with the sign test; numbers measured on the very same
+  tries are held against each other try by try), `across` (each exam over
+  all runs: how many came out better, worse or within chance, and for how many baselines), `cautions`, and
+  `same_in_every_run` (settings, packages, machine and commits that no run differs in, said once). A
   release's report also has a `card` for every network it publishes: what it does, its exam, its size, what it
   came from, the kinds of try it passes least, and the one published before it. The folders of whoever ran it
   and the computer's name are left out.

@@ -13,7 +13,7 @@ from robots_gym.scenarios import likely_range
 from training.lab.registry import Lab, sha, size
 from training.report.compare import curves, flat, settings
 
-HOME = re.compile(r"/(?:home|Users)/[^/\s\"']+/")
+HOME = re.compile(r"/(?:(?:home|Users)/[^/\s\"']+|root)/")
 
 
 def clean(found: Any) -> Any:
@@ -65,7 +65,10 @@ def kept_exam(file: Path) -> dict:
         return measure([r["value"] for r in records]) | {
             "source": "exams",
             "unit": told.get("unit"),
-            "kinds": {k: measure([r["value"] for r in some]) for k, some in kinds.items()},
+            "how": told.get("how"),
+            "kinds": {k: measure([r["value"] for r in some]) for k, some in kinds.items()}
+            if len(kinds) > 1
+            else {},
             "outcomes": {f"{r['kind']} {r['seed']}": r["value"] for r in records},
         }
 
@@ -74,6 +77,7 @@ def kept_exam(file: Path) -> dict:
 
     return share(passed(records), len(records)) | {
         "source": "exams",
+        "how": told.get("how"),
         "kinds": {kind: share(passed(some), len(some)) for kind, some in kinds.items()},
         "outcomes": {f"{r['kind']} {r['seed']}": r["outcome"] == "pass" for r in records},
     }

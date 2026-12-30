@@ -29,6 +29,8 @@ from training.report import checks, facts, theories
 SKELETON = """question = ""
 # What you expect to see, and what would speak against it.
 expects = ""
+# What is known beforehand and can't be measured: how the exam is taken, what the robots are.
+known = ""
 # Theories of reports/theories.json that it tries.
 tests = []
 # The run that the others are held against, and the exam that decides.
@@ -109,6 +111,14 @@ def against(base: dict, new: dict) -> dict:
             "no_longer_passes": lost,
             "by_chance": round(by_chance(won, lost), 3),
         }
+        # Measured on the very same tries, a run is held against the baseline try by try: what
+        # differs from one try to the next is then no part of chance.
+        paired = "mean" in new and len(both) == base["tries"] == new["tries"] and len(both) > 1
+        if paired:
+            apart = facts.measure([new["outcomes"][k] - base["outcomes"][k] for k in both])
+            found["chance"] = round(2 * apart["spread"] / math.sqrt(len(both)), 4)
+            found["beyond_chance"] = abs(b - a) > found["chance"]
+        found["try_by_try"] = paired
     return found
 
 
@@ -173,6 +183,23 @@ def arms(differs: dict[str, dict], baselines: dict[str, str | None]) -> list[lis
     return list(found.values())
 
 
+SHARED = ("settings", "packages", "machine", "code")
+
+
+def shared(runs: dict[str, dict]) -> dict[str, dict]:
+    """What is the same in every run that has it, said once and taken out of each run."""
+    found = {}
+    for key in SHARED:
+        tables = [run[key] for run in runs.values() if run[key]]
+        if len(tables) < 2:
+            continue
+        found[key] = {k: v for k, v in tables[0].items() if all(t.get(k) == v for t in tables)}
+        for run in runs.values():
+            if run[key]:
+                run[key] = {k: v for k, v in run[key].items() if k not in found[key]}
+    return found
+
+
 def report(
     name: str,
     runs: Path = Path("runs"),
@@ -202,6 +229,7 @@ def report(
         "made": time.strftime("%Y-%m-%d"),
         "question": asked.get("question") or None,
         "expects": asked.get("expects") or None,
+        "known": asked.get("known") or None,
         "tests": {t: known[t] for t in asked.get("tests", []) if t in known},
         "baselines": baselines,
         "exam": asked.get("exam") or None,
@@ -213,4 +241,5 @@ def report(
         "hours": round(sum(r["ended"]["minutes"] for r in ended) / 60, 1) if ended else None,
     }
     made["cautions"] = checks.cautions(made, lab)
+    made["same_in_every_run"] = shared(found)
     return made

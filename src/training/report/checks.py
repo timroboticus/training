@@ -10,10 +10,12 @@ LOOKS = 20
 
 
 def cautions(study: dict, lab: Lab | None = None) -> list[dict]:
-    found: list[dict] = []
+    found: dict[tuple[str, str], dict] = {}
 
     def say(about: str, kind: str, says: str) -> None:
-        found.append({"about": about, "kind": kind, "says": says})
+        """The same thing about many runs is said once, with their names."""
+        told = found.setdefault((kind, says), {"about": [], "kind": kind, "says": says})
+        told["about"].append(about)
 
     runs, baselines, decides = study["runs"], study["baselines"], study["exam"]
     if not study["question"]:
@@ -76,4 +78,4 @@ def cautions(study: dict, lab: Lab | None = None) -> list[dict]:
         looks = sum(r["set"] == "held-out" for r in lab.results())
         if looks > LOOKS:
             say("study", "held-out worn", f"the held-out seeds were looked at {looks} times")
-    return found
+    return list(found.values())
