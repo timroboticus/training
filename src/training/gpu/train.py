@@ -140,6 +140,7 @@ def train(
     settings = runner_config(config)
     if not getattr(env, "symmetric", True):
         settings["algorithm"]["symmetry_cfg"] = None
+    limit_s, began = 60 * (minutes or config["minutes"]), time.monotonic()
     runner = OnPolicyRunner(env, settings, str(run), device=str(env.device))
     critic_s = 30 if resume else 0
     if config.get("quiet_start") and not resume:
@@ -155,13 +156,24 @@ def train(
         for value in runner.alg.get_policy().parameters():
             value.requires_grad_(False)
         curriculum.resumed(env)
+    elif config.get("teacher"):
+        from training.gpu import move_any
+
+        # The critic needs a moment to find out what such a network is worth.
+        critic_s = 15
+        teacher = move_any.Teacher(Path(config["teacher"]), robot, env)
+        policy, seconds = runner.alg.get_policy(), config.get("teacher_s", 40.0)
+        off = move_any.head_start(env, policy, teacher, seconds, time.monotonic)
+        print(f"{run}: after its head start it is {off:.2f} off its teacher")
+        save_network(runner.alg.get_policy(), run / "policy.bin")
+        for value in runner.alg.get_policy().parameters():
+            value.requires_grad_(False)
     # Some actions can't bear as much noise as others.
     most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device=env.device)
     card = gpu_share()
     if env.device.type == "cuda":
         torch.cuda.set_per_process_memory_fraction(card, env.device.index or 0)
-    limit_s = 60 * (minutes or config["minutes"])
-    began = rested = time.monotonic()
+    learning = rested = time.monotonic()
     watch = preflight.Watch(env.weights, config.get("unfired_iterations", UNFIRED_ITERATIONS))
 
     class OutOfTime(Exception):
@@ -176,7 +188,7 @@ def train(
         spread = runner.alg.get_policy().distribution.std_param
         spread.data.copy_(torch.minimum(spread.data, most))
         # A network that came from elsewhere is kept until the critic knows what it is worth.
-        learns = time.monotonic() - began > critic_s
+        learns = time.monotonic() - learning > critic_s
         for value in runner.alg.get_policy().parameters():
             if learns and not value.requires_grad:
                 # A network that doesn't change drives the adaptive rate up to its limit, and the
