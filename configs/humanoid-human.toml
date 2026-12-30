@@ -1,0 +1,77 @@
+# The humanoid learns to walk and run as a human does, going on from the teacher for the agility course.
+task = "training.gpu.practice.human:Human"
+minutes = 75
+num_envs = 4096
+steps_per_env = 24
+net_arch = [512, 256, 128]
+init_std = 0.4
+quiet_start = true
+
+[env]
+episode_s = 24.0
+# Most of them on level ground, where the look counts in full.
+flat = 0.5
+# Of those that walk ahead there, the share at 1.0 to 1.8 m/s: the run is what isn't human yet.
+fast = 0.5
+
+[env.shares]
+sprint = 6
+
+[env.torque_limits_nm]
+mad-m6c12-150kv = 12.0
+mad-5010-110kv = 8.0
+
+[ppo]
+learning_rate = 1e-3
+schedule = "adaptive"
+desired_kl = 0.01
+gamma = 0.99
+lam = 0.95
+entropy_coef = 0.002
+num_learning_epochs = 4
+num_mini_batches = 4
+
+[reward]
+speed = 2.0
+fast = 4.0
+flight = 4.0
+over = 20.0
+progress = 1.5
+turning = 0.75
+# A human's trunk hardly leans: with -4 it leaned 8 degrees at a slow walk.
+upright = -8.0
+wobble = -0.05
+# The stride's clock sets the rhythm: `even` pays for feet that are down when a human's are.
+strides = 0.0
+hanging = -0.3
+jerk = -0.006
+smooth = -0.003
+torque = -0.03
+limits = -1.0
+itself = -0.2
+# Feet pass each other closely in a human's walk.
+narrow = -0.5
+# The arms swing: moving them costs nothing.
+arms = 0.0
+human = 4.0
+arms_swing = 1.0
+heel_first = 3.0
+straight = -2.0
+even = -1.0
+hop = -1.0
+quiet = -0.5
+landing = -4.0
+ankle_bent = -2.0
+ankle = -1.0
+ankle_rest = -1.5
+
+[checks]
+fallen_up = 0.5
+fallen_m = 0.33
+
+[curriculum]
+start = [0.0, 0.3]
+up = 0.06
+resumed = [0.4, 1.0]
+down = 0.04
+redraw_at_top = true
