@@ -120,7 +120,7 @@ def main() -> None:
         total = loss.detach()
     print(f"copied {len(x)} moments, left with an error of {total.sqrt() * ACTION_RAD:.3f} rad")
     policy.distribution.std_param.data.fill_(config["init_std"])
-    saved = torch.load(args.model, weights_only=False, map_location=runner.device)
+    saved = torch.load(args.model, weights_only=True, map_location=runner.device)
     saved |= runner.alg.save()
     saved["optimizer_state_dict"]["state"] = {}
     torch.save(saved, args.out)

@@ -149,7 +149,7 @@ def train(
         for value in last[-2:]:
             value.data.mul_(0.01)
     if resume:
-        loaded = torch.load(resume, weights_only=False, map_location=runner.device)
+        loaded = torch.load(resume, weights_only=True, map_location=runner.device)
         saved = widened(loaded, runner.alg.save())
         torch.save(saved, run / "resumed.pt")
         runner.load(str(run / "resumed.pt"))
