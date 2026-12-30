@@ -31,12 +31,11 @@ def git(folder: Path, *args: str) -> str:
 
 def code() -> dict[str, str]:
     """The commit of the root and of every module in this checkout, with `+` where files differ."""
-    try:
-        root = exam.root()
-    except SystemExit:
-        return {}
+    found = {"judge": exam.judge()}
+    root = exam.found_root()
+    if root is None:
+        return found
     folders = {"root": root} | {m.name: m for m in sorted((root / "modules").glob("*/"))}
-    found = {}
     for name, folder in folders.items():
         if commit := git(folder, "rev-parse", "--short", "HEAD"):
             dirty = git(folder, "status", "--porcelain", "--untracked-files=no")

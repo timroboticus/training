@@ -42,6 +42,10 @@ dev = ["pytest>=8", "pyright>=1.1.400", "ruff>=0.14"]
 requires = ["uv_build>=0.9,<1"]
 build-backend = "uv_build"
 
+# The program that judges networks (the lab's exams); scripts/release.sh of the root moves it.
+[tool.training]
+exam = "https://github.com/timroboticus/exams/releases/download/v0.1.0/exams-0.1.0-x86_64-linux.tar.gz"
+
 [tool.uv]
 conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]
 

@@ -250,8 +250,12 @@ go-task lab -- watch runs/x --log runs/x.log         # examines every new snapsh
 - `watch` prints one line per snapshot (gripped > lifted > let go > placed, falls, faults, the commonest verdict that
   is not `placed`) and a line that begins with `LOOK:` when passed fell, falls rose, too many tries ended with a
   broken part, the exam failed, or no snapshot came for a while (limits in the settings' `[watch]`).
-- `$ROBOTS_EXAM` replaces the exam's command (such as the built `target/debug/humanoid`), `$ROBOTS_ROOT` says where
-  the project is if this module is not inside it, `$ROBOTS_SSH` has more options for ssh.
+- The judge is the program `exam` of the module exams, at the version that `pyproject.toml` names under
+  `[tool.training]`: the lab downloads it once into the user's cache, and every record says which version judged.
+  `$ROBOTS_EXAM` replaces it (such as one built from a checkout of exams), `$ROBOTS_WINDOW` the window of
+  `lab window`, which is the root's humanoid example. `$ROBOTS_ROOT` says where the project is if this module is
+  not inside it: without one, exams still run, with the objects and bodies of the user's cache. `$ROBOTS_SSH` has
+  more options for ssh.
 - `lab add EXAM.json --set NAME --network FILE` puts an exam made by hand into the table, if it has just that set's
   seeds.
 - `lab clip NETWORK SEED` is for a reader that cannot watch a window. It runs the try again with the example's

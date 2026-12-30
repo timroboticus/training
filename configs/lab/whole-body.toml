@@ -2,8 +2,10 @@
 # `lab examine`, `lab watch` and `lab promote` all read it.
 
 [exam]
-# From the root of the project. $ROBOTS_EXAM replaces it, for example with the built `target/debug/humanoid`.
-command = ["scripts/heavy.sh", "scripts/local.sh", "example", "humanoid"]
+# The judge is the program `exam` of the module exams, at the version in pyproject.toml ([tool.training]); the lab
+# downloads it once. $ROBOTS_EXAM replaces it, for example with one built from a checkout of exams.
+# A window on one try is the root's humanoid example, from the root of the project; $ROBOTS_WINDOW replaces it.
+window = ["scripts/heavy.sh", "scripts/local.sh", "example", "humanoid"]
 arena = "pickup+dropoff"
 level = 0
 goal = "seen"
