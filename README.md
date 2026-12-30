@@ -380,6 +380,24 @@ remembered in `runs/`. A teacher replaces the published one only when it is bett
 fails half of its tries is not published. Between equal ones, one with a `model.pt`, which can be trained further, comes
 first. [`teachers.json`](teachers.json) says what is published, from which run and in which release.
 
+### A practice beside another program
+
+`training.gpu.train.train` and `training.gpu.copy_whole.main` take an `Attendant` (`training.gpu.attended`), for a
+game or an app that lets a robot learn meanwhile. It hears of each step with the practice's log and of each network
+that is ready to try, and it is the practice's clock:
+
+```python
+class Beside(Attendant):
+    def stepped(self, env, log):
+        show(log)
+        while game.is_paused():         # waiting here pauses the practice
+            ...
+    def now(self):                      # leave the pause out; a very large number ends the practice, and it saves
+        return 1e9 if game.stops() else time.monotonic() - self.paused_s
+
+train(config, robot, Path("runs/mine"), 10, None, attendant=Beside())
+```
+
 ### Checked before practice
 
 Each practice says what counts as fallen, gripped, lifted, placed or knelt through `training.gpu.checks`, which finds
