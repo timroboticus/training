@@ -378,8 +378,8 @@ A release chooses them itself. `go-task teachers:pick` gives every run of a skil
 ([`configs/teachers.toml`](configs/teachers.toml)), and those that may be the best a longer one. What was examined once is
 remembered in `runs/`. A teacher replaces the published one only when it is better by more than chance, and one that
 fails half of its tries is not published. Between equal ones, one with a `model.pt`, which can be trained further, comes
-first. A skill can also name its run, where the teacher that does best is not the one whose students do. Where the best
-has no `model.pt`, the best one that has it is published as `...-further`. `whole-26-student` is a finished student: a
+first. A skill can also name its run, where the exam does not show whose students do best. Where the best has no
+`model.pt`, the best one that has it is published as `...-further`. `whole-26-student` is a finished student: a
 lesson goes on from it with `copy_whole --resume` and the settings of `whole-26`. [`teachers.json`](teachers.json) says
 what is published, from which run and in which release.
 
