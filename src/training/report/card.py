@@ -30,7 +30,7 @@ def worst(exams: dict[str, dict], count: int = 3) -> list[dict]:
         {"exam": exam, "kind": kind} | told
         for exam, found in exams.items()
         for kind, told in found.get("kinds", {}).items()
-        if told["tries"]
+        if told.get("share") is not None
     ]
     return sorted(kinds, key=lambda k: k["share"])[:count]
 

@@ -13,7 +13,10 @@
    "question": "Which teacher makes the better student in 30 minutes from nothing: whole-64 or the published whole-69?",
    "expects": "both students pass about as many tries of the Rust exam",
    "tests": {},
-   "baseline": "student-of-whole-69",
+   "baselines": {
+    "student-of-whole-69": null,
+    "student-of-whole-64": "student-of-whole-69"
+   },
    "exam": "selection-seen",
    "runs": {
     "student-of-whole-69": {
@@ -350,22 +353,25 @@
     }
    },
    "differ": {
-    "settings": {},
-    "code": {},
-    "command": {
+    "student-of-whole-64": {
      "command": {
-      "student-of-whole-69": "/root/w/training/src/training/gpu/copy_whole.py ../carry/whole-69/student.toml --robot ../carry/robot.json --teacher ../carry/whole-69/policy.bin --name NAME --minutes 30",
-      "student-of-whole-64": "/root/w/training/src/training/gpu/copy_whole.py ../carry/whole-64/student.toml --robot ../carry/robot.json --teacher ../carry/whole-64/policy.bin --name NAME --minutes 30"
+      "baseline": "/root/w/training/src/training/gpu/copy_whole.py ../carry/whole-69/student.toml --robot ../carry/robot.json --teacher ../carry/whole-69/policy.bin --name NAME --minutes 30",
+      "run": "/root/w/training/src/training/gpu/copy_whole.py ../carry/whole-64/student.toml --robot ../carry/robot.json --teacher ../carry/whole-64/policy.bin --name NAME --minutes 30"
      }
     }
    },
+   "arms": [
+    [
+     "student-of-whole-64"
+    ]
+   ],
    "compare": {
     "student-of-whole-64": {
      "selection-seen": {
       "baseline": 0.1,
       "run": 0.4,
       "difference": 0.3,
-      "chance": 0.162,
+      "chance": 0.1625,
       "beyond_chance": true,
       "same_tries": 50,
       "now_passes": 19,
@@ -374,12 +380,30 @@
      }
     }
    },
+   "across": {
+    "selection-seen": {
+     "runs": 1,
+     "better": 1,
+     "worse": 0,
+     "within_chance": 0,
+     "by_baseline": {
+      "student-of-whole-69": {
+       "least": 0.3,
+       "most": 0.3,
+       "runs": 1
+      }
+     },
+     "mean_difference": 0.3,
+     "baselines_better": 1,
+     "baselines": 1
+    }
+   },
    "hours": null,
    "cautions": [
     {
      "about": "study",
      "kind": "ran once",
-     "says": "every setting ran once: how much two equal runs differ is unknown"
+     "says": "ran once, so how much two equal runs differ is unknown: student-of-whole-64"
     },
     {
      "about": "student-of-whole-69",

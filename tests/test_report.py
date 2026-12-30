@@ -52,9 +52,51 @@ def test_a_study_holds_its_runs_against_the_baseline(made):
     assert "within chance" not in kinds
 
 
+def test_measured_numbers_and_a_baseline_for_each_robot(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ROBOTS_ROOT", str(tmp_path))
+    Path("studies").mkdir()
+    groups = "".join(
+        f'[groups.{robot}]\nbaseline = "{robot}-simple"\nruns = ["{robot}-learned-*"]\n'
+        for robot in ("dozer", "plop")
+    )
+    Path("studies/pays.toml").write_text('exam = "packages"\n' + groups)
+    brought = {"dozer-simple": [10, 12, 11], "dozer-learned-1": [20, 22, 21]}
+    brought |= {
+        "dozer-learned-2": [19, 23, 21],
+        "plop-simple": [5, 6, 7],
+        "plop-learned-1": [6, 5, 7],
+    }
+    for name, values in brought.items():
+        run = Path("runs") / name
+        (run / "exams").mkdir(parents=True)
+        seed = name[-1] if "learned" in name else "0"
+        (run / "config.toml").write_text(
+            f"[env]\nseed = {seed}\nlearns = {str('learned' in name).lower()}\n"
+        )
+        records = [{"seed": i, "kind": "hall", "value": v} for i, v in enumerate(values)]
+        (run / "exams" / "packages.json").write_text(
+            json.dumps({"unit": "packages an hour", "records": records})
+        )
+    told = study.report("pays")
+    assert told["baselines"]["plop-learned-1"] == "plop-simple"
+    assert told["runs"]["dozer-simple"]["exams"]["packages"]["mean"] == 11
+    held = told["compare"]["dozer-learned-1"]["packages"]
+    assert (held["difference"], held["beyond_chance"], held["now_passes"]) == (10, True, 3)
+    assert told["compare"]["plop-learned-1"]["packages"]["beyond_chance"] is False
+    assert sorted(map(len, told["arms"])) == [1, 2]
+    over = told["across"]["packages"]
+    assert (over["runs"], over["better"], over["within_chance"]) == (3, 2, 1)
+    assert (over["baselines_better"], over["baselines"]) == (1, 2)
+    ran_once = next(c for c in told["cautions"] if c["kind"] == "ran once")
+    assert "plop-learned-1" in ran_once["says"] and "dozer" not in ran_once["says"]
+    report = {"name": "pays", "made": "today", "kind": "study", "cards": {}}
+    assert "21 packages an hour" in render.markdown(report | {"studies": {"pays": told}})
+
+
 def test_a_report_reads_the_same_each_time(made):
     assert render.markdown(made) == render.markdown(json.loads(json.dumps(made)))
-    assert "80 of 100" in render.markdown(made)
+    assert "80 of 100, 80 %" in render.markdown(made)
     assert "not written" in render.markdown(made)
 
 

@@ -231,21 +231,28 @@ go-task theories                                # what is thought so far, and wh
   `studies/NAME.toml` has what nobody can work out afterwards: `question`, `expects` (what you think will come
   out), `baseline` (the run the others are held against), `exam` (the one that decides), `tests` (theories it
   tries) and `runs` (names or patterns, besides the runs started with `--study NAME`). `--study` of a name
-  without a file refuses.
+  without a file refuses. A study of several robots has a `[groups.NAME]` for each, with a `baseline` and `runs`
+  of its own. Runs that differ from their baseline in the same way but for a `seed` are tries of the same thing.
+- An exam whose records have no `outcome` is measured: their `value` counts, in the file's `unit`, and the report
+  gives the mean and where it likely is (two standard errors). So anything that makes
+  `runs/x/exams/NAME.json` can be reported, also what another project measures, such as a game.
 - A run's `lab.json` also has its `study` and `--note`, the teacher it copies, and, when it ends, `ended`: when,
   minutes, rounds, robot steps, why it stopped (`time`, `never paid: ...`, `interrupted`, `failed: ...`) and the
   network's inputs, outputs, parameters and multiply-accumulates. `curves.json` beside it keeps every learning
   curve in 200 points, so a report does not need the TensorBoard files of a computer that is gone.
 - `report.json` (`"schema": 1`) has, for each study: the question, every run (record, settings, exams with
   Wilson's 95 % range and each kind of try, how the tries ended, curves, what it came from, and `missing`: what
-  was not recorded, which is never guessed), `differ` (settings, commits and commands that are not the same in
-  every run), `compare` (each run against the baseline in each exam both took: the difference, how far chance
-  reaches, and on the same tries those that now pass or no longer do, with the sign test) and `cautions`. A
+  was not recorded, which is never guessed), `baselines` (the baseline of each run), `differ` (what is not the
+  same in a run and its baseline: settings, commits, the command), `arms` (the runs that are tries of the same
+  thing), `compare` (each run against its baseline in each exam both took: the difference, how far chance
+  reaches, and on the same tries those that got better or worse, with the sign test), `across` (each exam over
+  all runs: how many came out better, worse or within chance, and for how many baselines) and `cautions`. A
   release's report also has a `card` for every network it publishes: what it does, its exam, its size, what it
   came from, the kinds of try it passes least, and the one published before it. The folders of whoever ran it
   and the computer's name are left out.
 - `cautions` are worked out, not written: a difference within chance, few tries, other tries or other code than
-  the baseline, several things changed at once, every setting run once, code that was not committed, a run that
+  the baseline, several things changed at once, a run that has no second try, one try each so that chance
+  can't be told, code that was not committed, a run that
   stopped early, reward terms that never moved, held-out seeds looked at more than 20 times, what is missing.
 - **The writer.** `$ROBOTS_WRITER` is a command that reads `brief.md` on its input (the rules, the facts, the
   theories so far, the sources read before, what to look for, the form of the answer) and prints one JSON
@@ -597,6 +604,9 @@ shoves come, robots and floors differ, and joints that it doesn't move, such as 
 ```sh
 python -m training.gpu.train configs/any-move.toml --robot tests/data/four-legs.json --name four-legs --minutes 5
 ```
+
+`rounds = 1000` in a config ends a practice after so many rounds, whatever the clock says: the same lesson on any
+computer, where so many minutes are more rounds on a faster card.
 
 Such a file is a dictionary with
 

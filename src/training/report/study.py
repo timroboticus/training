@@ -8,6 +8,12 @@
     baseline = "move-alone"     # the run that the others are held against
     exam = "held-out-seen"      # the exam that decides
     runs = ["move-teacher-*"]   # besides the runs started with --study NAME
+
+A study of several robots has a group for each, with a baseline and runs of its own:
+
+    [groups.dozer]
+    baseline = "dozer-simple"
+    runs = ["dozer-learned-*"]
 """
 
 import json
@@ -30,6 +36,10 @@ baseline = ""
 exam = ""
 # Runs by name or pattern, besides those started with --study {name}.
 runs = []
+# Or a baseline and runs for each of several robots:
+# [groups.NAME]
+# baseline = ""
+# runs = []
 """
 
 
@@ -42,32 +52,57 @@ def new(name: str, studies: Path = STUDIES) -> Path:
     return file
 
 
-def folders(name: str, asked: dict, runs: Path) -> list[Path]:
-    """The study's runs, in the order they started: those it names and those that name it."""
-    found = {f for pattern in asked.get("runs", []) for f in runs.glob(pattern) if f.is_dir()}
+def groups(asked: dict) -> dict[str, dict]:
+    """The study's groups, each with a baseline and runs of its own: one for each robot, say. A
+    study without groups is one group."""
+    return asked.get("groups") or {"": {k: asked.get(k) for k in ("baseline", "runs")}}
+
+
+def folders(name: str, asked: dict, runs: Path) -> dict[Path, str | None]:
+    """The study's runs with the baseline of each, in the order they started: those it names and
+    those that name it."""
+    found: dict[Path, str | None] = {}
+    for group in groups(asked).values():
+        baseline = group.get("baseline") or None
+        for pattern in group.get("runs") or []:
+            found |= {f: baseline for f in runs.glob(pattern) if f.is_dir()}
     for file in runs.glob("*/lab.json"):
         if json.loads(file.read_text()).get("study") == name:
-            found.add(file.parent)
-    found.discard(runs / asked.get("baseline", ""))
-    return sorted(found, key=lambda f: (f.stat().st_mtime, f.name))
+            found.setdefault(file.parent, asked.get("baseline") or None)
+    for baseline in {b for b in found.values() if b and (runs / b).is_dir()}:
+        found[runs / baseline] = None
+    return dict(sorted(found.items(), key=lambda f: (f[1] is not None, f[0].stat().st_mtime)))
+
+
+def number(exam: dict) -> float:
+    return exam["share"] if "share" in exam else exam["mean"]
+
+
+def error(exam: dict) -> float | None:
+    """The standard error squared of an exam's number, if it can be known."""
+    if "share" in exam:
+        return exam["share"] * (1 - exam["share"]) / exam["tries"]
+    return None if exam["spread"] is None else exam["spread"] ** 2 / exam["tries"]
 
 
 def against(base: dict, new: dict) -> dict:
-    """One exam of a run beside the baseline's: how far apart, and how far chance alone reaches."""
-    a, b = base["share"], new["share"]
-    chance = 2 * math.sqrt(a * (1 - a) / base["tries"] + b * (1 - b) / new["tries"])
+    """One exam of a run beside the baseline's: how far apart, and how far chance alone reaches.
+    On the tries that both had: those that got better and worse, and how likely that split is."""
+    a, b = number(base), number(new)
+    errors = (error(base), error(new))
+    chance = None if None in errors else round(2 * math.sqrt(sum(errors)), 4)  # type: ignore[arg-type]
     found = {
         "baseline": a,
         "run": b,
-        "difference": round(b - a, 3),
-        "chance": round(chance, 3),
-        "beyond_chance": abs(b - a) > chance,
+        "difference": round(b - a, 4),
+        "chance": chance,
+        "beyond_chance": None if chance is None else abs(b - a) > chance,
         "same_tries": None,
     }
     if base.get("outcomes") and new.get("outcomes"):
         both = base["outcomes"].keys() & new["outcomes"].keys()
-        won = sum(new["outcomes"][k] and not base["outcomes"][k] for k in both)
-        lost = sum(base["outcomes"][k] and not new["outcomes"][k] for k in both)
+        won = sum(new["outcomes"][k] > base["outcomes"][k] for k in both)
+        lost = sum(base["outcomes"][k] > new["outcomes"][k] for k in both)
         found |= {
             "same_tries": len(both),
             "now_passes": won,
@@ -77,19 +112,62 @@ def against(base: dict, new: dict) -> dict:
     return found
 
 
-def commands(runs: dict[str, dict]) -> dict[str, dict]:
-    """Each run's command with NAME for its own name, as a table of one line."""
+def across(compare: dict[str, dict], baselines: dict[str, str | None]) -> dict[str, dict]:
+    """Each exam over all runs that were held against a baseline: how many came out better, worse
+    or within chance, and the differences run by run and as each baseline's runs spread."""
+    found: dict[str, dict] = {}
+    for run, exams in compare.items():
+        for exam, held in exams.items():
+            told = found.setdefault(
+                exam, {"runs": 0, "better": 0, "worse": 0, "within_chance": 0, "by_baseline": {}}
+            )
+            told["runs"] += 1
+            sure, more = held["beyond_chance"], held["difference"] > 0
+            told["better" if sure and more else "worse" if sure else "within_chance"] += 1
+            told["by_baseline"].setdefault(baselines[run], []).append(held["difference"])
+    for told in found.values():
+        every = [d for some in told["by_baseline"].values() for d in some]
+        told["mean_difference"] = round(sum(every) / len(every), 4)
+        means = [sum(some) / len(some) for some in told["by_baseline"].values()]
+        told["baselines_better"] = sum(m > 0 for m in means)
+        told["baselines"] = len(means)
+        told["by_baseline"] = {
+            base: {"least": min(some), "most": max(some), "runs": len(some)}
+            for base, some in told["by_baseline"].items()
+        }
+    return found
+
+
+def is_seed(key: str) -> bool:
+    """A setting that makes a run another try of the same thing, and not another thing."""
+    return key.rsplit(".", 1)[-1] == "seed"
+
+
+def differ(base: dict, run: dict) -> dict[str, dict]:
+    """What is not the same in a run and its baseline: settings, the commit of each module, and the
+    command but for the run's own name."""
+
+    def table(told: dict) -> dict:
+        command = (told["command"] or "").replace(told["name"], "NAME") or None
+        code = {f"code/{module}": commit for module, commit in (told["code"] or {}).items()}
+        return (told["settings"] or {}) | code | {"command": command}
+
+    old, new = table(base), table(run)
     return {
-        name: {"command": (run["command"] or "").replace(name, "NAME") or None}
-        for name, run in runs.items()
+        key: {"baseline": old.get(key), "run": new.get(key)}
+        for key in sorted(old.keys() | new.keys())
+        if old.get(key) != new.get(key)
     }
 
 
-def differ(tables: dict[str, dict]) -> dict[str, dict]:
-    """The settings, commits or commands that are not the same in every run."""
-    keys = sorted({k for t in tables.values() for k in t})
-    found = {key: {name: t.get(key) for name, t in tables.items()} for key in keys}
-    return {k: v for k, v in found.items() if len({json.dumps(x) for x in v.values()}) > 1}
+def arms(differs: dict[str, dict], baselines: dict[str, str | None]) -> list[list[str]]:
+    """The runs that are tries of the same thing: the same baseline and the same changes to it,
+    but for the seed."""
+    found: dict[str, list[str]] = {}
+    for run, changed in differs.items():
+        same = {k: v["run"] for k, v in changed.items() if not is_seed(k)}
+        found.setdefault(json.dumps([baselines[run], same], sort_keys=True), []).append(run)
+    return list(found.values())
 
 
 def report(
@@ -100,17 +178,15 @@ def report(
     reports: Path = Path("reports"),
 ) -> dict:
     asked = tomllib.loads((studies / f"{name}.toml").read_text())
-    baseline = asked.get("baseline") or None
-    found = {f.name: facts.run(f, lab) for f in folders(name, asked, runs)}
-    if baseline and (runs / baseline).is_dir():
-        found = {baseline: facts.run(runs / baseline, lab)} | found
-    compare = {}
-    if baseline and baseline in found:
-        for run, told in found.items():
-            if run != baseline:
-                same = found[baseline]["exams"].keys() & told["exams"].keys()
-                pairs = {e: (found[baseline]["exams"][e], told["exams"][e]) for e in sorted(same)}
-                compare[run] = {e: against(a, b) for e, (a, b) in pairs.items() if a["tries"]}
+    baselines = {f.name: base for f, base in folders(name, asked, runs).items()}
+    found = {run: facts.run(runs / run, lab) for run in baselines}
+    compare, differs = {}, {}
+    for run, baseline in baselines.items():
+        if baseline in found:
+            differs[run] = differ(found[baseline], found[run])
+            mine, base = found[run]["exams"], found[baseline]["exams"]
+            pairs = {e: (base[e], mine[e]) for e in sorted(base.keys() & mine.keys())}
+            compare[run] = {e: against(a, b) for e, (a, b) in pairs.items() if a["tries"]}
     for told in found.values():
         for exam in told["exams"].values():
             exam.pop("outcomes", None)
@@ -124,15 +200,13 @@ def report(
         "question": asked.get("question") or None,
         "expects": asked.get("expects") or None,
         "tests": {t: known[t] for t in asked.get("tests", []) if t in known},
-        "baseline": baseline,
+        "baselines": baselines,
         "exam": asked.get("exam") or None,
         "runs": found,
-        "differ": {
-            "settings": differ({n: r["settings"] or {} for n, r in found.items()}),
-            "code": differ({n: r["code"] or {} for n, r in found.items()}),
-            "command": differ(commands(found)),
-        },
+        "differ": differs,
+        "arms": arms(differs, baselines),
         "compare": compare,
+        "across": across(compare, baselines),
         "hours": round(sum(r["ended"]["minutes"] for r in ended) / 60, 1) if ended else None,
     }
     made["cautions"] = checks.cautions(made, lab)

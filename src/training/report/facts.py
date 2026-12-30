@@ -38,12 +38,36 @@ def share(passed: int, tries: int) -> dict:
     }
 
 
+def measure(values: list[float]) -> dict:
+    """Numbers that were measured, as their mean and where it likely is (two standard errors).
+    One number alone says nothing about its spread."""
+    count, mean = len(values), sum(values) / len(values)
+    spread = math.sqrt(sum((v - mean) ** 2 for v in values) / (count - 1)) if count > 1 else None
+    error = 2 * spread / math.sqrt(count) if spread is not None else None
+    return {
+        "tries": count,
+        "mean": round(mean, 4),
+        "spread": None if spread is None else round(spread, 4),
+        "low": None if error is None else round(mean - error, 4),
+        "high": None if error is None else round(mean + error, 4),
+    }
+
+
 def kept_exam(file: Path) -> dict:
-    """An exam of `runs/x/exams/`, with each kind of try by itself and every try's outcome."""
-    records = json.loads(file.read_text())["records"]
+    """An exam of `runs/x/exams/`, with each kind of try by itself and every try's outcome. Tries
+    without an outcome are measured: their `value` counts, in the file's `unit`."""
+    told = json.loads(file.read_text())
+    records = told["records"]
     kinds: dict[str, list[dict]] = {}
     for r in records:
         kinds.setdefault(r["kind"], []).append(r)
+    if all(r.get("outcome") is None for r in records):
+        return measure([r["value"] for r in records]) | {
+            "source": "exams",
+            "unit": told.get("unit"),
+            "kinds": {k: measure([r["value"] for r in some]) for k, some in kinds.items()},
+            "outcomes": {f"{r['kind']} {r['seed']}": r["value"] for r in records},
+        }
 
     def passed(some: list[dict]) -> int:
         return sum(r["outcome"] == "pass" for r in some)

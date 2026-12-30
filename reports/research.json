@@ -4,7 +4,18 @@
     "authors": "Nico Messikommer, Jiaxu Xing, Elie Aljalbout, Davide Scaramuzza",
     "year": 2024,
     "url": "https://arxiv.org/abs/2412.09149",
-    "says": "A teacher trained with privileged knowledge and without regard to its student can learn behaviour the student cannot copy from what it observes. Training both together, with a penalty in the teacher's reward for the difference between teacher and student actions and a step that aligns them, is reported to help on maze navigation, vision-based quadrotor flight and manipulation.",
+    "says": "A student that sees less than its teacher may be unable to copy it, because the teacher was trained without regard to what the student can copy. Training the teacher with a penalty on the gap between teacher and student actions, plus a step that aligns the two, gives a teacher the student can follow. Shown on vision-based quadrotor flight and manipulation.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  },
+  "weihs-2020": {
+    "title": "Bridging the Imitation Gap by Adaptive Insubordination",
+    "authors": "Luca Weihs, Unnat Jain, Iou-Jen Liu, Jordi Salvador, Svetlana Lazebnik, Aniruddha Kembhavi, Alexander Schwing",
+    "year": 2020,
+    "url": "https://arxiv.org/abs/2007.12173",
+    "says": "When the teacher uses information the student lacks, pure copying gives a weaker student, the 'imitation gap'. Weighting the copying loss against the reward loss on the fly during training did better than pure copying, pure reinforcement learning, and fixed mixes of the two.",
     "read": "2026-12-30",
     "reports": [
       "whole-64-or-69"
@@ -15,18 +26,7 @@
     "authors": "Yujin Kim, Nathaniel Chin, Arnav Vasudev, Sanjiban Choudhury",
     "year": 2025,
     "url": "https://arxiv.org/abs/2505.09546",
-    "says": "When the student sees less than the teacher, copying leads to states the teacher never visits and the student's policy degrades. The paper proposes a student that asks the teacher for corrections only where needed and restarts from recovery states, and a variant that chooses where training starts; it reports better training efficiency and final performance than standard teacher-student baselines.",
-    "read": "2026-12-30",
-    "reports": [
-      "whole-64-or-69"
-    ]
-  },
-  "zhang-2026": {
-    "title": "Humanoid Horizon: Extending Task Horizon in Whole-Body Loco-Manipulation via Parallel Training, Dynamic Starting, and Reward Gating",
-    "authors": "Haozhuo Zhang, Qiang Zhang, Jian Tang, Mingzhe Ni, Michele Caprio, Angelo Cangelosi, Wei Pan",
-    "year": 2026,
-    "url": "https://arxiv.org/abs/2610.08320",
-    "says": "In long humanoid carrying tasks, training over-attends to the early, easily rewarded stages, and attention to later stages degrades earlier ones. The paper trains all stages at once under a shared policy, starts later stages from the end states of earlier rollouts, and withholds later reward when an earlier object is displaced. The abstract describes no teacher-student training.",
+    "says": "A student that sees less than its teacher drifts into states where the teacher's advice cannot be followed, and the policy gets worse. Asking the teacher only when needed, and restarting the student from states it can recover from, improved training speed and final performance on simulated and real robot tasks.",
     "read": "2026-12-30",
     "reports": [
       "whole-64-or-69"
@@ -37,7 +37,7 @@
     "authors": "Tairan He, Zi Wang, Haoru Xue, Qingwei Ben, Zhengyi Luo, Wenli Xiao, Ye Yuan, Xingye Da, Fernando Casta\u00f1eda, Shankar Sastry, Changliu Liu, Guanya Shi, Linxi Fan, Yuke Zhu",
     "year": 2025,
     "url": "https://arxiv.org/abs/2511.15200",
-    "says": "A privileged teacher for a long humanoid carrying task is distilled into a vision-based student with a mix of copying on the student's own rollouts and on the teacher's rollouts. The paper reports that training with little compute often fails and that scale makes both teacher and student training reliable.",
+    "says": "A full-state teacher for humanoid pick-and-place was copied into a vision student with a mix of online correction and plain copying. The amount of compute was critical: training with little compute often failed, and scaling it up made teacher and student training reliable.",
     "read": "2026-12-30",
     "reports": [
       "whole-64-or-69"

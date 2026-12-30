@@ -201,7 +201,8 @@ def train(
             print(f"{run}: stops, as {', '.join(unfired)} never paid in {watch.iterations} rounds")
             why = f"never paid: {', '.join(unfired)}"
             raise OutOfTime
-        if share >= 1:
+        # So many rounds are the same lesson on any computer, which so many minutes are not.
+        if share >= 1 or rounds >= config.get("rounds", rounds + 1):
             raise OutOfTime
 
     runner.iteration_callbacks.append(after)

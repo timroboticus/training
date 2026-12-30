@@ -15,10 +15,6 @@ def percent(share: float | None) -> str | None:
     return None if share is None else f"{100 * share:.0f} %"
 
 
-def likely(exam: dict) -> str | None:
-    return f"{100 * exam['low']:.0f}-{100 * exam['high']:.0f} %" if "low" in exam else None
-
-
 def passed(exam: dict) -> str | None:
     return f"{exam['passed']} of {exam['tries']}" if exam.get("tries") else None
 
@@ -74,7 +70,8 @@ def method(name: str, study: dict) -> list[str]:
         ended, machine = run["ended"] or {}, run["machine"] or {}
         rows.append(
             [
-                run["name"] + (" (baseline)" if run["name"] == study["baseline"] else ""),
+                run["name"],
+                study["baselines"][run["name"]] or "is a baseline",
                 (run["parent"] or {}).get("run"),
                 (run["teacher"] or {}).get("run"),
                 run["started"],
@@ -85,24 +82,43 @@ def method(name: str, study: dict) -> list[str]:
                 run["note"],
             ]
         )
-    head = ["Run", "From", "Teacher", "Started", "Minutes", "Rounds", "Ended by", "Machine", "Note"]
+    head = [
+        "Run",
+        "Against",
+        "From",
+        "Teacher",
+        "Started",
+        "Minutes",
+        "Rounds",
+        "Ended by",
+        "Machine",
+        "Note",
+    ]
     lines += table(head, rows)
-    for what, title, column in (
-        ("settings", "Settings", "Setting"),
-        ("code", "Code", "Module"),
-        ("command", "Commands", ""),
-    ):
-        if differs := study["differ"][what]:
-            names = list(study["runs"])
-            lines += [f"{title} that differ:", ""]
-            lines += table(
-                [column, *names],
-                [
-                    [f"`{key}`", *(f"`{values[n]}`" for n in names)]
-                    for key, values in differs.items()
-                ],
-            )
+    rows = [
+        [run, f"`{key}`", f"`{told['baseline']}`", f"`{told['run']}`"]
+        for run, changed in study["differ"].items()
+        for key, told in changed.items()
+    ]
+    if rows:
+        lines += ["What differs from the baseline:", ""]
+        lines += table(["Run", "What", "Baseline", "Run"], rows)
     return lines
+
+
+def value(exam: dict) -> str:
+    """An exam's number as a reader takes it in: a share in per cent, a measure with its unit."""
+    if "share" in exam:
+        return f"{passed(exam)}, {percent(exam['share'])}"
+    return f"{exam['mean']:g} {exam.get('unit') or ''}".strip()
+
+
+def likely(exam: dict) -> str | None:
+    if exam.get("low") is None:
+        return None
+    if "share" in exam:
+        return f"{100 * exam['low']:.0f}-{100 * exam['high']:.0f} %"
+    return f"{exam['low']:g} to {exam['high']:g}"
 
 
 def results(name: str, study: dict) -> list[str]:
@@ -113,15 +129,15 @@ def results(name: str, study: dict) -> list[str]:
         for run in study["runs"].values():
             if told := run["exams"].get(exam):
                 held = study["compare"].get(run["name"], {}).get(exam, {})
+                chance = held.get("chance")
                 rows.append(
                     [
                         run["name"],
-                        passed(told),
-                        percent(told["share"]),
+                        value(told),
+                        told["tries"],
                         likely(told),
-                        f"{held['difference']:+.3f} (chance {held['chance']:.3f})"
-                        if held
-                        else None,
+                        f"{held['difference']:+g}" if held else None,
+                        (f"{chance:g}" if chance is not None else "unknown") if held else None,
                         f"+{held['now_passes']} -{held['no_longer_passes']}, p {held['by_chance']}"
                         if held.get("same_tries")
                         else None,
@@ -130,8 +146,16 @@ def results(name: str, study: dict) -> list[str]:
                 )
         decides = " (the exam that decides)" if exam == study["exam"] else ""
         lines += [f"`{exam}`{decides}:", ""]
-        head = ["Run", "Passed", "Share", "Likely (95 %)", "Against baseline", "Same tries", "Fell"]
-        lines += table(head, rows)
+        head = ["Run", "Result", "Tries", "Likely (95 %)", "Against baseline", "Chance reaches"]
+        lines += table([*head, "Same tries: better, worse", "Fell"], rows)
+        if over := study["across"].get(exam):
+            lines += [
+                f"Of {over['runs']} runs held against a baseline: {over['better']} better, "
+                f"{over['worse']} worse, {over['within_chance']} within chance or unknown; "
+                f"{over['mean_difference']:+g} on average. The runs of {over['baselines_better']} "
+                f"of {over['baselines']} baselines are better on average.",
+                "",
+            ]
         ends = {r["name"]: r["exams"][exam].get("verdicts") for r in study["runs"].values()}
         for run, verdicts in ends.items():
             if verdicts:
