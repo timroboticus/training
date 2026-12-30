@@ -594,7 +594,7 @@ gives from its parts' tolerances, as robots-gym's `WorldConfig(spread=1)` builds
 
 ```sh
 uv init --python 3.12 my-project && cd my-project
-uv add "training @ git+https://github.com/timroboticus/training@v0.17.0"
+uv add "training @ git+https://github.com/timroboticus/training@v0.18.0"
 uv run train my_config.toml --check
 ```
 
