@@ -17,7 +17,7 @@ from rsl_rl.runners import OnPolicyRunner
 
 from training.gpu import move_any, train
 from training.gpu.move import Move
-from training.gpu.move_any import JOINTS, Body, Everyone, Teacher, head_start, mirrored
+from training.gpu.move_any import JOINTS, Body, Crowd, Teacher, head_start, mirrored
 
 CONFIGS = Path(__file__).parent.parent / "configs"
 
@@ -44,10 +44,11 @@ def other(robot: dict) -> dict:
 
 
 def test_different_robots_learn_together_and_teach_one(
-    robot: dict, other: dict, tmp_path: Path
+    robot: dict, other: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("ROBOTS_SIM_DEVICE", "cpu")
     config = tomllib.loads((CONFIGS / "move-any.toml").read_text()) | {"steps_per_env": 4}
-    everyone: Any = Everyone([robot, other], 4, device="cpu")
+    everyone: Any = Crowd([robot, other], 4, processes=2)
     runner = OnPolicyRunner(everyone, move_any.runner_config(config), str(tmp_path), device="cpu")
     policy = runner.alg.get_policy()
     seen = everyone.get_observations()

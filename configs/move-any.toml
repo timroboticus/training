@@ -3,12 +3,14 @@ minutes = 180
 # So many robots side by side, and of each so many.
 bodies = 40
 each = 256
+processes = 10
 steps_per_env = 24
 init_std = 0.5
+critic = [512, 256, 128]
 
 [network]
 width = 128
-layers = 3
+layers = 2
 heads = 4
 
 [env]
@@ -21,5 +23,5 @@ desired_kl = 0.01
 gamma = 0.99
 lam = 0.95
 entropy_coef = 0.002
-num_learning_epochs = 4
-num_mini_batches = 8
+num_learning_epochs = 3
+num_mini_batches = 32

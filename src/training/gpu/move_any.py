@@ -28,9 +28,12 @@ from tensordict import TensorDict
 from torch import nn
 
 from training.gpu.move import FRAMES, Move
+from training.gpu.physics import chosen
 
 JOINTS = 24
 """The most joints of a robot, among them those that it doesn't move here."""
+FEW = 12
+"""Most robots have no more joints than this."""
 MOMENT = 11
 """What a robot senses in each moment that isn't of a joint: wish, gyro, up, rhythm."""
 OWN = 10
@@ -176,23 +179,20 @@ class Body:
 
 
 class Joints(nn.Module):
-    """The network. For the actor, `outputs` is (2, answers): their middles and the logarithm of
-    their spreads. For the critic it is 1."""
+    """The network. `outputs` is (2, answers): their middles and the logarithm of their spreads."""
 
     def __init__(
         self,
         inputs: int,
         outputs: Any,
         width: int = 128,
-        layers: int = 3,
+        layers: int = 2,
         heads: int = 4,
         init_std: float = 0.5,
     ) -> None:
         super().__init__()
-        self.acts = not isinstance(outputs, int)
-        more = inputs - POLICY
-        self.whole = nn.Linear(WHOLE + (8 if more else 0), width)
-        self.joint = nn.Linear(ABOUT + SENSED + (1 if more else 0), width)
+        self.whole = nn.Linear(WHOLE, width)
+        self.joint = nn.Linear(ABOUT + SENSED, width)
         layer = nn.TransformerEncoderLayer(
             width, heads, 2 * width, dropout=0.0, activation="gelu", batch_first=True,
             norm_first=True,
@@ -201,26 +201,29 @@ class Joints(nn.Module):
         self.norm = nn.LayerNorm(width)
         self.says = nn.Linear(width, 1)
         self.beat = nn.Linear(width, 1)
-        if self.acts:
-            # Untrained, every robot goes its simple way.
-            for last in (self.says, self.beat):
-                nn.init.zeros_(last.weight)
-                nn.init.zeros_(last.bias)
-            # Of legs, wheels and the beat.
-            self.log_std = nn.Parameter(torch.full((3,), math.log(init_std)))
+        # Untrained, every robot goes its simple way.
+        for last in (self.says, self.beat):
+            nn.init.zeros_(last.weight)
+            nn.init.zeros_(last.bias)
+        # Of legs, wheels and the beat.
+        self.log_std = nn.Parameter(torch.full((3,), math.log(init_std)))
 
     def forward(self, seen: torch.Tensor) -> torch.Tensor:
-        whole, joints, truth = seen.split([WHOLE, POLICY - WHOLE, seen.shape[1] - POLICY], 1)
+        whole, joints = seen.split([WHOLE, POLICY - WHOLE], 1)
         joints = joints.unflatten(1, (JOINTS, -1))
         there, moves, by_speed = joints[..., 0] > 0, joints[..., 1], joints[..., 11]
-        if truth.shape[1]:
-            whole = torch.cat([whole, truth[:, :8]], 1)
-            joints = torch.cat([joints, truth[:, 8:, None]], 2)
         tokens = torch.cat([self.whole(whole)[:, None], self.joint(joints)], 1)
         away = torch.cat([torch.zeros_like(there[:, :1]), ~there], 1)
-        tokens = self.norm(self.looks(tokens, src_key_padding_mask=away))
-        if not self.acts:
-            return self.says(tokens[:, 0])
+        looked = torch.zeros_like(tokens)
+        few = away[:, 1 + FEW]
+        # Most robots have few joints: those go without the empty places.
+        for some, most in ((few, 1 + FEW), (~few, 1 + JOINTS)):
+            at = some.nonzero()[:, 0]
+            if len(at):
+                with torch.autocast(seen.device.type, torch.bfloat16, seen.device.type == "cuda"):
+                    part = self.looks(tokens[at, :most], src_key_padding_mask=away[at, :most])
+                looked[at, :most] = part.float()
+        tokens = self.norm(looked)
         steps = (joints[..., 17] * moves).amax(1, keepdim=True)
         middles = torch.cat(
             [self.says(tokens[:, 1:])[..., 0] * moves, self.beat(tokens[:, 0]) * steps], 1
@@ -291,6 +294,118 @@ class Everyone:
 
     def went_well(self) -> list[float]:
         return [float(env.level.went_well) for env in self.envs]
+
+    def resumed(self) -> None:
+        for env in self.envs:
+            env.level.resumed()
+
+
+def _helper(
+    pipe: Any, shared: dict[str, torch.Tensor], robots: list[Any], each: int, settings: Any
+) -> None:
+    """A process with some of the robots. It writes what they see into its part of `shared`."""
+    env = Everyone(robots, each, **settings)
+    pipe.send((env.max_episode_length, env.weights))
+    while True:
+        what = pipe.recv()
+        if what == "see":
+            seen, answer = env.get_observations(), None
+        elif what == "ages":
+            env.episode_length_buf = shared["ages"].clone()
+            pipe.send(None)
+            continue
+        elif what == "step":
+            seen, reward, done, more = env.step(shared["actions"])
+            shared["reward"].copy_(reward)
+            shared["done"].copy_(done)
+            shared["late"].copy_(more["time_outs"])
+            shared["ages"].copy_(env.episode_length_buf)
+            names = list(more["log"])
+            answer = dict(zip(names, torch.stack(list(more["log"].values())).tolist(), strict=True))
+        else:
+            pipe.send(getattr(env, what)())
+            continue
+        shared["policy"].copy_(seen["policy"])
+        shared["truth"].copy_(seen["truth"])
+        if env.device.type == "cuda":
+            torch.cuda.synchronize()
+        pipe.send(answer)
+
+
+class Crowd:
+    """`Everyone` in `processes`: most of a step is Python asking the card for one robot after
+    another, not the card."""
+
+    def __init__(
+        self, robots: list[dict[str, Any]], each: int, processes: int, **settings: Any
+    ) -> None:
+        _, self.device = chosen()
+        self.num_envs, self.num_actions, self.cfg = each * len(robots), JOINTS + 1, {}
+
+        def room(*size: int, kind: torch.dtype = torch.float32) -> torch.Tensor:
+            return torch.zeros(self.num_envs, *size, dtype=kind, device=self.device)
+
+        self.shared = {
+            "policy": room(POLICY),
+            "truth": room(TRUTH),
+            "actions": room(JOINTS + 1),
+            "reward": room(),
+            "done": room(kind=torch.long),
+            "late": room(kind=torch.bool),
+            "ages": room(kind=torch.long),
+        }
+        spawn, self.pipes, begin = torch.multiprocessing.get_context("spawn"), [], 0
+        for i in range(processes):
+            own = robots[begin : len(robots) * (i + 1) // processes]
+            part = slice(begin * each, (begin + len(own)) * each)
+            shared = {name: values[part] for name, values in self.shared.items()}
+            pipe, theirs = spawn.Pipe()
+            seeded = {**settings, "seed": settings.get("seed", 0) + begin}
+            spawn.Process(
+                target=_helper, args=(theirs, shared, own, each, seeded), daemon=True
+            ).start()
+            theirs.close()
+            self.pipes.append(pipe)
+            begin += len(own)
+        self.max_episode_length, self.weights = [pipe.recv() for pipe in self.pipes][0]
+
+    def _all(self, what: str) -> list[Any]:
+        if self.device.type == "cuda":
+            torch.cuda.synchronize()
+        for pipe in self.pipes:
+            pipe.send(what)
+        return [pipe.recv() for pipe in self.pipes]
+
+    @property
+    def episode_length_buf(self) -> torch.Tensor:
+        return self.shared["ages"].clone()
+
+    @episode_length_buf.setter
+    def episode_length_buf(self, values: torch.Tensor) -> None:
+        self.shared["ages"].copy_(values)
+        self._all("ages")
+
+    def _seen(self) -> TensorDict:
+        groups = {name: self.shared[name].clone() for name in ("policy", "truth")}
+        return TensorDict(groups, batch_size=self.num_envs, device=self.device)
+
+    def get_observations(self) -> TensorDict:
+        self._all("see")
+        return self._seen()
+
+    def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
+        self.shared["actions"].copy_(actions)
+        logs = self._all("step")
+        names = {name for log in logs for name in log}
+        log = {n: sum(it[n] for it in logs if n in it) / sum(n in it for it in logs) for n in names}
+        late, reward, done = (self.shared[n].clone() for n in ("late", "reward", "done"))
+        return self._seen(), reward, done, {"time_outs": late, "log": log}
+
+    def went_well(self) -> list[float]:
+        return [well for wells in self._all("went_well") for well in wells]
+
+    def resumed(self) -> None:
+        self._all("resumed")
 
 
 def mirrored(
@@ -384,7 +499,12 @@ def runner_config(config: dict[str, Any]) -> dict[str, Any]:
             "network_cfg": {**shape, "init_std": config["init_std"]},
             "distribution_cfg": spread,
         },
-        "critic": {**model, "network_cfg": shape},
+        "critic": {
+            **model,
+            "obs_normalization": True,
+            "hidden_dims": config["critic"],
+            "activation": "elu",
+        },
         "algorithm": {"class_name": "PPO", "symmetry_cfg": mirror, **config["ppo"]},
     }
 
@@ -415,14 +535,12 @@ def main() -> None:
     run.mkdir(parents=True)
     (run / "config.toml").write_text(args.config.read_text())
     (run / "robots.txt").write_text("\n".join(str(file) for file in files) + "\n")
-    env = Everyone(
-        [json.loads(file.read_text()) for file in files], config["each"], **config["env"]
-    )
+    robots = [json.loads(file.read_text()) for file in files]
+    env = Crowd(robots, config["each"], min(config["processes"], len(files)), **config["env"])
     runner: Any = OnPolicyRunner(env, runner_config(config), str(run), device=str(env.device))
     if args.resume:
         runner.load(str(args.resume), load_optimizer=True)
-        for own in env.envs:
-            own.level.resumed()
+        env.resumed()
     policy = runner.alg.get_policy()
     limit_s, began = 60 * (args.minutes or config["minutes"]), time.monotonic()
 
