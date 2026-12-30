@@ -135,3 +135,21 @@ def test_a_sheet_has_every_picture_and_the_pictures_are_deleted(tmp_path):
         clips.caption(2.3, [[2.0, "grips it"], [9.0, "lifts it"]])
         == "2.30 s: 0.30 s after 2.00 grips it"
     )
+
+
+def test_the_judge_is_fetched_once(tmp_path, monkeypatch):
+    import tarfile  # noqa: PLC0415
+
+    (tmp_path / "exam").write_text("the program")
+    packed = tmp_path / "v9" / "exams-9-x86_64-linux.tar.gz"
+    packed.parent.mkdir()
+    with tarfile.open(packed, "w:gz") as out:
+        out.add(tmp_path / "exam", "./exam")
+    monkeypatch.setattr(exam, "release", lambda: packed.as_uri())
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.delenv("ROBOTS_EXAM", raising=False)
+    program = exam.program()
+    assert program == tmp_path / "cache" / "robots" / "exams" / "v9" / "exam"
+    packed.unlink()
+    assert exam.program().read_text() == "the program"
+    assert exam.judge() == "v9"

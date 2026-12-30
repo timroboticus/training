@@ -4,15 +4,20 @@ import math
 import os
 import re
 import shlex
+import shutil
 import subprocess
+import tarfile
+import tempfile
 import tomllib
+import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 from robots_gym.scenarios import likely_range
 
-SETTINGS = Path(__file__).parents[3] / "configs" / "lab" / "whole-body.toml"
+CHECKOUT = Path(__file__).parents[3]
+SETTINGS = CHECKOUT / "configs" / "lab" / "whole-body.toml"
 
 
 def root() -> Path:
@@ -23,6 +28,47 @@ def root() -> Path:
         if (folder / "scripts" / "local.sh").exists():
             return folder
     raise SystemExit("set ROBOTS_ROOT to the project's root (the folder with scripts/local.sh)")
+
+
+def found_root() -> Path | None:
+    try:
+        return root()
+    except SystemExit:
+        return None
+
+
+def release() -> str:
+    """Where the module exams publishes the program that judges, at the version that pyproject.toml
+    pins."""
+    return tomllib.loads((CHECKOUT / "pyproject.toml").read_text())["tool"]["training"]["exam"]
+
+
+def judge() -> str:
+    """What judged, for an exam's record: the version of exams, or what replaced it."""
+    return os.environ.get("ROBOTS_EXAM") or release().split("/")[-2]
+
+
+def program() -> Path:
+    """The program `exam` of that release, with its networks and the robot's files beside it:
+    downloaded once into the user's cache."""
+    address = release()
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    folder = cache / "robots" / "exams" / address.split("/")[-2]
+    if not (folder / "exam").exists():
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        # Beside it first, then moved: two labs that start together never see half of it.
+        new = Path(tempfile.mkdtemp(dir=folder.parent))
+        try:
+            with (
+                urllib.request.urlopen(address) as download,
+                tarfile.open(fileobj=download, mode="r|gz") as packed,
+            ):
+                packed.extractall(new, filter="data")
+            if not folder.exists():
+                new.rename(folder)
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+    return folder / "exam"
 
 
 @dataclass(frozen=True)
@@ -60,7 +106,10 @@ class Settings:
     def base(self) -> list[str]:
         if given := os.environ.get("ROBOTS_EXAM"):
             return shlex.split(given)
-        return list(self.exam["command"])
+        # In the project's checkout an exam takes one of the slots that heavy jobs share.
+        found = found_root()
+        slot = found / "scripts" / "heavy.sh" if found else None
+        return [*([str(slot)] if slot and slot.exists() else []), str(program())]
 
     def course(self, network: Path, seeds: Seeds | str, goal: str | None = None) -> list[str]:
         e = self.exam
@@ -80,7 +129,9 @@ class Settings:
     def window(self, network: Path, seed: int, goal: str | None = None) -> list[str]:
         """A window on one try, counted as the exam counts it."""
         level = ("--level", str(self.exam["level"]), "--exact")
-        return [*self.base(), *level, *self.course(network, f"{seed}..{seed + 1}", goal)]
+        given = os.environ.get("ROBOTS_WINDOW")
+        base = shlex.split(given) if given else list(self.exam["window"])
+        return [*base, *level, *self.course(network, f"{seed}..{seed + 1}", goal)]
 
     def clip(
         self, out: Path, network: Path, seed: int, goal: str | None, options: list[str]
@@ -91,15 +142,18 @@ class Settings:
 
 
 def environment() -> dict[str, str]:
+    """With the objects and bodies of the project's checkout, if there is one; else the programs
+    look in the user's cache."""
     env = dict(os.environ)
-    env.setdefault("ROBOTS_OBJECTS", str(root() / "artifacts" / "objects"))
-    env.setdefault("ROBOTS_BODIES", str(root() / "artifacts" / "robots"))
+    if found := found_root():
+        env.setdefault("ROBOTS_OBJECTS", str(found / "artifacts" / "objects"))
+        env.setdefault("ROBOTS_BODIES", str(found / "artifacts" / "robots"))
     return env
 
 
 def run(command: list[str], log: Path) -> None:
     with log.open("w") as out:
-        done = subprocess.run(command, cwd=root(), env=environment(), stdout=out, stderr=out)
+        done = subprocess.run(command, cwd=found_root(), env=environment(), stdout=out, stderr=out)
     if done.returncode:
         raise RuntimeError(f"the exam failed ({done.returncode}), see {log}: {shlex.join(command)}")
 

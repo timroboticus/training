@@ -170,7 +170,7 @@ def clip(
     command = lab.settings.clip(folder, kept, seed, goal, options)
     try:
         done = subprocess.run(
-            command, cwd=exam.root(), env=exam.environment(), capture_output=True, text=True
+            command, cwd=exam.found_root(), env=exam.environment(), capture_output=True, text=True
         )
         if done.returncode:
             raise RuntimeError(f"no clip ({done.returncode}): {done.stderr.strip()[-2000:]}")
