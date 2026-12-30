@@ -74,12 +74,16 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.pyright]
 include = ["src", "tests"]
-# The file that calls into Warp, which has hardly any types, two that other work is changing (issue 5), and the
-# tests of the practices.
+# The file that calls into Warp, which has hardly any types, two that other work is changing (issue 5), four that
+# came from the root's example and were never checked (issue 5), and the tests of the practices.
 exclude = [
     "src/training/gpu/warp_physics.py",
     "src/training/gpu/whole.py",
     "src/training/gpu/copy_whole.py",
+    "src/training/gpu/practice/limits.py",
+    "src/training/gpu/practice/look.py",
+    "src/training/gpu/practice/motions.py",
+    "src/training/gpu/practice/terrain.py",
     "tests/test_gpu.py",
     "tests/test_arm.py",
     "tests/test_duck.py",
