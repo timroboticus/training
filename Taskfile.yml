@@ -161,6 +161,36 @@ tasks:
     cmds:
       - "{{.RUN}} report {{.CLI_ARGS}}"
 
+  report:new:
+    desc: "A study to fill in before its runs: the question, what you expect, the baseline (pass -- NAME)"
+    cmds:
+      - "{{.RUN}} report new {{.CLI_ARGS}}"
+
+  report:study:
+    desc: "What a study's runs measured, into reports/studies/NAME, with the reasoning if $ROBOTS_WRITER is set (pass -- NAME)"
+    cmds:
+      - "{{.RUN}} report study {{.CLI_ARGS}}"
+
+  report:release:
+    desc: "A release's report into reports/TAG: the networks it publishes and the new studies, as a release does (pass -- v0.19.0)"
+    cmds:
+      - "{{.RUN}} report release {{.CLI_ARGS}}"
+
+  report:write:
+    desc: "The reasoning of a report again, from the program in $ROBOTS_WRITER (pass -- reports/v0.19.0)"
+    cmds:
+      - "{{.RUN}} report write {{.CLI_ARGS}}"
+
+  report:check:
+    desc: "Whether a report's reasoning.json holds to the facts and its sources are there (pass -- reports/v0.19.0)"
+    cmds:
+      - "{{.RUN}} report check {{.CLI_ARGS}}"
+
+  theories:
+    desc: What the reports think so far, and whether it was shown
+    cmds:
+      - "{{.RUN}} report theories"
+
   bench:
     desc: Measure simulation and training speed on this computer
     cmds:

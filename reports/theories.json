@@ -1,0 +1,86 @@
+{
+  "T001": {
+    "says": "whole-69 is harder to copy in a short training than whole-64: its student does not get its balance, which shows as falls and faults that the student of whole-64 does not have.",
+    "state": "open",
+    "rests_on": "measured here",
+    "test": "Put both teachers through selection-seen on the same seeds and record, during training, how far each student's actions are from its teacher's. If whole-69 passes at least as often as whole-64 but its student stays further from it, the theory holds; if whole-69 itself falls on these tries, the falls come from the teacher.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/fell",
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/faults",
+          "studies/whole-64-or-69/runs/student-of-whole-64/exams/selection-seen/fell",
+          "studies/whole-64-or-69/compare/student-of-whole-64/selection-seen/difference"
+        ]
+      }
+    ]
+  },
+  "T002": {
+    "says": "The gap is a matter of training time and not of the teacher: with more minutes the student of whole-69 catches up.",
+    "state": "open",
+    "rests_on": "measured here",
+    "test": "Train both students longer with curves recorded, and examine saved states along the way on the same seeds. If the difference shrinks to within chance, time is the cause.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "studies/whole-64-or-69/runs/student-of-whole-69/settings/minutes",
+          "studies/whole-64-or-69/differ/command/command/student-of-whole-69",
+          "studies/whole-64-or-69/cautions"
+        ]
+      }
+    ]
+  },
+  "T003": {
+    "says": "Taking hold without lifting is a failure of copying in general and not of either teacher: both students stop too far from the object to lift it, whichever teacher they copy.",
+    "state": "open",
+    "rests_on": "measured here",
+    "test": "Count this verdict for both teachers on the same seeds. If the teachers rarely show it, train a student with a larger share of starts at the hold (env.starts.gripped, env.starts.grasp) and see whether the count of lifted rises beyond chance.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "studies/whole-64-or-69/runs/student-of-whole-64/exams/selection-seen/verdicts",
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/verdicts",
+          "studies/whole-64-or-69/runs/student-of-whole-64/exams/selection-seen/gripped",
+          "studies/whole-64-or-69/runs/student-of-whole-64/exams/selection-seen/lifted"
+        ]
+      }
+    ]
+  },
+  "T004": {
+    "says": "A student that practises from the states where it itself fails, with the teacher's correction there, loses fewer objects on the way and falls less than a student that mostly sees the teacher's own states.",
+    "state": "open",
+    "rests_on": "read elsewhere, not tried here",
+    "test": "Check in copy_whole.py whose states the student trains on. Run a student of whole-69 that starts practice from states its own earlier tries reached before a fall or a loss, and compare fell and 'lost it on the way' with this baseline on the same seeds.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "research/kim-2025",
+          "research/he-2025"
+        ]
+      }
+    ]
+  },
+  "T005": {
+    "says": "A teacher trained with a penalty for what its student cannot follow gives a better student than a teacher trained alone, even if the teacher itself scores lower.",
+    "state": "open",
+    "rests_on": "read elsewhere, not tried here",
+    "test": "Train a next teacher with a penalty on the distance between its actions and those of a student trained alongside, and compare its student with the student of whole-64 on selection-seen.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "research/messikommer-2024"
+        ]
+      }
+    ]
+  }
+}

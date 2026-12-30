@@ -220,7 +220,7 @@ def pick(runs: Path, release: str, only: list[str]) -> None:
                     return None
                 score, run = choose(final, index.get(title, {}).get("policy", ""))
                 print(f"  {title} is {run.name}: {100 * score:.0f} %")
-                enter(index, title, run, skill["says"], score, release, runs)
+                enter(index, title, run, skill["says"], score, release, runs, FINAL)
                 return run
 
             chosen = best(title, [f for f in first if named in (None, f[1].name)])
@@ -241,6 +241,7 @@ def enter(
     score: float,
     release: str,
     runs: Path,
+    tries: int | None = None,
 ) -> None:
     policy = sha((run / "policy.bin").read_bytes())
     if policy == index.get(title, {}).get("policy"):
@@ -257,7 +258,7 @@ def enter(
         "release": release,
         "policy": policy,
         "file": sha(data),
-    }
+    } | ({"tries": tries} if tries else {})
     INDEX.write_text(json.dumps(index, indent=2) + "\n")
 
 

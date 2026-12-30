@@ -72,12 +72,48 @@ def run_of(file: Path) -> Path | None:
     return None
 
 
-def record_run(run: Path, config: Path | None = None, parent: Path | None = None) -> dict:
-    """Writes `run/lab.json`: the command, the settings, the code, the machine, and the network or
-    checkpoint it went on from. A trainer calls it once its folder exists.
+STUDIES = Path("studies")
+
+
+def study(name: str | None) -> str | None:
+    """A study's name, if its question is written down: a run can't answer one that nobody asked."""
+    if name and not (STUDIES / f"{name}.toml").exists():
+        raise SystemExit(f"no {STUDIES / name}.toml: `report new {name}` writes one to fill in")
+    return name
+
+
+def size(file: Path) -> dict:
+    """What a network takes in and gives out, and what one decision costs."""
+    from robots_gym.network import load  # noqa: PLC0415
+
+    layers = load(file)
+    return {
+        "sha256": sha(file),
+        "inputs": int(layers[0][0].shape[1]),
+        "outputs": len(layers[-1][1]),
+        "parameters": sum(w.size + b.size for w, b in layers),
+        "macs": sum(w.size for w, _ in layers),
+    }
+
+
+def record_run(
+    run: Path,
+    config: Path | None = None,
+    parent: Path | None = None,
+    study: str | None = None,
+    note: str | None = None,
+    teacher: Path | None = None,
+) -> dict:
+    """Writes `run/lab.json`: the command, the settings, the code, the machine, the network or
+    checkpoint it went on from, the teacher it copies, and the study it belongs to. A trainer
+    calls it once its folder exists.
     """
     record: dict = {
         "name": run.name,
+        "study": study,
+        "note": note,
+        "simulator": os.environ.get("ROBOTS_PHYSICS"),
+        "device": os.environ.get("ROBOTS_SIM_DEVICE"),
         "started": time.strftime("%Y-%m-%d %H:%M:%S"),
         "command": sys.argv,
         "config": tomllib.loads(config.read_text()) if config else None,
@@ -86,16 +122,44 @@ def record_run(run: Path, config: Path | None = None, parent: Path | None = None
         "packages": packages(),
         "machine": machine(),
         "parent": None,
+        "teacher": None,
     }
-    if parent:
-        origin = run_of(parent)
-        record["parent"] = {
-            "file": str(parent),
-            "sha256": sha(parent),
-            "run": origin.name if origin else None,
-        }
+    for role, file in (("parent", parent), ("teacher", teacher)):
+        if file:
+            origin = run_of(file)
+            record[role] = {
+                "file": str(file),
+                "sha256": sha(file),
+                "run": origin.name if origin else None,
+            }
     (run / "lab.json").write_text(json.dumps(record, indent=2) + "\n")
     return record
+
+
+def finish_run(run: Path, why: str, rounds: int | None = None, steps: int | None = None) -> None:
+    """Adds how a run ended to its `lab.json`, and keeps its learning curves in `curves.json`, which
+    outlives the computer it ran on. `why` is `time`, `never paid: ...`, `interrupted` or
+    `failed: ...`.
+    """
+    from training.report.compare import thinned  # noqa: PLC0415
+
+    file = run / "lab.json"
+    if not file.exists():
+        return
+    record = json.loads(file.read_text())
+    began = time.mktime(time.strptime(record["started"], "%Y-%m-%d %H:%M:%S"))
+    network = run / "policy.bin"
+    record["ended"] = {
+        "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "minutes": round((time.time() - began) / 60, 1),
+        "why": why,
+        "rounds": rounds,
+        "steps": steps,
+        "network": size(network) if network.exists() else None,
+    }
+    file.write_text(json.dumps(record, indent=2) + "\n")
+    if curves := thinned(run):
+        (run / "curves.json").write_text(json.dumps(curves) + "\n")
 
 
 class Lab:

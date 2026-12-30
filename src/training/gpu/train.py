@@ -18,7 +18,7 @@ from rsl_rl.runners import OnPolicyRunner
 from training.gpu import curriculum, preflight
 from training.gpu.attended import Attendant, attended
 from training.gpu.auto import num_envs
-from training.lab.registry import record_run
+from training.lab.registry import finish_run, record_run, study
 
 RESUMED_RATE = 1e-4
 UNFIRED_ITERATIONS = 200
@@ -123,6 +123,8 @@ def train(
     resume: Path | None,
     check: bool = True,
     attendant: Attendant | None = None,
+    study: str | None = None,
+    note: str | None = None,
 ) -> None:
     """`check` runs the preflight first."""
     attendant = attendant or Attendant()
@@ -134,7 +136,7 @@ def train(
         raise SystemExit("the preflight failed: see above, or pass --no-preflight")
     run.mkdir(parents=True)
     shutil.copy(config_path, run / "config.toml")
-    record_run(run, config_path, resume)
+    record_run(run, config_path, resume, study, note)
     shutil.copy(robot_path, run / "robot.json")
     config["num_envs"] = num_envs(config, robot, run)
     env = attended(make_env(config, robot), attendant)
@@ -169,8 +171,11 @@ def train(
     class OutOfTime(Exception):
         pass
 
+    why, rounds = "time", 0
+
     def after(runner: Any, iteration: int, *_: Any) -> None:
-        nonlocal rested
+        nonlocal rested, why, rounds
+        rounds += 1
         attendant.rest((attendant.now() - rested) * (1 / card - 1))
         rested = attendant.now()
         share = (rested - began) / limit_s
@@ -194,16 +199,23 @@ def train(
             attendant.saved(run / "policy.bin")
         if unfired := watch(runner.logger.ep_extras):
             print(f"{run}: stops, as {', '.join(unfired)} never paid in {watch.iterations} rounds")
+            why = f"never paid: {', '.join(unfired)}"
             raise OutOfTime
         if share >= 1:
             raise OutOfTime
 
     runner.iteration_callbacks.append(after)
-    with contextlib.suppress(OutOfTime):
-        runner.learn(10**9, init_at_random_ep_len=True)
-    runner.save(str(run / "model.pt"))
-    save_network(runner.alg.get_policy(), run / "policy.bin")
-    attendant.saved(run / "policy.bin")
+    try:
+        with contextlib.suppress(OutOfTime):
+            runner.learn(10**9, init_at_random_ep_len=True)
+        runner.save(str(run / "model.pt"))
+        save_network(runner.alg.get_policy(), run / "policy.bin")
+        attendant.saved(run / "policy.bin")
+    except BaseException as error:
+        why = "interrupted" if isinstance(error, KeyboardInterrupt) else f"failed: {error}"
+        raise
+    finally:
+        finish_run(run, why, rounds, rounds * env.num_envs * config["steps_per_env"])
     print(f"{run}: trained for {(attendant.now() - began) / 60:.0f} minutes")
 
 
@@ -217,11 +229,23 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, help="instead of the config's")
     parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
     parser.add_argument("--no-preflight", action="store_true", help="practice without the probes")
+    parser.add_argument("--study", help="the question it helps to answer: studies/NAME.toml")
+    parser.add_argument("--note", help="why this run, in a line, for its report")
     args = parser.parse_args()
+    study(args.study)
     np.set_printoptions(precision=3, suppress=True)
     torch.backends.cuda.matmul.allow_tf32 = True
     run = Path("runs") / args.name
-    train(args.config, args.robot, run, args.minutes, args.resume, not args.no_preflight)
+    train(
+        args.config,
+        args.robot,
+        run,
+        args.minutes,
+        args.resume,
+        not args.no_preflight,
+        study=args.study,
+        note=args.note,
+    )
 
 
 if __name__ == "__main__":

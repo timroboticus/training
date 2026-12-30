@@ -1,0 +1,7 @@
+question = "Which teacher makes the better student in 30 minutes from nothing: whole-64 or the published whole-69?"
+# The two teachers pass their own exam alike (86 and 85 %), so their students were expected to do alike.
+expects = "both students pass about as many tries of the Rust exam"
+tests = []
+baseline = "student-of-whole-69"
+exam = "selection-seen"
+runs = ["student-of-whole-64"]

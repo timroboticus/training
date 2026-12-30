@@ -1,0 +1,118 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from training.lab.registry import finish_run, record_run
+from training.report import facts, render, study, theories, write
+
+
+def exam(run: Path, passes: int, tries: int = 100) -> None:
+    records = [
+        {"seed": seed, "kind": "back", "outcome": "pass" if seed < passes else "fail"}
+        for seed in range(tries)
+    ]
+    (run / "exams").mkdir()
+    (run / "exams" / "getup.json").write_text(json.dumps({"records": records}))
+
+
+@pytest.fixture
+def made(tmp_path, monkeypatch) -> dict:
+    """A study of two runs: the baseline passes 50 of 100, the other 80 and has one more change."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ROBOTS_ROOT", str(tmp_path))
+    Path("studies").mkdir()
+    Path("studies/hips.toml").write_text(
+        'question = "Do softer hips get it up more often?"\nbaseline = "stiff"\nexam = "getup"\n'
+    )
+    for name, passes, text in (("stiff", 50, "kp = 60\n"), ("soft", 80, "kp = 30\nminutes = 9\n")):
+        run = Path("runs") / name
+        run.mkdir(parents=True)
+        (run / "config.toml").write_text(text)
+        record_run(run, run / "config.toml", study="hips", note=f"/home/someone/{name}")
+        finish_run(run, "time", rounds=120)
+        exam(run, passes)
+    told = study.report("hips")
+    return {"schema": 1, "kind": "study", "name": "hips", "made": "today", "cards": {}} | {
+        "studies": {"hips": told}
+    }
+
+
+def test_a_study_holds_its_runs_against_the_baseline(made):
+    told = made["studies"]["hips"]
+    assert list(told["runs"]) == ["stiff", "soft"]
+    assert told["runs"]["soft"]["ended"]["rounds"] == 120
+    assert told["runs"]["soft"]["note"] == "soft"
+    held = told["compare"]["soft"]["getup"]
+    assert (held["difference"], held["beyond_chance"]) == (0.3, True)
+    assert (held["now_passes"], held["no_longer_passes"]) == (30, 0)
+    assert facts.at(made, "studies/hips/runs/soft/exams/getup/passed") == 80
+    kinds = {c["kind"] for c in told["cautions"]}
+    assert {"several changes", "ran once", "not recorded"} <= kinds
+    assert "within chance" not in kinds
+
+
+def test_a_report_reads_the_same_each_time(made):
+    assert render.markdown(made) == render.markdown(json.loads(json.dumps(made)))
+    assert "80 of 100" in render.markdown(made)
+    assert "not written" in render.markdown(made)
+
+
+def test_reasoning_is_kept_only_if_it_holds_to_the_facts(made, tmp_path):
+    reports = tmp_path / "reports"
+    good = {
+        "summary": "Softer hips passed 80 of 100, the stiff ones 50 %.",
+        "method": "Two runs.",
+        "results": "A difference of 0.3.",
+        "conclusion": "Softer hips get it up more often.",
+        "limits": ["Each ran once."],
+        "theories": {
+            "new": [
+                {
+                    "says": "Softer hips bear the push better.",
+                    "because": ["studies/hips/compare/soft/getup/difference", "research/hips-2024"],
+                    "test": "Run both again with other seeds.",
+                }
+            ]
+        },
+        "research": [
+            {
+                "key": "hips-2024",
+                "title": "Hips",
+                "url": "https://example.org/hips",
+                "says": "Found 12 % more with 3.5 times the gain.",
+                "use": "Try lower gains.",
+            }
+        ],
+        "next": [],
+    }
+    assert write.check(made, good, reports, offline=True) == []
+    assert "From other people's work" in render.markdown(made, good)
+    assert theories.accept(reports, "hips", good) == [
+        "T001 is new: " + good["theories"]["new"][0]["says"]
+    ]
+    assert theories.accept(reports, "hips", good) == []
+    assert theories.load(reports, "research")["hips-2024"]["reports"] == ["hips"]
+
+    bad = good | {"summary": "It passed 93 % of 100."}
+    bad["theories"] = {
+        "new": [{"says": "x", "because": ["studies/hips/nowhere", "research/none"]}],
+        "updates": [{"id": "T009", "state": "proven", "because": ["studies/hips/hours"]}],
+    }
+    refused = " ".join(write.check(made, bad, reports, offline=True))
+    for why in ("93", "nothing at studies/hips/nowhere", "no source", "no theory T009", "no state"):
+        assert why in refused
+
+
+def test_a_writer_is_any_program(made, tmp_path, monkeypatch):
+    folder = tmp_path / "reports" / "studies" / "hips"
+    folder.mkdir(parents=True)
+    (folder / "report.json").write_text(json.dumps(made))
+    assert "no writer" in write.write(folder, tmp_path / "reports")[0]
+    answer = tmp_path / "answer.json"
+    texts = {k: "Nothing yet." for k in write.TEXTS}
+    answer.write_text("Here it is:\n```json\n" + json.dumps(texts) + "\n```\n")
+    monkeypatch.setenv("ROBOTS_WRITER", f"cat {answer}")
+    assert write.write(folder, tmp_path / "reports") == []
+    assert json.loads((folder / "reasoning.json").read_text()) == texts
+    assert "Do softer hips" in (folder / "brief.md").read_text()

@@ -1,0 +1,46 @@
+{
+  "messikommer-2024": {
+    "title": "Student-Informed Teacher Training",
+    "authors": "Nico Messikommer, Jiaxu Xing, Elie Aljalbout, Davide Scaramuzza",
+    "year": 2024,
+    "url": "https://arxiv.org/abs/2412.09149",
+    "says": "A teacher trained with privileged knowledge and without regard to its student can learn behaviour the student cannot copy from what it observes. Training both together, with a penalty in the teacher's reward for the difference between teacher and student actions and a step that aligns them, is reported to help on maze navigation, vision-based quadrotor flight and manipulation.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  },
+  "kim-2025": {
+    "title": "Distilling Realizable Students from Unrealizable Teachers",
+    "authors": "Yujin Kim, Nathaniel Chin, Arnav Vasudev, Sanjiban Choudhury",
+    "year": 2025,
+    "url": "https://arxiv.org/abs/2505.09546",
+    "says": "When the student sees less than the teacher, copying leads to states the teacher never visits and the student's policy degrades. The paper proposes a student that asks the teacher for corrections only where needed and restarts from recovery states, and a variant that chooses where training starts; it reports better training efficiency and final performance than standard teacher-student baselines.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  },
+  "zhang-2026": {
+    "title": "Humanoid Horizon: Extending Task Horizon in Whole-Body Loco-Manipulation via Parallel Training, Dynamic Starting, and Reward Gating",
+    "authors": "Haozhuo Zhang, Qiang Zhang, Jian Tang, Mingzhe Ni, Michele Caprio, Angelo Cangelosi, Wei Pan",
+    "year": 2026,
+    "url": "https://arxiv.org/abs/2610.08320",
+    "says": "In long humanoid carrying tasks, training over-attends to the early, easily rewarded stages, and attention to later stages degrades earlier ones. The paper trains all stages at once under a shared policy, starts later stages from the end states of earlier rollouts, and withholds later reward when an earlier object is displaced. The abstract describes no teacher-student training.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  },
+  "he-2025": {
+    "title": "VIRAL: Visual Sim-to-Real at Scale for Humanoid Loco-Manipulation",
+    "authors": "Tairan He, Zi Wang, Haoru Xue, Qingwei Ben, Zhengyi Luo, Wenli Xiao, Ye Yuan, Xingye Da, Fernando Casta\u00f1eda, Shankar Sastry, Changliu Liu, Guanya Shi, Linxi Fan, Yuke Zhu",
+    "year": 2025,
+    "url": "https://arxiv.org/abs/2511.15200",
+    "says": "A privileged teacher for a long humanoid carrying task is distilled into a vision-based student with a mix of copying on the student's own rollouts and on the teacher's rollouts. The paper reports that training with little compute often fails and that scale makes both teacher and student training reliable.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  }
+}

@@ -1,0 +1,397 @@
+{
+ "schema": 1,
+ "kind": "study",
+ "name": "whole-64-or-69",
+ "made": "2026-12-30",
+ "cards": {},
+ "studies": {
+  "whole-64-or-69": {
+   "schema": 1,
+   "kind": "study",
+   "name": "whole-64-or-69",
+   "made": "2026-12-30",
+   "question": "Which teacher makes the better student in 30 minutes from nothing: whole-64 or the published whole-69?",
+   "expects": "both students pass about as many tries of the Rust exam",
+   "tests": {},
+   "baseline": "student-of-whole-69",
+   "exam": "selection-seen",
+   "runs": {
+    "student-of-whole-69": {
+     "name": "student-of-whole-69",
+     "study": null,
+     "note": null,
+     "started": "2026-12-30 04:33:43",
+     "ended": null,
+     "command": "/root/w/training/src/training/gpu/copy_whole.py ../carry/whole-69/student.toml --robot ../carry/robot.json --teacher ../carry/whole-69/policy.bin --name student-of-whole-69 --minutes 30",
+     "settings": {
+      "task": "whole",
+      "minutes": 60,
+      "num_envs": 4096,
+      "steps_per_env": 24,
+      "net_arch": [
+       512,
+       256,
+       128
+      ],
+      "init_std": 0.3,
+      "env.episode_s": 60.0,
+      "env.physics_hz": 500,
+      "env.aisle": 0.8,
+      "env.sees": true,
+      "env.shelves": 0.7,
+      "env.lying": 0.3,
+      "env.guided": true,
+      "env.led": 1.0,
+      "env.midstep": 0.0,
+      "env.steadied": "robots/humanoid/legs.bin",
+      "env.starts.far": 0.15,
+      "env.starts.at": 0.2,
+      "env.starts.gripped": 0.15,
+      "env.starts.carry": 0.15,
+      "env.starts.over": 0.05,
+      "env.starts.let": 0.05,
+      "env.starts.grasp": 0.1,
+      "env.starts.short": 0.15,
+      "env.torque_limits_nm.mad-m6c12-150kv": 12.0,
+      "env.torque_limits_nm.mad-5010-110kv": 8.0,
+      "env.torque_limits_nm.dynamixel-xm430-w350-t": 1.0,
+      "env.torque_limits_nm.feetech-sts3250": 1.57,
+      "ppo.learning_rate": 0.001,
+      "ppo.schedule": "adaptive",
+      "ppo.desired_kl": 0.01,
+      "ppo.gamma": 0.99,
+      "ppo.lam": 0.95,
+      "ppo.entropy_coef": 0.003,
+      "ppo.num_learning_epochs": 4,
+      "ppo.num_mini_batches": 4,
+      "reward.alive": 1.0,
+      "reward.reach": 2.0,
+      "reward.moves": -0.005,
+      "reward.approach": 6.0,
+      "reward.style": 3.0,
+      "reward.follow": 8.0,
+      "reward.face": 0.3,
+      "reward.gaze": 2.5,
+      "reward.open": 0.3,
+      "reward.shut": 1.0,
+      "reward.astride": 3.0,
+      "reward.level": 4.0,
+      "reward.pose": 3.0,
+      "reward.grip": 3.0,
+      "reward.lift": 6.0,
+      "reward.carry": 4.0,
+      "reward.tuck": 8.0,
+      "reward.lower": 3.0,
+      "reward.release": 10.0,
+      "reward.placed": 20.0,
+      "reward.strides": 2.0,
+      "reward.upright": -6.0,
+      "reward.torque": -0.02,
+      "reward.jerk": -0.01,
+      "reward.smooth": -0.005,
+      "reward.limits": -1.0,
+      "reward.past": -5.0,
+      "reward.itself": -0.2,
+      "reward.bumps": -0.5,
+      "reward.stoop": -4.0,
+      "reward.slide": -1.0,
+      "reward.pushed": -2.0,
+      "checks.fallen_up": 0.5,
+      "checks.fallen_m": 0.33,
+      "checks.placed_m": 0.05,
+      "curriculum.start": [
+       0.0,
+       1.0
+      ],
+      "curriculum.resumed": [
+       0.0,
+       1.0
+      ],
+      "curriculum.up": 0.05,
+      "curriculum.down": 0.02
+     },
+     "simulator": null,
+     "device": null,
+     "code": {},
+     "packages": {
+      "training": "0.15.0",
+      "robots-gym": "0.14.0",
+      "torch": "2.14.1+cu130",
+      "mujoco-warp": "4.2.0",
+      "rsl-rl-lib": "6.1.0"
+     },
+     "machine": {
+      "cores": "48",
+      "gpu": "NVIDIA GeForce RTX 4090"
+     },
+     "parent": null,
+     "teacher": null,
+     "lineage": [],
+     "network": {
+      "sha256": "7998efbaccb323b57981aaf1f47a536867bd95d1d26430d9a443b7df6f0bb654",
+      "inputs": 2884,
+      "outputs": 26,
+      "parameters": 3617050,
+      "macs": 3615232
+     },
+     "exams": {
+      "selection-seen": {
+       "tries": 50,
+       "passed": 5,
+       "share": 0.1,
+       "low": 0.043,
+       "high": 0.214,
+       "source": "lab",
+       "at": "2026-12-30 21:32",
+       "set": "selection",
+       "seeds": "1000100..1000150",
+       "told_where_things_are_by": "seen",
+       "arena": "pickup+dropoff",
+       "level": 0,
+       "code": {
+        "root": "24cae04",
+        "engine": "24cae04",
+        "framework": "24cae04",
+        "mujoco-sys": "24cae04",
+        "objects": "24cae04",
+        "parts": "24cae04",
+        "perception": "24cae04",
+        "robots-gym": "24cae04",
+        "training": "24cae04"
+       },
+       "gripped": 49,
+       "lifted": 19,
+       "dropped": 19,
+       "fell": 12,
+       "faults": 7,
+       "verdicts": {
+        "took hold .. and never lifted it, standing .. away": 24,
+        "lost it on the way": 7,
+        "fell; took hold .. and never lifted it, standing .. away": 7,
+        "placed": 5,
+        "fell; lost it on the way": 4,
+        "let go .. from the mark": 2,
+        "fell; placed": 1
+       }
+      }
+     },
+     "curves": null,
+     "never_moved": [],
+     "missing": [
+      "ended",
+      "curves",
+      "study"
+     ]
+    },
+    "student-of-whole-64": {
+     "name": "student-of-whole-64",
+     "study": null,
+     "note": null,
+     "started": "2026-12-30 04:33:43",
+     "ended": null,
+     "command": "/root/w/training/src/training/gpu/copy_whole.py ../carry/whole-64/student.toml --robot ../carry/robot.json --teacher ../carry/whole-64/policy.bin --name student-of-whole-64 --minutes 30",
+     "settings": {
+      "task": "whole",
+      "minutes": 60,
+      "num_envs": 4096,
+      "steps_per_env": 24,
+      "net_arch": [
+       512,
+       256,
+       128
+      ],
+      "init_std": 0.3,
+      "env.episode_s": 60.0,
+      "env.physics_hz": 500,
+      "env.aisle": 0.8,
+      "env.sees": true,
+      "env.shelves": 0.7,
+      "env.lying": 0.3,
+      "env.guided": true,
+      "env.led": 1.0,
+      "env.midstep": 0.0,
+      "env.steadied": "robots/humanoid/legs.bin",
+      "env.starts.far": 0.15,
+      "env.starts.at": 0.2,
+      "env.starts.gripped": 0.15,
+      "env.starts.carry": 0.15,
+      "env.starts.over": 0.05,
+      "env.starts.let": 0.05,
+      "env.starts.grasp": 0.1,
+      "env.starts.short": 0.15,
+      "env.torque_limits_nm.mad-m6c12-150kv": 12.0,
+      "env.torque_limits_nm.mad-5010-110kv": 8.0,
+      "env.torque_limits_nm.dynamixel-xm430-w350-t": 1.0,
+      "env.torque_limits_nm.feetech-sts3250": 1.57,
+      "ppo.learning_rate": 0.001,
+      "ppo.schedule": "adaptive",
+      "ppo.desired_kl": 0.01,
+      "ppo.gamma": 0.99,
+      "ppo.lam": 0.95,
+      "ppo.entropy_coef": 0.003,
+      "ppo.num_learning_epochs": 4,
+      "ppo.num_mini_batches": 4,
+      "reward.alive": 1.0,
+      "reward.reach": 2.0,
+      "reward.moves": -0.005,
+      "reward.approach": 6.0,
+      "reward.style": 3.0,
+      "reward.follow": 8.0,
+      "reward.face": 0.3,
+      "reward.gaze": 2.5,
+      "reward.open": 0.3,
+      "reward.shut": 1.0,
+      "reward.astride": 3.0,
+      "reward.level": 4.0,
+      "reward.pose": 3.0,
+      "reward.grip": 3.0,
+      "reward.lift": 6.0,
+      "reward.carry": 4.0,
+      "reward.tuck": 8.0,
+      "reward.lower": 3.0,
+      "reward.release": 10.0,
+      "reward.placed": 20.0,
+      "reward.strides": 2.0,
+      "reward.upright": -6.0,
+      "reward.torque": -0.02,
+      "reward.jerk": -0.01,
+      "reward.smooth": -0.005,
+      "reward.limits": -1.0,
+      "reward.past": -5.0,
+      "reward.itself": -0.2,
+      "reward.bumps": -0.5,
+      "reward.stoop": -4.0,
+      "reward.slide": -1.0,
+      "reward.pushed": -2.0,
+      "checks.fallen_up": 0.5,
+      "checks.fallen_m": 0.33,
+      "checks.placed_m": 0.05,
+      "curriculum.start": [
+       0.0,
+       1.0
+      ],
+      "curriculum.resumed": [
+       0.0,
+       1.0
+      ],
+      "curriculum.up": 0.05,
+      "curriculum.down": 0.02
+     },
+     "simulator": null,
+     "device": null,
+     "code": {},
+     "packages": {
+      "training": "0.15.0",
+      "robots-gym": "0.14.0",
+      "torch": "2.14.1+cu130",
+      "mujoco-warp": "4.2.0",
+      "rsl-rl-lib": "6.1.0"
+     },
+     "machine": {
+      "cores": "48",
+      "gpu": "NVIDIA GeForce RTX 4090"
+     },
+     "parent": null,
+     "teacher": null,
+     "lineage": [],
+     "network": {
+      "sha256": "ddd6fe5d8bcb9acbda33225e80c2357738167c7a289fdb0706014e69ecef8ab2",
+      "inputs": 2884,
+      "outputs": 26,
+      "parameters": 3617050,
+      "macs": 3615232
+     },
+     "exams": {
+      "selection-seen": {
+       "tries": 50,
+       "passed": 20,
+       "share": 0.4,
+       "low": 0.276,
+       "high": 0.538,
+       "source": "lab",
+       "at": "2026-12-30 21:32",
+       "set": "selection",
+       "seeds": "1000100..1000150",
+       "told_where_things_are_by": "seen",
+       "arena": "pickup+dropoff",
+       "level": 0,
+       "code": {
+        "root": "24cae04",
+        "engine": "24cae04",
+        "framework": "24cae04",
+        "mujoco-sys": "24cae04",
+        "objects": "24cae04",
+        "parts": "24cae04",
+        "perception": "24cae04",
+        "robots-gym": "24cae04",
+        "training": "24cae04"
+       },
+       "gripped": 48,
+       "lifted": 30,
+       "dropped": 14,
+       "fell": 0,
+       "faults": 0,
+       "verdicts": {
+        "took hold .. and never lifted it, standing .. away": 20,
+        "placed": 20,
+        "let go .. from the mark": 6,
+        "lost it on the way": 3,
+        "placed it, then moved it away": 1
+       }
+      }
+     },
+     "curves": null,
+     "never_moved": [],
+     "missing": [
+      "ended",
+      "curves",
+      "study"
+     ]
+    }
+   },
+   "differ": {
+    "settings": {},
+    "code": {},
+    "command": {
+     "command": {
+      "student-of-whole-69": "/root/w/training/src/training/gpu/copy_whole.py ../carry/whole-69/student.toml --robot ../carry/robot.json --teacher ../carry/whole-69/policy.bin --name NAME --minutes 30",
+      "student-of-whole-64": "/root/w/training/src/training/gpu/copy_whole.py ../carry/whole-64/student.toml --robot ../carry/robot.json --teacher ../carry/whole-64/policy.bin --name NAME --minutes 30"
+     }
+    }
+   },
+   "compare": {
+    "student-of-whole-64": {
+     "selection-seen": {
+      "baseline": 0.1,
+      "run": 0.4,
+      "difference": 0.3,
+      "chance": 0.162,
+      "beyond_chance": true,
+      "same_tries": 50,
+      "now_passes": 19,
+      "no_longer_passes": 4,
+      "by_chance": 0.003
+     }
+    }
+   },
+   "hours": null,
+   "cautions": [
+    {
+     "about": "study",
+     "kind": "ran once",
+     "says": "every setting ran once: how much two equal runs differ is unknown"
+    },
+    {
+     "about": "student-of-whole-69",
+     "kind": "not recorded",
+     "says": "not recorded: ended, curves, study"
+    },
+    {
+     "about": "student-of-whole-64",
+     "kind": "not recorded",
+     "says": "not recorded: ended, curves, study"
+    }
+   ]
+  }
+ }
+}

@@ -31,7 +31,7 @@ from training.gpu.layout import Row, picture
 from training.gpu.robots import DECISION_HZ, Network, camera_rays
 from training.gpu.train import make_env, save_network
 from training.gpu.whole import FAR, MOST, STEP_RAD, WALK_RAD, Whole
-from training.lab.registry import record_run
+from training.lab.registry import finish_run, record_run, study
 
 FRAMES = WHOLE["whole_frames"]
 PICTURES = WHOLE["whole_pictures"]
@@ -134,12 +134,15 @@ def main(attendant: Attendant | None = None, arguments: list[str] | None = None)
         default=1.0,
         help="weight of the few moments with a hand at the thing or the thing at its mark",
     )
+    parser.add_argument("--study", help="the question it helps to answer: studies/NAME.toml")
+    parser.add_argument("--note", help="why this run, in a line, for its report")
     args = parser.parse_args(arguments)
+    study(args.study)
     torch.backends.cuda.matmul.allow_tf32 = True
     config = tomllib.loads(args.config.read_text())
     run = Path("runs") / args.name
     run.mkdir(parents=True)
-    record_run(run, args.config, args.resume)
+    record_run(run, args.config, args.resume, args.study, args.note, args.teacher)
     robot = json.loads(args.robot.read_text())
     env = attended(make_env(config, robot, num_envs=args.robots), attendant)
     # The one that copies moves its own head, also where the one it copies had it moved for it.
@@ -290,6 +293,7 @@ def main(attendant: Attendant | None = None, arguments: list[str] | None = None)
             attendant.saved(run / "steady.bin")
     keep(student, steady, run)
     attendant.saved(run / "steady.bin")
+    finish_run(run, "time", round_, round_ * ROLLOUT * env.num_envs)
 
 
 if __name__ == "__main__":
