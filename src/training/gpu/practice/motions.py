@@ -1121,7 +1121,7 @@ def _fit_clip(
         "worst_joint": body.names[int(np.argmax(np.percentile(ratio, 99, axis=0)))],
         "foot_error_m": round(float(np.linalg.norm(seen["feet"] - wanted.foot, axis=-1).mean()), 4),
         "foot_error_worst_m": round(astray, 4),
-        "hip_height_error_worst_m": round(sagged, 4),
+        "height_error_worst_m": round(sagged, 4),
         "torque_ratio_p99": round(float(np.percentile(ratio.max(1), 99)), 2),
         "fastest_rad_s": round(
             float(np.percentile(np.abs(velocities(body.model, qpos, HZ)[:, body.v]).max(1), 99)), 1
