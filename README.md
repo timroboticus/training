@@ -389,7 +389,7 @@ what is published, from which run and in which release.
 `terrain`, `human` (tracking recordings of people, which `motions` fits to the body) and `pickup`, each with a config
 `configs/humanoid-NAME.toml` whose `task` is `training.gpu.practice.NAME:Class`. A run that names one the old way,
 `practice.NAME:Class`, still loads. Its tools run as `python -m training.gpu.practice.TOOL`: `examine`, `handover`,
-`look`, `limits`, `gait`, `carried`, and `layouts` reads what `exam --export` writes.
+`look`, `limits`, `gait`, `carried`, `compare` (two networks in one exam, try by try), and `layouts` reads what `exam --export` writes.
 
 ### A practice beside another program
 
