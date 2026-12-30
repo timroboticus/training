@@ -1445,8 +1445,8 @@ wheels = [
 
 [[package]]
 name = "robots-gym"
-version = "0.14.0"
-source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.14.0#da6c9dcb34aa4089705bb3dcb62063908c93ffaa" }
+version = "0.15.0"
+source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.15.0#b85768fbcca5067044be5336510b65448b67d834" }
 resolution-markers = [
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda') or (sys_platform != 'linux' and extra != 'extra-8-training-cpu' and extra == 'extra-8-training-cuda'))",
     "python_full_version >= '3.14' and ((platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-8-training-cpu' and extra != 'extra-8-training-cuda'))",
@@ -1813,12 +1813,12 @@ wheels = [
 
 [[package]]
 name = "training"
-version = "0.15.0"
+version = "0.16.0"
 source = { editable = "." }
 dependencies = [
     { name = "gymnasium" },
     { name = "numpy" },
-    { name = "robots-gym", version = "0.14.0", source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.14.0#da6c9dcb34aa4089705bb3dcb62063908c93ffaa" }, marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
+    { name = "robots-gym", version = "0.15.0", source = { git = "https://github.com/timroboticus/robots-gym?tag=v0.15.0#b85768fbcca5067044be5336510b65448b67d834" }, marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
     { name = "robots-gym", version = "0.15.0", source = { url = "https://github.com/timroboticus/robots-gym/releases/download/v0.15.0/robots_gym-0.15.0-cp312-abi3-manylinux_2_35_x86_64.whl" }, marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "stable-baselines3" },
     { name = "tensorboard" },
@@ -1861,7 +1861,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "pillow", marker = "extra == 'pictures'", specifier = ">=11" },
     { name = "pyopengl", marker = "extra == 'pictures'", specifier = ">=3.1" },
-    { name = "robots-gym", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'", git = "https://github.com/timroboticus/robots-gym?tag=v0.14.0" },
+    { name = "robots-gym", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'", git = "https://github.com/timroboticus/robots-gym?tag=v0.15.0" },
     { name = "robots-gym", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", url = "https://github.com/timroboticus/robots-gym/releases/download/v0.15.0/robots_gym-0.15.0-cp312-abi3-manylinux_2_35_x86_64.whl" },
     { name = "rsl-rl-lib", marker = "extra == 'warp'", specifier = ">=6.1,<7" },
     { name = "stable-baselines3", specifier = ">=2.9,<3" },

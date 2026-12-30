@@ -72,11 +72,31 @@
   "whole-26": {
     "says": "carries a thing from one table to another with its whole body",
     "joints": 26,
+    "went well": 0.863,
+    "trains further": false,
+    "run": "whole-64-teaches",
+    "release": "v0.16.0",
+    "policy": "8147981251ef91e1cd9454f4c67f46acd2f7a8e7da03eb675282ad52c6d0612f",
+    "file": "114b564b271e0ba1e549241cbf85a93ddcff66cb449f7e01e73882c37dae1653"
+  },
+  "whole-26-further": {
+    "says": "carries a thing from one table to another with its whole body",
+    "joints": 26,
     "went well": 0.85,
     "trains further": true,
     "run": "whole-69",
-    "release": "v0.15.0",
+    "release": "v0.16.0",
     "policy": "f0dc2bffb7ad11fb50f1ad468f243248499a5252a948b98af54c26d13efc61e8",
     "file": "69b6ceb14b8ff52c319f0e58496cef6913b970619b5dc86316312144d00ba9e4"
+  },
+  "whole-26-student": {
+    "says": "carries a thing from one table to another by its own senses",
+    "joints": 26,
+    "went well": 0.86,
+    "trains further": true,
+    "run": "student-whole-43-steady",
+    "release": "v0.16.0",
+    "policy": "9973fbc2ff95640c29eb0094315260fa64441a5f98a41d76eb7fec0592321031",
+    "file": "9f36c362ad5741187610148d22d1eaf3cc0a20dbfcf3af0e9ea77110c79fd644"
   }
 }
