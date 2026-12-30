@@ -3,6 +3,8 @@
 #   least: a worse teacher is not published
 #   start: only tries that begin so, for a practice with kinds of start
 #   score: a number that the practice logs, for one whose tries don't succeed or fail
+#   run: only this one, where the exam does not show whose students do best
+# `students` are networks that copied a teacher, for a lesson to go on from. `went_well` is from their own exam.
 
 [skills.legs]
 says = "walks and turns as told, on a flat floor"
@@ -36,3 +38,12 @@ config = "configs/humanoid-table-pick.toml"
 says = "carries a thing from one table to another with its whole body"
 config = "configs/humanoid-whole-shelves.toml"
 start = "far"
+# As good as whole-69, which a release would prefer for its model.pt. But in the Rust exam its students place 20 and 23
+# of 50 after half an hour, those of whole-69 5 (ADR 0060). This is whole-64 with the settings they were taught with.
+run = "whole-64-teaches"
+
+[students.whole-26-student]
+says = "carries a thing from one table to another by its own senses"
+# student-whole-43: policy.bin has its averaged weights, which placed 172 of 200 in the Rust exam.
+run = "student-whole-43-steady"
+went_well = 0.86
