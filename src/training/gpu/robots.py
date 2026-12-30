@@ -8,6 +8,7 @@ Vectors are in the robot's frame: ahead, left, up.
 import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -67,14 +68,30 @@ def body_joints(robot: dict[str, Any]) -> list[dict[str, Any]]:
     return [j for j in robot["joints"] if j["name"] not in others]
 
 
+@cache
+def _turns(device: torch.device) -> torch.Tensor:
+    """What each product of two of w, x, y, z adds to each entry of the matrix."""
+    adds = torch.zeros(16, 9, device=device)
+    for (a, b), entry, much in (
+        ((2, 2), 0, -2), ((3, 3), 0, -2), ((1, 2), 1, 2), ((0, 3), 1, -2), ((1, 3), 2, 2),
+        ((0, 2), 2, 2), ((1, 2), 3, 2), ((0, 3), 3, 2), ((1, 1), 4, -2), ((3, 3), 4, -2),
+        ((2, 3), 5, 2), ((0, 1), 5, -2), ((1, 3), 6, 2), ((0, 2), 6, -2), ((2, 3), 7, 2),
+        ((0, 1), 7, 2), ((1, 1), 8, -2), ((2, 2), 8, -2),
+    ):  # fmt: skip
+        adds[4 * a + b, entry] = much
+    return adds
+
+
+@cache
+def _unturned(device: torch.device) -> torch.Tensor:
+    return torch.eye(3, device=device)
+
+
 def rotation(quat: torch.Tensor) -> torch.Tensor:
-    w, x, y, z = quat.unbind(-1)
-    rows = [
-        1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
-        2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-        2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
-    ]  # fmt: skip
-    return torch.stack(rows, -1).reshape(*quat.shape[:-1], 3, 3)
+    """In few steps: each costs a card the same for one robot as for thousands."""
+    products = (quat[..., :, None] * quat[..., None, :]).flatten(-2)
+    turned = (products @ _turns(quat.device).to(quat.dtype)).unflatten(-1, (3, 3))
+    return turned + _unturned(quat.device)
 
 
 class Network(torch.nn.Module):

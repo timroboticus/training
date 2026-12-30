@@ -32,6 +32,15 @@ FOLLOWS_HZ = 120
 """How often the program brings the drives nearer to what was decided."""
 FOLLOWS = 3
 """So often in each decision."""
+KINDS = (
+    (0.3, (1.0, 0.0, 0.0)),
+    (0.45, (0.0, 0.0, 1.0)),
+    (0.55, (0.0, 1.0, 0.0)),
+    (0.65, (0.0, 0.0, 0.0)),
+    (0.85, (1.0, 0.0, 1.0)),
+    (1.0, (1.0, 1.0, 1.0)),
+)
+"""Which of ahead, aside and turning an order asks for, and up to which share of all orders."""
 SUBSTEPS = 2
 DECISION_HZ = FOLLOWS_HZ // FOLLOWS
 FRAMES = 3
@@ -260,6 +269,13 @@ def twins(host: mj.MjModel, names: list[str]) -> tuple[list[int], list[float]] |
     return other, sign
 
 
+def mean_of(values: torch.Tensor, some: torch.Tensor, before: torch.Tensor) -> torch.Tensor:
+    """Or `before` if there are none, without asking the card, which would have to finish first."""
+    count = some.sum()
+    mean = torch.where(some, values, 0.0).sum() / count.clamp(min=1)
+    return torch.where(count > 0, mean, before)
+
+
 class Move:
     """An environment for rsl-rl: orders that change, shoves, and robots that differ."""
 
@@ -319,6 +335,13 @@ class Move:
         self.noise = 1.0 if spread else 0.0
         self.fastest = torch.tensor(robot["fastest"], device=d)
         self._scale = self.fastest.clamp(min=0.1)
+        # As shares of what it can at most, aside as ahead.
+        self._by = self.fastest[[0, 0, 2]]
+        self._stand = torch.tensor(r.host.qpos0, device=d, dtype=torch.float32)
+        self._stand[:7] = torch.tensor([0, 0, r.stand_m + 0.002, 0, 0, 0, 0], device=d)
+        self._kinds = torch.tensor([it[1] for it in KINDS], device=d)
+        self._until = torch.tensor([it[0] for it in KINDS[:-1]], device=d)
+        self._seen_fast, self._seen_off = torch.zeros(2, device=d)
         self._thrift = torch.where(r.by_speed, 0.2, 1.0)
         self._changes = torch.where(r.by_speed, CHANGES_SPEED * r.fastest, CHANGES_RAD)[r.moved]
         self._low = torch.where(r.by_speed, -r.fastest, r.low)[r.moved]
@@ -368,12 +391,11 @@ class Move:
         answers = swapped(places, [sign[i] for i in moved] + [1.0] * len(beat))
         return each, own, answers, negated if turns == {1} else same
 
-    def _restart(self, mask: torch.Tensor) -> None:
+    def _restart(self, mask: torch.Tensor, change: torch.Tensor | None = None) -> None:
+        """Those in `change` only get another order."""
         r, n = self.robots, self.num_envs
         heading = 2 * math.pi * torch.rand(n, device=self.device)
-        qpos = torch.tensor(r.host.qpos0, device=self.device, dtype=torch.float32).repeat(n, 1)
-        qpos[:, :3] = torch.tensor([0, 0, r.stand_m + 0.002], device=self.device)
-        qpos[:, 3:7] = 0.0
+        qpos = self._stand.repeat(n, 1)
         qpos[:, 3], qpos[:, 6] = torch.cos(heading / 2), torch.sin(heading / 2)
         angles = r.start + 0.05 * self.noise * torch.randn(n, len(r.start), device=self.device)
         qpos[:, r._q] = torch.minimum(torch.maximum(angles, r.low), r.high)
@@ -381,23 +403,15 @@ class Move:
         self.simple.restart(mask)
         for values in (self._last, self._before, self._going, self._off):
             values.masked_fill_(mask.reshape(-1, *[1] * (values.dim() - 1)), 0.0)
-        self._wish = torch.where(mask[:, None], self._wishes(), self._wish)
+        ordered = mask if change is None else mask | change
+        self._wish = torch.where(ordered[:, None], self._wishes(), self._wish)
         self.episode_length_buf.masked_fill_(mask, 0)
 
     def _wishes(self) -> torch.Tensor:
         n, device = self.num_envs, self.device
         u = 2 * torch.rand(n, 3, device=device) - 1
         kind = torch.rand(n, device=device)
-        keep = torch.ones(n, 3, device=device)
-        for low, high, which in (
-            (0.0, 0.3, (1.0, 0, 0)),
-            (0.3, 0.45, (0.0, 0, 1)),
-            (0.45, 0.55, (0.0, 1, 0)),
-            (0.55, 0.65, (0.0, 0, 0)),
-            (0.65, 0.85, (1.0, 0, 1)),
-        ):
-            chosen = (kind >= low) & (kind < high)
-            keep = torch.where(chosen[:, None], torch.tensor(which, device=device), keep)
+        keep = self._kinds[torch.bucketize(kind, self._until, right=True)]
         # Ahead is asked for most, and going as fast as it can.
         u[:, 0] = torch.where(u[:, 0] < -0.4, (u[:, 0] + 0.4) / 0.6, (u[:, 0] + 0.4) / 1.4)
         fast = torch.rand(n, 3, device=device) < 0.25
@@ -491,17 +505,15 @@ class Move:
         log["/falls per minute"] = fell.float().mean() * 60 * DECISION_HZ
         log |= self.level.log()
         fast = self._wish[:, 0] > 0.6 * self.fastest[0]
-        if fast.any():
-            log["/share of a fast wish"] = (self._going[fast, 0] / self._wish[fast, 0]).mean()
-        if late.any():
-            log["/off from the wish"] = self._off[late].mean()
-        self._restart(done)
+        share = self._going[:, 0] / self._wish[:, 0].clamp(min=1e-6)
+        self._seen_fast = mean_of(share, fast, self._seen_fast)
+        self._seen_off = mean_of(self._off, late, self._seen_off)
+        log |= {"/share of a fast wish": self._seen_fast, "/off from the wish": self._seen_off}
+        self._restart(done, torch.rand(self.num_envs, device=r.device) < 0.25 / DECISION_HZ)
         if self.noise:
             shoved = torch.rand(self.num_envs, 1, device=r.device) < 0.2 / DECISION_HZ
             push = (0.1 + 0.6 * self.level.values[:, None]) * torch.randn_like(r.qvel[:, :2])
             r.qvel[:, :2] += shoved * push
-        change = torch.rand(self.num_envs, 1, device=r.device) < 0.25 / DECISION_HZ
-        self._wish = torch.where(change, self._wishes(), self._wish)
         r.forward()
         self._frames = remembered(self._frames, self._row(), done)
         log = {name: value.detach() for name, value in log.items()}
@@ -544,8 +556,7 @@ class Move:
         self, whole: torch.Tensor, fell: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, dict]:
         r = self.robots
-        # As shares of what it can at most, aside as ahead.
-        by = self.fastest[[0, 0, 2]]
+        by = self._by
         off = (self._going - self._wish) / by
         walks, spins = off[:, :2].norm(dim=1), off[:, 2].abs()
         stands = (self._wish.abs() < 0.05 * by).all(1)
