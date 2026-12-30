@@ -6,7 +6,6 @@ import importlib
 import json
 import shutil
 import struct
-import time
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -17,6 +16,7 @@ from robots_gym.capacity import gpu_share
 from rsl_rl.runners import OnPolicyRunner
 
 from training.gpu import curriculum, preflight
+from training.gpu.attended import Attendant, attended
 from training.gpu.auto import num_envs
 from training.lab.registry import record_run
 
@@ -123,8 +123,10 @@ def train(
     minutes: float | None,
     resume: Path | None,
     check: bool = True,
+    attendant: Attendant | None = None,
 ) -> None:
     """`check` runs the preflight first."""
+    attendant = attendant or Attendant()
     config = tomllib.loads(config_path.read_text())
     if run.exists():
         raise SystemExit(f"{run} already exists: pass another --name")
@@ -136,11 +138,11 @@ def train(
     record_run(run, config_path, resume)
     shutil.copy(robot_path, run / "robot.json")
     config["num_envs"] = num_envs(config, robot, run)
-    env = make_env(config, robot)
+    env = attended(make_env(config, robot), attendant)
     settings = runner_config(config)
     if not getattr(env, "symmetric", True):
         settings["algorithm"]["symmetry_cfg"] = None
-    limit_s, began = 60 * (minutes or config["minutes"]), time.monotonic()
+    limit_s, began = 60 * (minutes or config["minutes"]), attendant.now()
     runner = OnPolicyRunner(env, settings, str(run), device=str(env.device))
     critic_s = 30 if resume else 0
     if config.get("quiet_start") and not resume:
@@ -163,17 +165,18 @@ def train(
         critic_s = 15
         teacher = move_any.Teacher(Path(config["teacher"]), robot, env)
         policy, seconds = runner.alg.get_policy(), config.get("teacher_s", 40.0)
-        off = move_any.head_start(env, policy, teacher, seconds, time.monotonic)
+        off = move_any.head_start(env, policy, teacher, seconds, attendant.now)
         print(f"{run}: after its head start it is {off:.2f} off its teacher")
-        save_network(runner.alg.get_policy(), run / "policy.bin")
-        for value in runner.alg.get_policy().parameters():
+        save_network(policy, run / "policy.bin")
+        attendant.saved(run / "policy.bin")
+        for value in policy.parameters():
             value.requires_grad_(False)
     # Some actions can't bear as much noise as others.
     most = config["init_std"] * torch.tensor(getattr(env, "noise_shares", 1.0), device=env.device)
     card = gpu_share()
     if env.device.type == "cuda":
         torch.cuda.set_per_process_memory_fraction(card, env.device.index or 0)
-    learning = rested = time.monotonic()
+    learning = rested = attendant.now()
     watch = preflight.Watch(env.weights, config.get("unfired_iterations", UNFIRED_ITERATIONS))
 
     class OutOfTime(Exception):
@@ -181,14 +184,14 @@ def train(
 
     def after(runner: Any, iteration: int, *_: Any) -> None:
         nonlocal rested
-        time.sleep((time.monotonic() - rested) * (1 / card - 1))
-        rested = time.monotonic()
+        attendant.rest((attendant.now() - rested) * (1 / card - 1))
+        rested = attendant.now()
         share = (rested - began) / limit_s
         # Beyond its limit the noise would get no gradient and never shrink again.
         spread = runner.alg.get_policy().distribution.std_param
         spread.data.copy_(torch.minimum(spread.data, most))
         # A network that came from elsewhere is kept until the critic knows what it is worth.
-        learns = time.monotonic() - learning > critic_s
+        learns = attendant.now() - learning > critic_s
         for value in runner.alg.get_policy().parameters():
             if learns and not value.requires_grad:
                 # A network that doesn't change drives the adaptive rate up to its limit, and the
@@ -201,6 +204,7 @@ def train(
                 runner.logger.writer.add_scalar(name.lstrip("/"), value, iteration)
         if iteration % config.get("network_every", 50) == 0:
             save_network(runner.alg.get_policy(), run / "policy.bin")
+            attendant.saved(run / "policy.bin")
         if unfired := watch(runner.logger.ep_extras):
             print(f"{run}: stops, as {', '.join(unfired)} never paid in {watch.iterations} rounds")
             raise OutOfTime
@@ -212,7 +216,8 @@ def train(
         runner.learn(10**9, init_at_random_ep_len=True)
     runner.save(str(run / "model.pt"))
     save_network(runner.alg.get_policy(), run / "policy.bin")
-    print(f"{run}: trained for {(time.monotonic() - began) / 60:.0f} minutes")
+    attendant.saved(run / "policy.bin")
+    print(f"{run}: trained for {(attendant.now() - began) / 60:.0f} minutes")
 
 
 def main() -> None:
