@@ -8,12 +8,12 @@ network moves the robot itself, and the teacher says what it would have done (DA
 import argparse
 import copy
 import json
-import time
 import tomllib
 from pathlib import Path
 
 import torch
 
+from training.gpu.attended import Attendant, attended
 from training.gpu.batch import remembered
 from training.gpu.contract import HUMANOID, WHOLE
 from training.gpu.copy_stairs import (
@@ -91,7 +91,9 @@ def keep(student: Student, steady: Student, run: Path) -> None:
     torch.save(student.state_dict(), run / "model.pt")
 
 
-def main() -> None:
+def main(attendant: Attendant | None = None, arguments: list[str] | None = None) -> None:
+    """`arguments` are those of the command line, which is read without them."""
+    attendant = attendant or Attendant()
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -132,13 +134,14 @@ def main() -> None:
         default=1.0,
         help="weight of the few moments with a hand at the thing or the thing at its mark",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
     torch.backends.cuda.matmul.allow_tf32 = True
     config = tomllib.loads(args.config.read_text())
     run = Path("runs") / args.name
     run.mkdir(parents=True)
     record_run(run, args.config, args.resume)
-    env = make_env(config, json.loads(args.robot.read_text()), num_envs=args.robots)
+    robot = json.loads(args.robot.read_text())
+    env = attended(make_env(config, robot, num_envs=args.robots), attendant)
     # The one that copies moves its own head, also where the one it copies had it moved for it.
     env.gazes = False
     env.led, env.absolute, env.roam = 0.0, True, args.roam
@@ -165,9 +168,9 @@ def main() -> None:
     # The walk forgives the least: a leg's angle a little off, and it falls.
     heed = torch.ones(env.num_actions, device=env.device)
     heed[env._legs] = args.legs
-    began, round_ = time.monotonic(), 0
+    began, round_ = attendant.now(), 0
     logs: dict[str, float] = {}
-    while (share := (time.monotonic() - began) / (60 * args.minutes)) < 1:
+    while (share := (attendant.now() - began) / (60 * args.minutes)) < 1:
         for group in adam.param_groups:
             group["lr"] = args.rate * (1 - share) + 5e-5 * share
         if args.follow:
@@ -284,7 +287,9 @@ def main() -> None:
                 flush=True,
             )
             keep(student, steady, run)
+            attendant.saved(run / "steady.bin")
     keep(student, steady, run)
+    attendant.saved(run / "steady.bin")
 
 
 if __name__ == "__main__":
