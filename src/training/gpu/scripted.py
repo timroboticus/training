@@ -59,9 +59,10 @@ def pick(robot: dict[str, Any], config: Any, seed: int, side_m: float = 0.04) ->
     q = [model.joint(n).qposadr[0] for n in names]
     b = model.jnt_qposadr[model.body_jntadr[body]]
     base = model.body("base").pos
-    at, goal = somewhere(rng, *robot["reach_m"], half[2]), np.zeros(3)
+    near, far = robot["reach_m"]
+    at, goal = somewhere(rng, near, far, half[2]), np.zeros(3)
     while np.linalg.norm(goal - at) < APART_M or not goal.any():
-        goal = somewhere(rng, *robot["reach_m"], half[2])
+        goal = somewhere(rng, near, far, half[2])
     turn = rng.uniform(-np.pi, np.pi)
     data.qpos[q] = data.ctrl[:] = [j["start_rad"] for j in robot["joints"]]
     data.qpos[b : b + 3] = base + theirs(at)

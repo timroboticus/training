@@ -124,7 +124,8 @@ class Course(Roam):
         # Every other row and column, the same from the left as from the right.
         half_way = CAMERA[0] // 2
         columns = [c + (c < half_way) for c in range(0, CAMERA[0], 2)]
-        fine = camera_rays(*CAMERA, FOV_DEG, device).unflatten(0, (CAMERA[1], CAMERA[0]))
+        width, height = CAMERA
+        fine = camera_rays(width, height, FOV_DEG, device).unflatten(0, (height, width))
         self._fine = fine[1::2][:, columns].flatten(0, 1)
         # Those that the smaller picture has.
         own = torch.zeros(CAMERA[1] // 2, len(columns), dtype=torch.bool, device=device)
@@ -250,7 +251,9 @@ class Course(Roam):
 
             lane = self._slalom[which]
             course = [v.clone() for v in (at, half, yaw)]
-            lane_start, lane_post = self._slaloms(*course, self.level.values[which])
+            lane_start, lane_post = self._slaloms(
+                course[0], course[1], course[2], self.level.values[which]
+            )
             for values, others in zip((at, half, yaw), course, strict=True):
                 values[lane] = others[lane]
             post = torch.where(lane[:, None], lane_post, post)
@@ -514,7 +517,7 @@ class Course(Roam):
         self._talls = torch.where(done[:, None, None], self._tall[:, None], talls)
         return (
             self.get_observations(),
-            (0.1 * rewards).nan_to_num(),
+            rewards.mul(0.1).nan_to_num(),
             done,
             {"time_outs": late & ~fell & ~there, "log": log},
         )

@@ -169,7 +169,7 @@ def live(env: Any, run: Path, start: str | None, follow: str | None, level: floa
                     forces = body.physics.state("actuator_force")[0].numpy()
                     motors(w.user_scn, model, data, forces)
                 else:
-                    w.user_scn.ngeom = 0
+                    w.user_scn.ngeom = 0  # pyright: ignore[reportOptionalMemberAccess]
             shown = (mj.mjtFontScale.mjFONTSCALE_150, mj.mjtGridPos.mjGRID_TOPLEFT)
             below = f"start: {kinds[tries % len(kinds)] or 'as practised'} (N: the next kind)"
             if levels:

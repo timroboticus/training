@@ -79,6 +79,7 @@ class Prior:
         if have < size:
             return {}
         device = self.own.device
+        real = fake = torch.zeros((), device=device)
         for _ in range(rounds):
             theirs = self.recorded[torch.randint(0, len(self.recorded), (size,), device=device)]
             ours = self.own[torch.randint(0, have, (size,), device=device)]

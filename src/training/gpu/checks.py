@@ -44,10 +44,12 @@ def known(defaults: Any, table: dict[str, Any], name: str) -> dict[str, Any]:
     return {k: tuple(v) if isinstance(v, list) else v for k, v in table.items()}
 
 
-class Body(Protocol):
+class Moving(Protocol):
     qpos: torch.Tensor
     qvel: torch.Tensor
 
+
+class Body(Moving, Protocol):
     @property
     def up(self) -> torch.Tensor: ...
 
@@ -56,13 +58,13 @@ FAST = 200.0
 """A speed, in m/s or rad/s, that nothing here really reaches."""
 
 
-def faults(r: Body) -> dict[str, torch.Tensor]:
+def faults(r: Moving) -> dict[str, torch.Tensor]:
     """How the simulation of each robot went wrong, if it did: one way for each robot."""
     lost = ~torch.isfinite(r.qpos).all(1)
     return {"not finite": lost, "too fast": ~lost & ~(r.qvel.abs().amax(1) < FAST)}
 
 
-def broken(r: Body) -> torch.Tensor:
+def broken(r: Moving) -> torch.Tensor:
     """The simulation of these robots went wrong."""
     return torch.stack(list(faults(r).values())).any(0)
 
@@ -133,9 +135,8 @@ def knees(r: Any) -> torch.Tensor:
 
 def knelt(r: Any, checks: Checks, at: torch.Tensor | None = None) -> torch.Tensor:
     """For each robot and leg, whether its knee is down: `at` are the knees' heights, if known."""
-    if at is None:
-        at = r.geom_pos[:, knees(r), 2]
-    return at - checks.knee_pad_m < checks.knee_m
+    heights = r.geom_pos[:, knees(r), 2] if at is None else at
+    return heights - checks.knee_pad_m < checks.knee_m
 
 
 def weights(defaults: dict[str, float], table: dict[str, float] | None) -> dict[str, float]:

@@ -59,6 +59,7 @@ class Roam:
     """An environment for rsl-rl. An action is a wish, from -1 to 1: ahead, turning right, and the
     head to the right and up."""
 
+    episode_length_buf: torch.Tensor
     CHECKS = Checks(fallen_up=0.6)
     REWARD = {"new floor": 1.0, "touching": -4.0, "steering": -0.3, "head": -0.05, "fallen": -40.0}
 
@@ -81,7 +82,7 @@ class Roam:
         self.weights = weights(self.REWARD, reward)
         strong = torque_limits_nm or {}
         body = body_joints(robot)
-        limits = [strong.get(j["motor"], j["torque_limit_nm"]) for j in body]
+        limits = [strong.get(j["motor"], float(j["torque_limit_nm"])) for j in body]
         spread_by = ROBOTS if spread else None
         self.robots = r = Robots(robot, num_envs, limits, spread_by, BOXES, contacts=60)
         usual = torch.tensor([j["torque_limit_nm"] for j in body], device=r.device)
@@ -476,7 +477,7 @@ class Roam:
         self._frames = remembered(self._frames, self._row(), done)
         return (
             self.get_observations(),
-            (0.1 * rewards).nan_to_num(),
+            rewards.mul(0.1).nan_to_num(),
             done,
             {"time_outs": late & ~fell, "log": log},
         )

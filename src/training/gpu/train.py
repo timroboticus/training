@@ -153,8 +153,9 @@ def train(
         saved = widened(loaded, runner.alg.save())
         torch.save(saved, run / "resumed.pt")
         runner.load(str(run / "resumed.pt"))
-        runner.alg.get_policy().distribution.std_param.data.fill_(config["init_std"])
-        for value in runner.alg.get_policy().parameters():
+        policy: Any = runner.alg.get_policy()
+        policy.distribution.std_param.data.fill_(config["init_std"])
+        for value in policy.parameters():
             value.requires_grad_(False)
         curriculum.resumed(env)
     # Some actions can't bear as much noise as others.

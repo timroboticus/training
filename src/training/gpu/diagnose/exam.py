@@ -83,10 +83,10 @@ def report(tries: list[dict]) -> list[str]:
     for verdict, mine in by_verdict(tries).items():
         extra = ""
         if "standing" in verdict:
-            away = sorted(float(re.search(r"standing ([\d.]+)", t["verdict"])[1]) for t in mine)
+            away = sorted(float(re.findall(r"standing ([\d.]+)", t["verdict"])[0]) for t in mine)
             extra = f"  standing {away[0]:.2f}..{away[-1]:.2f} m"
         if "let go .. from" in verdict:
-            off = sorted(float(re.search(r"let go ([\d.]+)", t["verdict"])[1]) for t in mine)
+            off = sorted(float(re.findall(r"let go ([\d.]+)", t["verdict"])[0]) for t in mine)
             extra = f"  {off[0]:.2f}..{off[-1]:.2f} m, median {off[len(off) // 2]:.2f}"
         seeds = [t["seed"] % 1000 for t in mine][:8]
         lines.append(f"{len(mine):3}  {verdict}{extra}   seeds {seeds}")
