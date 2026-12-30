@@ -7,16 +7,17 @@ order or number of joints. It only sees what `Move` lets a robot see.
 
     python -m training.gpu.move_any configs/move-any.toml --robots FOLDER --name move-any
 
-practises on every `robot.json` below the folder, side by side. A robot's own practice then copies
-the network that comes out of it into its small one, with `teacher` in its config (`head_start`).
+copies robots that have each learned alone: `robot.json` and `policy.bin` in a folder of its own
+below FOLDER. A new robot's practice then copies the network that comes out of it into its small
+one, with `teacher` in its config (`head_start`).
 """
 
 import argparse
 import json
 import math
-import random
 import time
 import tomllib
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -27,8 +28,9 @@ import torch
 from tensordict import TensorDict
 from torch import nn
 
-from training.gpu.move import FRAMES, Move
+from training.gpu.move import FRAMES, MOST, Move
 from training.gpu.physics import chosen
+from training.gpu.robots import Network
 
 JOINTS = 24
 """The most joints of a robot, among them those that it doesn't move here."""
@@ -44,8 +46,6 @@ SENSED = 4 * FRAMES
 """Of a joint: its angle, speed, simple way and last answer in each moment."""
 WHOLE = FRAMES * (MOMENT + 1) + OWN
 POLICY = WHOLE + JOINTS * (ABOUT + SENSED)
-TRUTH = 8 + JOINTS
-"""What only the critic sees: speeds, height and friction, and each joint's torque."""
 FAR_M = 0.3
 
 
@@ -62,7 +62,6 @@ MIRROR_ABOUT = _signs(
     (2, (1,)), (1, ACROSS), (1, AS_TURN), (1, ACROSS), (6, (1,)), (6, (1,)), (1, (-1,)),
     (1, (1, -1, 1, -1, 1)),
 )  # fmt: skip
-MIRROR_TRUTH = _signs((2, (1, -1, -1)), (2 + JOINTS, (1,)))
 
 
 def about(robot: dict[str, Any], env: Move) -> tuple[np.ndarray, np.ndarray]:
@@ -165,31 +164,24 @@ class Body:
         moments = torch.cat([moment, beat], 2).flatten(1)
         return torch.cat([moments, self.whole.expand(n, -1), joints.flatten(1)], 1)
 
-    def truth(self, critic: torch.Tensor) -> torch.Tensor:
-        end = critic[:, -(8 + self.every) :]
-        speeds, torques, rest = end.split([6, self.every, 2], 1)
-        padded = end.new_zeros(len(end), JOINTS)
-        padded[:, : self.every] = torques
-        return torch.cat([speeds, rest, padded], 1)
-
     def answers(self, given: torch.Tensor) -> torch.Tensor:
         """`given` has one for each joint, and the beat."""
         own = given[:, self.moved]
         return torch.cat([own, given[:, JOINTS:]], 1) if self.steps else own
 
+    def spread(self, answers: torch.Tensor) -> torch.Tensor:
+        """The other way round: `answers` as all robots share them."""
+        given = answers.new_zeros(len(answers), JOINTS + 1)
+        given[:, self.moved] = answers[:, : self.own]
+        if self.steps:
+            given[:, -1] = answers[:, -1]
+        return given
+
 
 class Joints(nn.Module):
-    """The network. `outputs` is (2, answers): their middles and the logarithm of their spreads."""
+    """The network. It has an answer for each joint, and the beat."""
 
-    def __init__(
-        self,
-        inputs: int,
-        outputs: Any,
-        width: int = 128,
-        layers: int = 2,
-        heads: int = 4,
-        init_std: float = 0.5,
-    ) -> None:
+    def __init__(self, width: int = 128, layers: int = 2, heads: int = 4) -> None:
         super().__init__()
         self.whole = nn.Linear(WHOLE, width)
         self.joint = nn.Linear(ABOUT + SENSED, width)
@@ -205,13 +197,11 @@ class Joints(nn.Module):
         for last in (self.says, self.beat):
             nn.init.zeros_(last.weight)
             nn.init.zeros_(last.bias)
-        # Of legs, wheels and the beat.
-        self.log_std = nn.Parameter(torch.full((3,), math.log(init_std)))
 
     def forward(self, seen: torch.Tensor) -> torch.Tensor:
         whole, joints = seen.split([WHOLE, POLICY - WHOLE], 1)
         joints = joints.unflatten(1, (JOINTS, -1))
-        there, moves, by_speed = joints[..., 0] > 0, joints[..., 1], joints[..., 11]
+        there, moves = joints[..., 0] > 0, joints[..., 1]
         tokens = torch.cat([self.whole(whole)[:, None], self.joint(joints)], 1)
         away = torch.cat([torch.zeros_like(there[:, :1]), ~there], 1)
         looked = torch.zeros_like(tokens)
@@ -225,138 +215,23 @@ class Joints(nn.Module):
                 looked[at, :most] = part.float()
         tokens = self.norm(looked)
         steps = (joints[..., 17] * moves).amax(1, keepdim=True)
-        middles = torch.cat(
+        return torch.cat(
             [self.says(tokens[:, 1:])[..., 0] * moves, self.beat(tokens[:, 0]) * steps], 1
         )
-        # What a robot doesn't have is drawn as well, always the same way, so it weighs nothing.
-        legs, wheels, beat = self.log_std
-        each = legs + (wheels - legs) * by_speed
-        spreads = torch.cat([each * moves, beat * steps], 1)
-        return torch.stack([middles, spreads], 1)
 
 
-def distribution() -> type:
-    from rsl_rl.modules.distribution import HeteroscedasticGaussianDistribution
+class Many:
+    """Robots that have learned alone, each in a `Move` of its own, in one of some processes: most
+    of a step is Python asking the card for one robot after another, not the card."""
 
-    class Given(HeteroscedasticGaussianDistribution):
-        def init_mlp_weights(self, mlp: nn.Module) -> None:
-            """The network has set its own."""
-
-    return Given
-
-
-class Everyone:
-    """Many robots, each in a `Move` of its own, as one environment for rsl-rl."""
-
-    def __init__(self, robots: list[dict[str, Any]], each: int, **settings: Any) -> None:
-        seed = settings.pop("seed", 0)
-        self.envs = [Move(robot, each, seed=seed + i, **settings) for i, robot in enumerate(robots)]
-        self.bodies = [Body(robot, env) for robot, env in zip(robots, self.envs, strict=True)]
-        self.each, self.device = each, self.envs[0].device
-        self.num_envs, self.num_actions, self.cfg = each * len(robots), JOINTS + 1, {}
-        self.max_episode_length = self.envs[0].max_episode_length
-        self.weights = self.envs[0].weights
-        self._length = torch.cat([env.episode_length_buf for env in self.envs])
-
-    @property
-    def episode_length_buf(self) -> torch.Tensor:
-        return self._length
-
-    @episode_length_buf.setter
-    def episode_length_buf(self, values: torch.Tensor) -> None:
-        self._length = values
-        for env, own in zip(self.envs, values.split(self.each), strict=True):
-            env.episode_length_buf = own.clone()
-
-    def _both(self, seen: list[TensorDict]) -> TensorDict:
-        policy = [b.sees(s["policy"]) for b, s in zip(self.bodies, seen, strict=True)]
-        truth = [b.truth(s["critic"]) for b, s in zip(self.bodies, seen, strict=True)]
-        groups = {"policy": torch.cat(policy), "truth": torch.cat(truth)}
-        return TensorDict(groups, batch_size=self.num_envs, device=self.device)
-
-    def get_observations(self) -> TensorDict:
-        return self._both([env.get_observations() for env in self.envs])
-
-    def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
-        parts = zip(self.envs, self.bodies, actions.split(self.each), strict=True)
-        results = [env.step(body.answers(own)) for env, body, own in parts]
-        self._length = torch.cat([env.episode_length_buf for env in self.envs])
-        logs = [result[3]["log"] for result in results]
-        names = {name for log in logs for name in log}
-        log = {n: torch.stack([it[n].float() for it in logs if n in it]).mean() for n in names}
-        late = torch.cat([result[3]["time_outs"] for result in results])
-        return (
-            self._both([result[0] for result in results]),
-            torch.cat([result[1] for result in results]),
-            torch.cat([result[2] for result in results]),
-            {"time_outs": late, "log": log},
-        )
-
-    def went_well(self) -> list[float]:
-        return [float(env.level.went_well) for env in self.envs]
-
-    def resumed(self) -> None:
-        for env in self.envs:
-            env.level.resumed()
-
-
-def _helper(
-    pipe: Any, shared: dict[str, torch.Tensor], robots: list[Any], each: int, settings: Any
-) -> None:
-    """A process with some of the robots. It writes what they see into its part of `shared`."""
-    env = Everyone(robots, each, **settings)
-    pipe.send((env.max_episode_length, env.weights))
-    while True:
-        what = pipe.recv()
-        if what == "see":
-            seen, answer = env.get_observations(), None
-        elif what == "ages":
-            env.episode_length_buf = shared["ages"].clone()
-            pipe.send(None)
-            continue
-        elif what == "step":
-            seen, reward, done, more = env.step(shared["actions"])
-            shared["reward"].copy_(reward)
-            shared["done"].copy_(done)
-            shared["late"].copy_(more["time_outs"])
-            shared["ages"].copy_(env.episode_length_buf)
-            names = list(more["log"])
-            answer = dict(zip(names, torch.stack(list(more["log"].values())).tolist(), strict=True))
-        else:
-            pipe.send(getattr(env, what)())
-            continue
-        shared["policy"].copy_(seen["policy"])
-        shared["truth"].copy_(seen["truth"])
-        if env.device.type == "cuda":
-            torch.cuda.synchronize()
-        pipe.send(answer)
-
-
-class Crowd:
-    """`Everyone` in `processes`: most of a step is Python asking the card for one robot after
-    another, not the card."""
-
-    def __init__(
-        self, robots: list[dict[str, Any]], each: int, processes: int, **settings: Any
-    ) -> None:
+    def __init__(self, folders: list[Path], each: int, processes: int, **settings: Any) -> None:
         _, self.device = chosen()
-        self.num_envs, self.num_actions, self.cfg = each * len(robots), JOINTS + 1, {}
-
-        def room(*size: int, kind: torch.dtype = torch.float32) -> torch.Tensor:
-            return torch.zeros(self.num_envs, *size, dtype=kind, device=self.device)
-
-        self.shared = {
-            "policy": room(POLICY),
-            "truth": room(TRUTH),
-            "actions": room(JOINTS + 1),
-            "reward": room(),
-            "done": room(kind=torch.long),
-            "late": room(kind=torch.bool),
-            "ages": room(kind=torch.long),
-        }
+        self.count = each * len(folders)
+        sizes = {"seen": POLICY, "told": JOINTS + 1, "does": JOINTS + 1}
+        self.shared = {n: torch.zeros(self.count, w, device=self.device) for n, w in sizes.items()}
         spawn, self.pipes, begin = torch.multiprocessing.get_context("spawn"), [], 0
         for i in range(processes):
-            own = robots[begin : len(robots) * (i + 1) // processes]
+            own = folders[begin : len(folders) * (i + 1) // processes]
             part = slice(begin * each, (begin + len(own)) * each)
             shared = {name: values[part] for name, values in self.shared.items()}
             pipe, theirs = spawn.Pipe()
@@ -367,62 +242,54 @@ class Crowd:
             theirs.close()
             self.pipes.append(pipe)
             begin += len(own)
-        self.max_episode_length, self.weights = [pipe.recv() for pipe in self.pipes][0]
+        self._answers()
 
-    def _all(self, what: str) -> list[Any]:
+    def _answers(self) -> list[float]:
+        return [well for pipe in self.pipes for well in pipe.recv()]
+
+    def look(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """What each robot sees, and what its own network would do."""
+        return self.shared["seen"].clone(), self.shared["told"].clone()
+
+    def step(self, does: torch.Tensor) -> list[float]:
+        """Returns the share of each body's tries that go well."""
+        self.shared["does"].copy_(does)
         if self.device.type == "cuda":
             torch.cuda.synchronize()
         for pipe in self.pipes:
-            pipe.send(what)
-        return [pipe.recv() for pipe in self.pipes]
-
-    @property
-    def episode_length_buf(self) -> torch.Tensor:
-        return self.shared["ages"].clone()
-
-    @episode_length_buf.setter
-    def episode_length_buf(self, values: torch.Tensor) -> None:
-        self.shared["ages"].copy_(values)
-        self._all("ages")
-
-    def _seen(self) -> TensorDict:
-        groups = {name: self.shared[name].clone() for name in ("policy", "truth")}
-        return TensorDict(groups, batch_size=self.num_envs, device=self.device)
-
-    def get_observations(self) -> TensorDict:
-        self._all("see")
-        return self._seen()
-
-    def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
-        self.shared["actions"].copy_(actions)
-        logs = self._all("step")
-        names = {name for log in logs for name in log}
-        log = {n: sum(it[n] for it in logs if n in it) / sum(n in it for it in logs) for n in names}
-        late, reward, done = (self.shared[n].clone() for n in ("late", "reward", "done"))
-        return self._seen(), reward, done, {"time_outs": late, "log": log}
-
-    def went_well(self) -> list[float]:
-        return [well for wells in self._all("went_well") for well in wells]
-
-    def resumed(self) -> None:
-        self._all("resumed")
+            pipe.send(None)
+        return self._answers()
 
 
-def mirrored(
-    env: Any, obs: TensorDict | None, actions: torch.Tensor | None
-) -> tuple[TensorDict | None, torch.Tensor | None]:
-    """Everything again as the mirrored robot has it, for rsl-rl's symmetry."""
-    if obs is not None:
-        device = obs["policy"].device
-        joint = MIRROR_ABOUT + [1.0] * SENSED
-        policy = torch.tensor(MIRROR_WHOLE + joint * JOINTS, device=device)
-        both = {"policy": obs["policy"] * policy}
-        if "truth" in obs.keys():  # noqa: SIM118
-            both["truth"] = obs["truth"] * torch.tensor(MIRROR_TRUTH, device=device)
-        obs = TensorDict.cat([obs, TensorDict(both, obs.batch_size).to(obs.device)], 0)
-    if actions is not None:
-        actions = torch.cat([actions, actions], 0)
-    return obs, actions
+@torch.no_grad()
+def _helper(
+    pipe: Any, shared: dict[str, torch.Tensor], folders: list[Path], each: int, settings: Any
+) -> None:
+    _, device = chosen()
+    rows = []
+    for i, folder in enumerate(folders):
+        robot = json.loads((folder / "robot.json").read_text())
+        env = Move(robot, each, **{**settings, "seed": settings["seed"] + i})
+        part = {name: values[i * each : (i + 1) * each] for name, values in shared.items()}
+        rows.append((env, Body(robot, env), Network(folder / "policy.bin", device), part))
+    policies = [env.get_observations()["policy"] for env, *_ in rows]
+    while True:
+        for (_, body, network, part), policy in zip(rows, policies, strict=True):
+            part["seen"].copy_(body.sees(policy))
+            part["told"].copy_(body.spread(network(policy).clamp(-MOST, MOST)))
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        pipe.send([float(env.level.went_well) for env, *_ in rows])
+        pipe.recv()
+        policies = [
+            env.step(body.answers(part["does"]))[0]["policy"] for env, body, _, part in rows
+        ]
+
+
+def mirrored(seen: torch.Tensor) -> torch.Tensor:
+    """The mirrored robot, whose joints answer as those of this one do."""
+    signs = MIRROR_WHOLE + (MIRROR_ABOUT + [1.0] * SENSED) * JOINTS
+    return seen * torch.tensor(signs, device=seen.device)
 
 
 class Teacher:
@@ -430,14 +297,14 @@ class Teacher:
 
     def __init__(self, file: Path, robot: dict[str, Any], env: Move) -> None:
         saved = torch.load(file, map_location=env.device, weights_only=True)
-        self.network = Joints(POLICY, (2, JOINTS + 1), **saved["shape"]).to(env.device)
+        self.network = Joints(**saved["shape"]).to(env.device)
         self.network.load_state_dict(saved["network"])
         self.network.eval()
         self.body = Body(robot, env)
 
     @torch.no_grad()
     def __call__(self, policy: torch.Tensor) -> torch.Tensor:
-        return self.body.answers(self.network(self.body.sees(policy))[:, 0])
+        return self.body.answers(self.network(self.body.sees(policy)).clamp(-MOST, MOST))
 
 
 def head_start(
@@ -481,90 +348,72 @@ def head_start(
     return off
 
 
-def runner_config(config: dict[str, Any]) -> dict[str, Any]:
-    shape = {"class_name": Joints, **config["network"]}
-    spread = {
-        "class_name": distribution(),
-        "std_type": "log",
-        "std_range": (0.05, config["init_std"]),
-    }
-    mirror = {"data_augmentation_func": f"{__name__}:mirrored", "use_data_augmentation": True}
-    model = {"class_name": "MLPModel", "obs_normalization": False}
-    return {
-        "num_steps_per_env": config["steps_per_env"],
-        "save_interval": 100,
-        "obs_groups": {"actor": ["policy"], "critic": ["policy", "truth"]},
-        "actor": {
-            **model,
-            "network_cfg": {**shape, "init_std": config["init_std"]},
-            "distribution_cfg": spread,
-        },
-        "critic": {
-            **model,
-            "obs_normalization": True,
-            "hidden_dims": config["critic"],
-            "activation": "elu",
-        },
-        "algorithm": {"class_name": "PPO", "symmetry_cfg": mirror, **config["ppo"]},
-    }
-
-
-def save(policy: Any, shape: dict[str, Any], file: Path) -> None:
+def save(network: Joints, shape: dict[str, Any], file: Path) -> None:
     new = file.with_name(file.name + ".new")
-    torch.save({"shape": shape, "network": policy.mlp.state_dict()}, new)
+    torch.save({"shape": shape, "network": network.state_dict()}, new)
     new.replace(file)
 
 
 def main() -> None:
-    from rsl_rl.runners import OnPolicyRunner
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
-    parser.add_argument("--robots", type=Path, required=True, help="a folder of robots")
+    parser.add_argument(
+        "--robots", type=Path, required=True, help="folders with a robot.json and its policy.bin"
+    )
     parser.add_argument("--name", required=True, help="run folder under runs/")
     parser.add_argument("--minutes", type=float, help="instead of the config's")
-    parser.add_argument("--bodies", type=int, help="so many of the robots, instead of the config's")
-    parser.add_argument("--draw", type=int, default=0, help="which of them: another number, others")
-    parser.add_argument("--resume", type=Path, help="a run's model.pt to go on from")
     args = parser.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
     config = tomllib.loads(args.config.read_text())
-    files = sorted(args.robots.rglob("robot.json"))
-    files = random.Random(args.draw).sample(files, min(len(files), args.bodies or config["bodies"]))
+    folders = sorted(file.parent for file in args.robots.glob("*/policy.bin"))
     run = Path("runs") / args.name
     run.mkdir(parents=True)
     (run / "config.toml").write_text(args.config.read_text())
-    (run / "robots.txt").write_text("\n".join(str(file) for file in files) + "\n")
-    robots = [json.loads(file.read_text()) for file in files]
-    env = Crowd(robots, config["each"], min(config["processes"], len(files)), **config["env"])
-    runner: Any = OnPolicyRunner(env, runner_config(config), str(run), device=str(env.device))
-    if args.resume:
-        runner.load(str(args.resume), load_optimizer=True)
-        env.resumed()
-    policy = runner.alg.get_policy()
-    limit_s, began = 60 * (args.minutes or config["minutes"]), time.monotonic()
-
-    class OutOfTime(Exception):
-        pass
-
-    def after(runner: Any, iteration: int, *_: Any) -> None:
+    (run / "robots.txt").write_text("\n".join(folder.name for folder in folders) + "\n")
+    many = Many(folders, config["each"], min(config["processes"], len(folders)), **config["env"])
+    network = Joints(**config["network"]).to(many.device)
+    adam = torch.optim.AdamW(network.parameters(), config["rate"], weight_decay=config["decay"])
+    rounds: deque[tuple[torch.Tensor, torch.Tensor]] = deque(maxlen=config["remembers"])
+    began, limit_s, count = time.monotonic(), 60 * (args.minutes or config["minutes"]), 0
+    while (share := (time.monotonic() - began) / limit_s) < 1:
+        seen, told, wells = [], [], []
         with torch.no_grad():
-            policy.mlp.log_std.clamp_(math.log(0.05), math.log(config["init_std"]))
-        if iteration % 20 == 0:
-            save(policy, config["network"], run / "teacher.pt")
-            wells = sorted(zip(env.went_well(), files, strict=True), key=lambda it: it[0])
-            worst = ", ".join(f"{file.parent.name} {well:.2f}" for well, file in wells[:4])
-            mean = sum(it[0] for it in wells) / len(wells)
-            print(f"{iteration}: went well {mean:.3f}, least {worst}", flush=True)
-        if time.monotonic() - began > limit_s:
-            raise OutOfTime
-
-    runner.iteration_callbacks.append(after)
-    try:
-        runner.learn(10**9, init_at_random_ep_len=True)
-    except OutOfTime:
-        runner.save(str(run / "model.pt"))
-        save(policy, config["network"], run / "teacher.pt")
+            # Each robot's own network moves it less and less, so that the new one learns what to do
+            # after its own mistakes.
+            leads = torch.rand(many.count, 1, device=many.device) > min(1.0, 2 * share)
+            for _ in range(config["steps"]):
+                sees, right = many.look()
+                seen.append(sees)
+                told.append(right)
+                does = torch.where(leads, right, network(sees))
+                wells = many.step(does + 0.1 * torch.randn_like(does))
+        rounds.append((torch.cat(seen), torch.cat(told)))
+        for group in adam.param_groups:
+            group["lr"] = config["rate"] * min(1.0, (count + 1) / 20) * (1 - 0.95 * share)
+        off = torch.zeros((), device=many.device)
+        for _ in range(config["batches"]):
+            sees, right = rounds[int(torch.randint(len(rounds), ()))]
+            some = torch.randint(len(sees), (config["batch"],), device=many.device)
+            x, y = sees[some], right[some]
+            mirror = torch.rand(len(x), 1, device=many.device) < 0.5
+            loss = (network(torch.where(mirror, mirrored(x), x)) - y).square().sum(1)
+            # The mean over the joints that a robot has.
+            has = x[:, WHOLE:].unflatten(1, (JOINTS, -1))[..., 1].sum(1) + 1
+            loss = (loss / has).mean()
+            adam.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(network.parameters(), 1.0)
+            adam.step()
+            off = loss.detach()
+        count += 1
+        if count % 10 == 0:
+            mean = sum(wells) / len(wells)
+            print(
+                f"{100 * share:.0f} %: off by {float(off) ** 0.5:.3f}, went well {mean:.3f}",
+                flush=True,
+            )
+            save(network, config["network"], run / "teacher.pt")
+    save(network, config["network"], run / "teacher.pt")
 
 
 if __name__ == "__main__":

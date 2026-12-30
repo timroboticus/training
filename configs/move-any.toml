@@ -1,27 +1,19 @@
-# One network for any robot that goes on legs or wheels, to give a new one a head start (`training.gpu.move_any`).
-minutes = 180
-# So many robots side by side, and of each so many.
-bodies = 40
-each = 256
-processes = 10
-steps_per_env = 24
-init_std = 0.5
-critic = [512, 256, 128]
+# One network for robots of any shape, which copies many that learned alone (`training.gpu.move_any`).
+minutes = 30
+each = 96
+processes = 12
+# Moments of each robot in a round, and the rounds that it learns from.
+steps = 12
+remembers = 8
+batches = 24
+batch = 8192
+rate = 1e-3
+decay = 1e-3
 
 [network]
-width = 128
-layers = 2
-heads = 4
+width = 192
+layers = 3
+heads = 6
 
 [env]
 episode_s = 12.0
-
-[ppo]
-learning_rate = 5e-4
-schedule = "adaptive"
-desired_kl = 0.01
-gamma = 0.99
-lam = 0.95
-entropy_coef = 0.002
-num_learning_epochs = 3
-num_mini_batches = 32
