@@ -371,14 +371,17 @@ go-task teachers                       # which there are, and how often they suc
 go-task teachers -- whole-26           # into runs/teacher-whole-26; 26 is the number of joints that it moves
 python -m training.gpu.copy_whole configs/humanoid-whole-shelves.toml --robot runs/robot-hands.json \
     --teacher runs/teacher-whole-26/policy.bin --name my-student
-go-task gpu:train HANDS=1 -- configs/humanoid-whole-shelves.toml --resume runs/teacher-whole-26/model.pt --name mine
+go-task gpu:train HANDS=1 -- configs/humanoid-whole-shelves.toml --resume runs/teacher-whole-26-further/model.pt --name mine
 ```
 
 A release chooses them itself. `go-task teachers:pick` gives every run of a skill the same exam
 ([`configs/teachers.toml`](configs/teachers.toml)), and those that may be the best a longer one. What was examined once is
 remembered in `runs/`. A teacher replaces the published one only when it is better by more than chance, and one that
 fails half of its tries is not published. Between equal ones, one with a `model.pt`, which can be trained further, comes
-first. [`teachers.json`](teachers.json) says what is published, from which run and in which release.
+first. A skill can also name its run, where the teacher that does best is not the one whose students do. Where the best
+has no `model.pt`, the best one that has it is published as `...-further`. `whole-26-student` is a finished student: a
+lesson goes on from it with `copy_whole --resume` and the settings of `whole-26`. [`teachers.json`](teachers.json) says
+what is published, from which run and in which release.
 
 ### A practice beside another program
 

@@ -201,6 +201,7 @@ def pick(runs: Path, release: str, only: list[str]) -> None:
         if only and name not in only:
             continue
         task = tomllib.loads(Path(skill["config"]).read_text())["task"]
+        named = skill.pop("run", None)
         bodies: dict[int, list[Path]] = {}
         for run in candidates(runs, task):
             bodies.setdefault(joints(run), []).append(run)
@@ -225,10 +226,14 @@ def pick(runs: Path, release: str, only: list[str]) -> None:
                 enter(index, title, run, skill["says"], score, release, runs)
                 return run
 
-            chosen = best(title, first)
+            chosen = best(title, [f for f in first if named in (None, f[1].name)])
             # The best is worth copying. Who wants to go on training needs one that kept its model.
             if chosen and not (chosen / "model.pt").exists():
                 best(f"{title}-further", [f for f in first if (f[1] / "model.pt").exists()])
+    for title, student in tomllib.loads(SKILLS.read_text()).get("students", {}).items():
+        run = runs / student["run"]
+        if (run / "policy.bin").exists() and (not only or title in only):
+            enter(index, title, run, student["says"], student["went_well"], release, runs)
 
 
 def enter(
