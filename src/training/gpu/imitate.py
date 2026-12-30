@@ -8,6 +8,7 @@ import argparse
 import json
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -76,7 +77,7 @@ def main() -> None:
     env = make_env(config, json.loads(args.robot.read_text()), num_envs=2048)
     runner = OnPolicyRunner(env, runner_config(config), None, device=str(env.device))
     runner.load(str(args.model), map_location=runner.device)
-    policy = runner.alg.get_policy()
+    policy: Any = runner.alg.get_policy()
 
     seen, done = [], []
     for on_back in (True, False):

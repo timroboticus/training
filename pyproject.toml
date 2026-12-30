@@ -74,8 +74,21 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.pyright]
 include = ["src", "tests"]
-# Needs the `warp` extra, whose packages hardly have types.
-exclude = ["src/training/gpu", "tests/test_gpu.py", "tests/test_arm.py", "tests/test_duck.py", "tests/test_move.py", "tests/test_physics.py", "tests/test_spread.py"]
+# The file that calls into Warp, which has hardly any types, two that other work is changing (issue 5), and the
+# tests of the practices.
+exclude = [
+    "src/training/gpu/warp_physics.py",
+    "src/training/gpu/whole.py",
+    "src/training/gpu/copy_whole.py",
+    "tests/test_gpu.py",
+    "tests/test_arm.py",
+    "tests/test_duck.py",
+    "tests/test_move.py",
+    "tests/test_physics.py",
+    "tests/test_spread.py",
+]
+reportMissingModuleSource = false
+reportMissingTypeStubs = false
 typeCheckingMode = "standard"
 
 [tool.pytest.ini_options]

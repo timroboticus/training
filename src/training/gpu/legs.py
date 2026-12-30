@@ -41,6 +41,7 @@ GRAVITY = 9.81
 class Legs:
     """An environment for rsl-rl: an empty floor, and wishes that change all the time."""
 
+    episode_length_buf: torch.Tensor
     CHECKS = Checks(fallen_up=0.5, fallen_m=0.33)
     REWARD = {
         "speed": 1.0, "fast": 5.0, "turning": 1.0, "precise": 1.0, "drift": 1.0, "upright": -2.0,

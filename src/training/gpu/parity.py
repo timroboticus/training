@@ -800,7 +800,9 @@ def compare(
         False: "as it practised",
         True: f"its camera also sees the exam's {len(parity.others)} other solids",
     }
-    for sees_all, view in views.items() if network else ():
+    for sees_all, view in views.items():
+        if network is None:
+            break
         lines.append(f"  practice, {network.name} from the same start, {view}:")
         stories = []
         for i in range(tries):

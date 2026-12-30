@@ -29,6 +29,7 @@ def choose(
     """The number of robots, and how it was found."""
     found, taken = probe(), simulator()
     measured: list[dict[str, Any]] = []
+    case: dict[str, Any] = {"error": "nothing was tried"}
     for count in TRIED:
         if len(measured) >= 2:
             small, larger = measured[0], measured[1]

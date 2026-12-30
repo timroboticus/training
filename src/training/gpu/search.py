@@ -10,6 +10,7 @@ import json
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import torch
 
@@ -123,7 +124,7 @@ def main() -> None:
     limits = [strength[j["motor"]] for j in body]
     # They all differ, so that what wins doesn't depend on one robot.
     robots = Robots(robot, 4096, limits, ROBOTS)
-    found = {"joints": [j["name"] for j in body]}
+    found: dict[str, Any] = {"joints": [j["name"] for j in body]}
     print("From its belly onto its feet:")
     up, _ = Search(robots, 512, symmetric=True).run(False, 5.0, 13, 60, getting_up, getting_up)
     print("From its back onto its belly:")
