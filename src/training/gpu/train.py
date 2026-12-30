@@ -46,6 +46,9 @@ def practice(task: str) -> tuple[Any, type]:
     if task not in TASKS and ":" not in task:
         raise ValueError(f"no task {task}: package.module:Class, or {', '.join(sorted(TASKS))}")
     path, _, name = TASKS.get(task, task).partition(":")
+    # Runs from when these were beside the root's humanoid example name them so.
+    if path.startswith("practice."):
+        path = "training.gpu." + path
     module = importlib.import_module(path)
     return module, getattr(module, name)
 

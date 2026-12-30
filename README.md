@@ -383,6 +383,14 @@ first. A skill can also name its run, where the exam does not show whose student
 lesson goes on from it with `copy_whole --resume` and the settings of `whole-26`. [`teachers.json`](teachers.json) says
 what is published, from which run and in which release.
 
+### The humanoid's other practices
+
+`training.gpu.practice` has the practices that were beside the root's humanoid example: `crouch`, `jump`, `balance`,
+`terrain`, `human` (tracking recordings of people, which `motions` fits to the body) and `pickup`, each with a config
+`configs/humanoid-NAME.toml` whose `task` is `training.gpu.practice.NAME:Class`. A run that names one the old way,
+`practice.NAME:Class`, still loads. Its tools run as `python -m training.gpu.practice.TOOL`: `examine`, `handover`,
+`look`, `limits`, `gait`, `carried`, and `layouts` reads what `exam --export` writes.
+
 ### A practice beside another program
 
 `training.gpu.train.train` and `training.gpu.copy_whole.main` take an `Attendant` (`training.gpu.attended`), for a
