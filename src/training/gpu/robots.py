@@ -5,7 +5,6 @@ by their roles (ADR 0035), never by name.
 Vectors are in the robot's frame: ahead, left, up.
 """
 
-import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -15,6 +14,7 @@ from typing import Any
 import mujoco as mj
 import numpy as np
 import torch
+from robots_gym import network
 
 from training.gpu import physics
 from training.gpu.batch import Batch, ahead_left_up
@@ -99,14 +99,13 @@ class Network(torch.nn.Module):
 
     def __init__(self, file: Path, device: torch.device) -> None:
         super().__init__()
-        data, at = file.read_bytes(), 4
-        self.layers = []
-        for _ in range(struct.unpack_from("<I", data)[0]):
-            rows, columns = struct.unpack_from("<II", data, at)
-            values = np.frombuffer(data, "<f4", rows * (columns + 1), at + 8).copy()
-            values = torch.tensor(values, device=device)
-            self.layers.append((values[: rows * columns].view(rows, columns), values[-rows:]))
-            at += 8 + 4 * len(values)
+        self.layers = [
+            (
+                torch.tensor(weights.copy(), device=device),
+                torch.tensor(biases.copy(), device=device),
+            )
+            for weights, biases in network.load(file)
+        ]
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         for i, (weights, biases) in enumerate(self.layers):
