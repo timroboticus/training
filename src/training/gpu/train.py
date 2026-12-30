@@ -5,13 +5,13 @@ import contextlib
 import importlib
 import json
 import shutil
-import struct
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
+from robots_gym import network
 from robots_gym.capacity import gpu_share
 from rsl_rl.runners import OnPolicyRunner
 
@@ -89,11 +89,7 @@ def save_network(policy: Any, file: Path) -> None:
     layers[0] = (weights / scale, biases - weights @ (state["obs_normalizer._mean"][0] / scale))
     # Beside it first, then moved over it: a robot that runs the file never reads half of it.
     new = file.with_name(file.name + ".new")
-    with new.open("wb") as out:
-        out.write(struct.pack("<I", len(layers)))
-        for weights, biases in layers:
-            out.write(struct.pack("<II", *weights.shape))
-            out.write(weights.astype("<f4").tobytes() + biases.astype("<f4").tobytes())
+    new.write_bytes(network.save(layers))
     new.replace(file)
 
 

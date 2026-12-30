@@ -15,7 +15,6 @@ import io
 import json
 import math
 import shutil
-import struct
 import sys
 import tarfile
 import tomllib
@@ -123,11 +122,9 @@ def joints(run: Path) -> int:
     moves each joint."""
     if (run / "robot.json").exists():
         return len(loads(run / "robot.json")["joints"])
-    data, at, rows = (run / "policy.bin").read_bytes(), 4, 0
-    for _ in range(struct.unpack_from("<I", data)[0]):
-        rows, columns = struct.unpack_from("<II", data, at)
-        at += 8 + 4 * rows * (columns + 1)
-    return rows
+    from robots_gym.network import load  # noqa: PLC0415
+
+    return len(load(run / "policy.bin")[-1][1])
 
 
 def today(count: int) -> Path | None:
