@@ -9,11 +9,13 @@
     report accept FOLDER            its theories and sources into reports/
     report theories                 what is thought so far
 
-`study` and `release` also write, check and accept the reasoning if there is a writer.
+`study` and `release` also write, check and accept the reasoning if there is a writer, and keep
+reasoning that still holds to the facts.
 """
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -46,12 +48,18 @@ def make(report: dict, folder: Path, reports: Path, offline: bool) -> None:
     (folder / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     known, read = theories.load(reports), theories.load(reports, "research")
     (folder / "brief.md").write_text(brief.brief(report, known, read))
-    (folder / "reasoning.json").unlink(missing_ok=True)
-    for why in write.write(folder, reports, offline):
-        print(f"  reasoning not written: {why}")
-    if (folder / "reasoning.json").exists():
-        reasoning = json.loads((folder / "reasoning.json").read_text())
-        print(*theories.accept(reports, folder.name, reasoning), sep="\n")
+    file = folder / "reasoning.json"
+    # Reasoning that still holds to the facts is kept: `report write` asks for it anew.
+    if file.exists() and not write.check(report, json.loads(file.read_text()), reports, True):
+        print("  reasoning kept: it holds to these facts")
+    else:
+        for why in write.write(folder, reports, offline):
+            print(f"  reasoning not written: {why}")
+        if not os.environ.get("ROBOTS_WRITER") and file.exists():
+            print("  the reasoning that is there no longer holds: the report says why")
+        elif file.exists():
+            reasoning = json.loads(file.read_text())
+            print(*theories.accept(reports, folder.name, reasoning), sep="\n")
     finish(folder, reports, offline)
 
 

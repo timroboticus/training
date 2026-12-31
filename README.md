@@ -233,6 +233,11 @@ go-task theories                                # what is thought so far, and wh
   tries) and `runs` (names or patterns, besides the runs started with `--study NAME`). `--study` of a name
   without a file refuses. A study of several robots has a `[groups.NAME]` for each, with a `baseline` and `runs`
   of its own. Runs that differ from their baseline in the same way but for a `seed` are tries of the same thing.
+- **A project of your own keeps its own studies.** `report` works in the folder it is called in: `studies/`,
+  `runs/` and `reports/` there, with that project's theories and sources. This repository does not know of them. A
+  folder such as `science/` with a file of what is wanted, the studies and a script that makes the runs is enough;
+  what it finds out about training comes back here as an issue that names the report.
+- `report study` keeps reasoning that still holds to the facts when it is made again; `report write` asks anew.
 - An exam's file may say `how` it was taken, in a sentence, where that isn't plain from its name; the report
   repeats it.
 - An exam whose records have no `outcome` is measured: their `value` counts, in the file's `unit`, and the report

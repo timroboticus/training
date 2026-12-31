@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from training.lab.registry import finish_run, record_run
-from training.report import facts, render, study, theories, write
+from training.report import cli, facts, render, study, theories, write
 
 
 def exam(run: Path, passes: int, tries: int = 100) -> None:
@@ -161,3 +161,7 @@ def test_a_writer_is_any_program(made, tmp_path, monkeypatch):
     assert write.write(folder, tmp_path / "reports") == []
     assert json.loads((folder / "reasoning.json").read_text()) == texts
     assert "Do softer hips" in (folder / "brief.md").read_text()
+    # Made again without a writer, the reasoning stays, since it still holds.
+    monkeypatch.delenv("ROBOTS_WRITER")
+    cli.make(made, folder, tmp_path / "reports", offline=True)
+    assert json.loads((folder / "reasoning.json").read_text()) == texts
