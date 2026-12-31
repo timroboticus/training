@@ -7,8 +7,10 @@ in the learning curves, and the terms that never moved.
 
 import argparse
 import difflib
+import json
 import math
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
@@ -47,27 +49,45 @@ def code_diff(first: Path, last: Path) -> list[str]:
     return list(difflib.unified_diff(lines[0], lines[1], str(old), str(new), lineterm="", n=1))
 
 
+POINTS = 200
+"""Of each curve that a run keeps."""
+
+
 def is_term(tag: str) -> bool:
     """A reward term or the level, as the practices on the graphics card log them."""
     return tag.startswith("/reward ") or tag == "/level"
 
 
-def curves(run: Path) -> dict[str, list[float]]:
-    """The reward terms and the level, step by step."""
+def curves(run: Path, kept: Callable[[str], bool] = is_term) -> dict[str, list[float]]:
+    """The reward terms and the level, step by step: from the run's `curves.json`, or else from its
+    learning curves."""
+    if (run / "curves.json").exists():
+        saved = json.loads((run / "curves.json").read_text())
+        return {tag: values for tag, values in saved.items() if kept(tag)}
+    if not any(run.rglob("events.out.tfevents.*")):
+        return {}
     events = EventAccumulator(str(run), size_guidance={"scalars": 0})
     events.Reload()
     return {
-        tag: [e.value for e in events.Scalars(tag)]
-        for tag in events.Tags()["scalars"]
-        if is_term(tag)
+        tag: [e.value for e in events.Scalars(tag)] for tag in events.Tags()["scalars"] if kept(tag)
     }
+
+
+def thinned(run: Path) -> dict[str, list[float | None]]:
+    """Every curve of a run in at most `POINTS` values, the last one among them."""
+    found = {}
+    for tag, values in curves(run, lambda tag: not tag.endswith("/time")).items():
+        step = max(1, math.ceil(len(values) / POINTS))
+        some = values[::-1][::step][::-1]
+        found[tag] = [round(v, 5) if math.isfinite(v) else None for v in some]
+    return found
 
 
 def terms(run: Path) -> tuple[list[str], list[str]]:
     """Lines of the last and best value of each term, and the terms that never moved."""
     lines, still = [], []
     for tag, values in sorted(curves(run).items()):
-        finite = [v for v in values if math.isfinite(v)]
+        finite = [v for v in values if v is not None and math.isfinite(v)]
         if not finite:
             still.append(f"{tag} (never a number)")
             continue

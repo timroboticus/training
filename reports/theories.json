@@ -1,0 +1,90 @@
+{
+  "T001": {
+    "says": "The gap between the two students is real and caused by the teacher, not by one training run differing from another.",
+    "state": "open",
+    "rests_on": "measured here",
+    "test": "Train each student again several times with different training seeds and examine all on the same 50 seeds. If every student of whole-64 beats every student of whole-69 beyond chance, the theory holds; if the repeats overlap, it does not.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "studies/whole-64-or-69/compare/student-of-whole-64/selection-seen/difference",
+          "studies/whole-64-or-69/compare/student-of-whole-64/selection-seen/by_chance",
+          "studies/whole-64-or-69/cautions"
+        ]
+      }
+    ]
+  },
+  "T002": {
+    "says": "whole-69 is harder to copy than whole-64 in a short time: it may act on things the student cannot pick up quickly, so its student ends up unsteady. The falls and faults appear only in the student of whole-69.",
+    "state": "open",
+    "rests_on": "measured here",
+    "test": "Examine both teachers themselves on selection-seen with the same 50 seeds, and record for each student how far its actions are from its teacher's during training. If whole-69 passes as often as whole-64 or more, yet its student stays further from it, whole-69 is the harder one to copy.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/fell",
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/faults",
+          "studies/whole-64-or-69/runs/student-of-whole-64/exams/selection-seen/fell",
+          "research/messikommer-2024",
+          "research/kim-2025"
+        ]
+      }
+    ]
+  },
+  "T003": {
+    "says": "The student of whole-69 mainly lacks time, not a good teacher: with longer training its falls would go and it would catch up.",
+    "state": "open",
+    "rests_on": "measured here",
+    "test": "Train both students for longer with the curves recorded, and examine at several points in time. If the gap closes as training goes on, time was the cause; if it stays, the teacher is.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/fell",
+          "studies/whole-64-or-69/runs/student-of-whole-69/missing",
+          "research/he-2025"
+        ]
+      }
+    ]
+  },
+  "T004": {
+    "says": "The step from grip to lift is the shared weak point of copying, whichever the teacher: both students take hold almost always, yet the most common verdict for both is that they took hold and never lifted, standing away.",
+    "state": "open",
+    "rests_on": "measured here",
+    "test": "Train a student of whole-64 with a larger share of starts at the gripped stage (env.starts.gripped) and nothing else changed, and compare the count of 'took hold .. and never lifted it' on the same 50 seeds. Also check how far the robot stands from the object in those tries against the teacher in the same tries.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "studies/whole-64-or-69/runs/student-of-whole-64/exams/selection-seen/gripped",
+          "studies/whole-64-or-69/runs/student-of-whole-64/exams/selection-seen/lifted",
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/gripped",
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/lifted",
+          "studies/whole-64-or-69/runs/student-of-whole-64/exams/selection-seen/verdicts",
+          "studies/whole-64-or-69/runs/student-of-whole-69/exams/selection-seen/verdicts"
+        ]
+      }
+    ]
+  },
+  "T005": {
+    "says": "Adding the task's own reward to the copying, instead of copying alone, would let a student get past what it cannot copy from its teacher, such as the lift.",
+    "state": "open",
+    "rests_on": "read elsewhere, not tried here",
+    "test": "Train a student of whole-64 with a loss that mixes copying and the reward, weighted towards the reward where the student and teacher disagree, and compare with the plain student on the same 50 seeds.",
+    "evidence": [
+      {
+        "report": "whole-64-or-69",
+        "state": "open",
+        "because": [
+          "research/weihs-2020"
+        ]
+      }
+    ]
+  }
+}

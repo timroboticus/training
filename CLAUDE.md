@@ -20,5 +20,8 @@ This module follows the root `CLAUDE.md` (outside-in rule, conventions). Rules h
   the network that really runs.
 - Report results from `go-task eval` (fixed unseen arenas, next to the scripted driver), not from
   training curves.
+- A training that is meant to answer a question names its study (`--study`, `studies/NAME.toml`), written
+  before the run. Reports are generated (`training.report`); only `reasoning.json` is written, and only
+  by the writer.
 - Other modules are pinned by git tag, never local paths.
 - Training outputs (`runs/`) are gitignored.

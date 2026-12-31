@@ -17,6 +17,7 @@ from stable_baselines3.common.vec_env import VecFrameStack, VecNormalize
 
 from training.config import RunConfig, copy_inputs
 from training.envs import Sb3VecEnv, world_for_policy
+from training.lab.registry import finish_run, record_run, study
 
 RUNS = Path("runs")
 
@@ -85,7 +86,13 @@ def check(config_path: Path) -> None:
     )
 
 
-def train(config_path: Path, name: str | None = None, resume: bool = False) -> Path:
+def train(
+    config_path: Path,
+    name: str | None = None,
+    resume: bool = False,
+    study: str | None = None,
+    note: str | None = None,
+) -> Path:
     run = RUNS / (name or f"{config_path.stem}-{time.strftime('%Y%m%d-%H%M%S')}")
     checkpoints = run / "checkpoints"
     if not resume and run.exists():
@@ -105,6 +112,7 @@ def train(config_path: Path, name: str | None = None, resume: bool = False) -> P
             print(f"resuming from {latest}")
         else:
             model, config, world = new_model(config_path, run)
+            record_run(run, config_path, study=study, note=note)
         print(f"{run}: {world.macs:.0f} MACs per decision, training on {model.device}")
 
         every = max(1, config.total_steps // 10 // config.num_envs)
@@ -122,6 +130,7 @@ def train(config_path: Path, name: str | None = None, resume: bool = False) -> P
             shutil.rmtree(run, ignore_errors=True)
         raise
     model.save(run / "model.zip")
+    finish_run(run, "time", steps=model.num_timesteps)
     return run
 
 
@@ -131,13 +140,16 @@ def main() -> None:
     parser.add_argument("--name", help="run folder under runs/ (default: config name and time)")
     parser.add_argument("--resume", action="store_true", help="continue --name's last checkpoint")
     parser.add_argument("--check", action="store_true", help="load everything, but don't train")
+    parser.add_argument("--study", help="the question it helps to answer: studies/NAME.toml")
+    parser.add_argument("--note", help="why this run, in a line, for its report")
     args = parser.parse_args()
+    study(args.study)
     if args.check:
         check(args.config)
         return
     if args.resume and not args.name:
         parser.error("--resume needs --name")
-    run = train(args.config, args.name, args.resume)
+    run = train(args.config, args.name, args.resume, args.study, args.note)
     print(f"done: evaluate with `go-task eval -- {run}`, watch with `go-task watch -- {run}`")
 
 

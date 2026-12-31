@@ -1,0 +1,46 @@
+{
+  "messikommer-2024": {
+    "title": "Student-Informed Teacher Training",
+    "authors": "Nico Messikommer, Jiaxu Xing, Elie Aljalbout, Davide Scaramuzza",
+    "year": 2024,
+    "url": "https://arxiv.org/abs/2412.09149",
+    "says": "A student that sees less than its teacher may be unable to copy it, because the teacher was trained without regard to what the student can copy. Training the teacher with a penalty on the gap between teacher and student actions, plus a step that aligns the two, gives a teacher the student can follow. Shown on vision-based quadrotor flight and manipulation.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  },
+  "weihs-2020": {
+    "title": "Bridging the Imitation Gap by Adaptive Insubordination",
+    "authors": "Luca Weihs, Unnat Jain, Iou-Jen Liu, Jordi Salvador, Svetlana Lazebnik, Aniruddha Kembhavi, Alexander Schwing",
+    "year": 2020,
+    "url": "https://arxiv.org/abs/2007.12173",
+    "says": "When the teacher uses information the student lacks, pure copying gives a weaker student, the 'imitation gap'. Weighting the copying loss against the reward loss on the fly during training did better than pure copying, pure reinforcement learning, and fixed mixes of the two.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  },
+  "kim-2025": {
+    "title": "Distilling Realizable Students from Unrealizable Teachers",
+    "authors": "Yujin Kim, Nathaniel Chin, Arnav Vasudev, Sanjiban Choudhury",
+    "year": 2025,
+    "url": "https://arxiv.org/abs/2505.09546",
+    "says": "A student that sees less than its teacher drifts into states where the teacher's advice cannot be followed, and the policy gets worse. Asking the teacher only when needed, and restarting the student from states it can recover from, improved training speed and final performance on simulated and real robot tasks.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  },
+  "he-2025": {
+    "title": "VIRAL: Visual Sim-to-Real at Scale for Humanoid Loco-Manipulation",
+    "authors": "Tairan He, Zi Wang, Haoru Xue, Qingwei Ben, Zhengyi Luo, Wenli Xiao, Ye Yuan, Xingye Da, Fernando Casta\u00f1eda, Shankar Sastry, Changliu Liu, Guanya Shi, Linxi Fan, Yuke Zhu",
+    "year": 2025,
+    "url": "https://arxiv.org/abs/2511.15200",
+    "says": "A full-state teacher for humanoid pick-and-place was copied into a vision student with a mix of online correction and plain copying. The amount of compute was critical: training with little compute often failed, and scaling it up made teacher and student training reliable.",
+    "read": "2026-12-30",
+    "reports": [
+      "whole-64-or-69"
+    ]
+  }
+}

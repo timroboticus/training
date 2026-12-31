@@ -32,7 +32,7 @@ bench = "training.bench:main"
 humanoid = "training.humanoid:main"
 exams = "training.exams:main"
 exams-all = "training.queue:main"
-report = "training.report:main"
+report = "training.report.cli:main"
 lab = "training.lab.cli:main"
 
 [dependency-groups]

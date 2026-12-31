@@ -213,6 +213,74 @@ go-task report -- runs/x runs/y                 # settings and code that differ,
 - `go-task report` reads `config.toml`, `git/training.diff` and the learning curves of each run: the last and best value
   of every reward term and of the level, and terms that never moved, which usually means one that can't fire.
 
+### Reports: what was measured, and what it means
+
+A report is made from what the runs kept. A program gathers every number and table; a writer, which is any
+program you name, adds only the reasoning and what others have published. Reports are in `reports/`, in git.
+
+```sh
+go-task report:new -- hips                      # studies/hips.toml: fill in the question before the runs
+go-task gpu:train -- configs/x.toml --name soft --study hips --note "kp halved"
+go-task report:study -- hips                    # reports/studies/hips/: report.json, report.md, brief.md
+go-task report:release -- v0.19.0               # reports/v0.19.0/, as `go-task release` in the root does
+go-task report:check -- reports/v0.19.0         # does its reasoning hold to the facts, are its sources there
+go-task theories                                # what is thought so far, and whether it was shown
+```
+
+- A **study** is a question with its runs, so that runs that published nothing are reported too.
+  `studies/NAME.toml` has what nobody can work out afterwards: `question`, `expects` (what you think will come
+  out), `known` (what is known beforehand and can't be measured), `baseline` (the run the others are held against), `exam` (the one that decides), `tests` (theories it
+  tries) and `runs` (names or patterns, besides the runs started with `--study NAME`). `--study` of a name
+  without a file refuses. A study of several robots has a `[groups.NAME]` for each, with a `baseline` and `runs`
+  of its own. Runs that differ from their baseline in the same way but for a `seed` are tries of the same thing.
+- **A project of your own keeps its own studies.** `report` works in the folder it is called in: `studies/`,
+  `runs/` and `reports/` there, with that project's theories and sources. This repository does not know of them. A
+  folder such as `science/` with a file of what is wanted, the studies and a script that makes the runs is enough;
+  what it finds out about training comes back here as an issue that names the report.
+- `report study` keeps reasoning that still holds to the facts when it is made again; `report write` asks anew.
+- An exam's file may say `how` it was taken, in a sentence, where that isn't plain from its name; the report
+  repeats it.
+- An exam whose records have no `outcome` is measured: their `value` counts, in the file's `unit`, and the report
+  gives the mean and where it likely is (two standard errors). So anything that makes
+  `runs/x/exams/NAME.json` can be reported, also what another project measures, such as a game.
+- A run's `lab.json` also has its `study` and `--note`, the teacher it copies, and, when it ends, `ended`: when,
+  minutes, rounds, robot steps, why it stopped (`time`, `never paid: ...`, `interrupted`, `failed: ...`) and the
+  network's inputs, outputs, parameters and multiply-accumulates. `curves.json` beside it keeps every learning
+  curve in 200 points, so a report does not need the TensorBoard files of a computer that is gone.
+- `report.json` (`"schema": 1`) has, for each study: the question, every run (record, settings, exams with
+  Wilson's 95 % range and each kind of try, how the tries ended, curves, what it came from, and `missing`: what
+  was not recorded, which is never guessed), `baselines` (the baseline of each run), `differ` (what is not the
+  same in a run and its baseline: settings, commits, the command), `arms` (the runs that are tries of the same
+  thing), `compare` (each run against its baseline in each exam both took: the difference, how far chance
+  reaches, and on the same tries those that got better or worse, with the sign test; numbers measured on the very same
+  tries are held against each other try by try), `across` (each exam over
+  all runs: how many came out better, worse or within chance, and for how many baselines), `cautions`, and
+  `same_in_every_run` (settings, packages, machine and commits that no run differs in, said once). A
+  release's report also has a `card` for every network it publishes: what it does, its exam, its size, what it
+  came from, the kinds of try it passes least, and the one published before it. The folders of whoever ran it
+  and the computer's name are left out.
+- `cautions` are worked out, not written: a difference within chance, few tries, other tries or other code than
+  the baseline, several things changed at once, a run that has no second try, one try each so that chance
+  can't be told, code that was not committed, a run that
+  stopped early, reward terms that never moved, held-out seeds looked at more than 20 times, what is missing.
+- **The writer.** `$ROBOTS_WRITER` is a command that reads `brief.md` on its input (the rules, the facts, the
+  theories so far, the sources read before, what to look for, the form of the answer) and prints one JSON
+  object: `summary`, `method`, `results`, `conclusion`, `limits`, `next`, `theories` (`new`, each with the test
+  that would show it, and `updates` of the state of known ones) and `research` (at most five published sources
+  that it found on the web and read, each with what it says and what we could try because of it). It must be
+  able to search the web. Without a writer the report says that the reasoning is not written.
+- An answer is kept as `reasoning.json` only if it holds to the facts: every number in its text is in
+  `report.json` (as it is, or as per cent), every `because` names a place in the facts
+  (`studies/hips/compare/soft/getup/difference`) or a source (`research/KEY`), every theory it updates exists,
+  and every source's page answers and shows its title (`--offline` leaves that out). A refused answer is asked
+  for once more with the reasons, and then left out.
+- `reports/theories.json` carries each theory from report to report: what it says, its state (`open`,
+  `supported`, `refuted`, `dropped`), whether it rests on what was measured here or only on what was read, the
+  test, and the reports and facts behind every change. `reports/research.json` has each source once, with the
+  reports that used it. Both change in the commit of the report, for a person to read.
+- A release includes every study that has runs which no earlier release reported. `notes.md` in its folder is
+  what the release's page says.
+
 ### Runs on record, the Rust exam, the best network
 
 `go-task lab` (`training.lab`) keeps what was trained from what and how each network did in the Rust exam of the
@@ -550,6 +618,9 @@ shoves come, robots and floors differ, and joints that it doesn't move, such as 
 python -m training.gpu.train configs/any-move.toml --robot tests/data/four-legs.json --name four-legs --minutes 5
 ```
 
+`rounds = 1000` in a config ends a practice after so many rounds, whatever the clock says: the same lesson on any
+computer, where so many minutes are more rounds on a faster card.
+
 Such a file is a dictionary with
 
 - `mjcf`: the robot alone on a floor, its joints where they start, in MuJoCo's XML format.
@@ -626,6 +697,8 @@ your task module imports or reads are not copied, so keep them in the same packa
 Everything other modules and users may rely on. If it's not listed here, it's internal.
 
 - The commands, config format and run folders above.
+- `studies/NAME.toml`, `report.json` at `"schema": 1`, `reasoning.json`, `reports/theories.json` and
+  `reports/research.json`, as "Reports" above describes them, and `$ROBOTS_WRITER`.
 - `training.policies.TrainedPolicy(run, frame_stack)`: a trained run as
   `(observations, signals, is_first_step) -> actions`.
 - `training.cost.count_macs(policy)`: multiply-accumulates of one decision.

@@ -7,3 +7,4 @@ dist/
 runs/
 checkpoints/
 MUJOCO_LOG.TXT
+reports/**/brief.md

@@ -10,7 +10,7 @@ from training.envs import episode_seeds
 from training.exams import compare
 from training.humanoid import Record, write
 from training.queue import Job, Peak, startable
-from training.report import config_diff, terms
+from training.report.compare import config_diff, terms
 
 CONFIGS = Path(__file__).parents[1] / "configs" / "exams"
 
